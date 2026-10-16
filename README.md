@@ -1,39 +1,43 @@
 # RIPUH
 
-**Ramar IP Update Handler** — a small-host application deployment supervisor for Linux VMs, with a separate workstation client for establishing and using deployment trust.
+**Ramar IP Update Handler** turns a small Ubuntu host into a guarded application distributor while keeping standard Linux components authoritative. The same repository also builds **`ripuhdev`**, the workstation client used to bootstrap hosts, manage per-workstation deployment identities, and upload release artifacts.
 
-Current package version: **0.6.1**. The server roadmap is implemented through **Milestone 6**, including the workstation/bootstrap UX that makes a clean Ubuntu VM deployable through `ripuhdev`.
-
-Nginx edge routing and Certbot/TLS remain Milestones 7 and 8.
+Current package version: **0.8.0**. The implementation now covers roadmap **Milestones 0 through 8**: host/app deployment, automatic ingress, workstation bootstrap, optional Nginx edge routing, and optional Certbot-backed automatic TLS.
 
 ## Product shape
 
 ```text
-workstation / CI                           Ubuntu VM
-----------------                           ---------
-ripuhdev                                   ripuh
-  host profiles                              apps/releases/hooks
-  per-host SSH identity                      deploy-key registry
-  one-time admin bootstrap          ──────►  host installer
-  routine artifact upload           ──────►  restricted SFTP ingress
-                                             │
-                                             ▼
-                                      systemd.path updater
-                                             │
-                                             ▼
-                                      validate / activate
-                                             │
-                                      systemd + journald
+workstation / CI                              Ubuntu VM
+----------------                              ---------
+ripuhdev                                      ripuh
+  host profiles                                 apps/releases/hooks
+  user-only deploy identities                   deploy-key registry
+  one-time admin bootstrap          ─────────►  installer / optional modules
+  routine artifact upload           ─────────►  restricted SFTP ingress
+                                                │
+                                                ▼
+                                         systemd.path updater
+                                                │
+                                                ▼
+                                         validate / activate
+                                                │
+                                           systemd apps
+                                                │
+                             optional           ▼
+                         DNS ───────────────►  Nginx :80/:443
+                                                │
+                                                ▼
+                                         loopback app ports
 
-                                           ripuh-priv
-                                             constrained root helper
+                                              ripuh-priv
+                                        constrained root helper
 ```
 
-`ripuhdev` and `ripuh` deliberately have different responsibilities:
+Responsibilities stay deliberately separate:
 
-- **`ripuhdev`** runs on a developer/operator workstation. It owns local host profiles, private deployment keys, bootstrap/authorisation, connection tests, and uploads.
-- **`ripuh`** runs on managed VMs. It owns applications, releases, deployment public keys, hooks, health, rollback, and host configuration.
-- **`ripuh-priv`** is the fixed privileged semantic helper. It is not a general root command runner.
+- **`ripuhdev`** — workstation profiles, private deployment keys, one-time privileged bootstrap/authorisation, connection tests, and uploads.
+- **`ripuh`** — VM applications, releases, public deployment identities, hooks, health/rollback, optional edge routing/TLS, installation, doctor, and uninstall.
+- **`ripuh-priv`** — fixed root-owned semantic helper. It does not accept arbitrary shell commands or arbitrary systemd unit names.
 
 See [`ARCHITECTURE.md`](ARCHITECTURE.md), [`IMPLEMENTATION.md`](IMPLEMENTATION.md), [`docs/quickstart.md`](docs/quickstart.md), and [`docs/roadmap.md`](docs/roadmap.md).
 
@@ -44,17 +48,81 @@ cargo build --all-targets
 cargo test --all-targets
 ```
 
-Create a Linux server distribution and Linux `ripuhdev` client binary:
+Build production binaries and independent distribution trees:
 
 ```bash
 python3 scripts/package_release.py
 ```
 
-The server bundle contains `ripuh`, `ripuh-priv`, `INSTALL`, and `manifest.json`. The client binary is published separately beside it because `ripuhdev` should not be installed on the VM.
+Or publish one product independently:
 
-## Fastest bootstrap flow
+```bash
+python3 scripts/package_release.py --product ripuh
+python3 scripts/package_release.py --product ripuhdev
+```
 
-Assuming an existing Ubuntu VM administrator account/key:
+The VM/server product currently requires a Linux packaging host; the workstation-only `ripuhdev` product can also be packaged on macOS.
+
+The output is intentionally split:
+
+```text
+dist/
+├── ripuh/
+│   ├── 0.8.0/linux-x64/
+│   │   ├── ripuh_0.8.0_linux-x64.tar.gz
+│   │   └── ripuh_0.8.0_linux-x64.tar.gz.sha256
+│   └── latest/linux-x64/
+│       ├── ripuh_latest_linux-x64.tar.gz
+│       └── ripuh_latest_linux-x64.tar.gz.sha256
+│
+├── ripuhdev/
+│   ├── 0.8.0/linux-x64/
+│   │   ├── ripuhdev
+│   │   ├── ripuhdev.sha256
+│   │   ├── install
+│   │   ├── update
+│   │   ├── uninstall
+│   │   └── manifest.json
+│   └── latest/linux-x64/
+│       └── ...same directly-consumable workstation surface...
+│
+└── index.json
+```
+
+`latest/` contains copied files rather than symlinks so it works cleanly from ZIPs, object storage, or a simple static web server.
+
+## Install `ripuhdev` from source
+
+From a source checkout:
+
+```bash
+./scripts/install
+```
+
+This builds `ripuhdev --release` and installs it to:
+
+```text
+~/.local/bin/ripuhdev
+```
+
+Override with `RIPUHDEV_INSTALL_DIR` if required. Updates and removal use:
+
+```bash
+./scripts/update
+./scripts/uninstall
+```
+
+Normal uninstall preserves host profiles and deployment private keys. Destructive local removal is explicit:
+
+```bash
+./scripts/uninstall --purge
+```
+
+A packaged `dist/ripuhdev/.../` folder contains the same three scripts beside its prebuilt client, so `install` copies the supplied binary rather than invoking Cargo.
+
+## Bootstrap a VM
+
+With an existing Ubuntu administrator connection:
 
 ```bash
 ripuhdev init sportsfix-prod \
@@ -64,39 +132,111 @@ ripuhdev init sportsfix-prod \
   --admin-identity ~/.ssh/azure-admin.pem
 ```
 
-When run from the repository root, `ripuhdev` automatically discovers the newest `dist/ripuh_*.tar.gz` server package. Otherwise provide `--server-package` explicitly.
-
-`init`:
-
-1. creates `~/.config/ripuh/hosts/sportsfix-prod.toml`;
-2. creates an Ed25519 deploy key owned only by the current user;
-3. uploads only the public half plus the RIPUH server package through the supplied admin SSH connection;
-4. runs remote `INSTALL`;
-5. registers the public key as the named `devramar` deployment identity;
-6. removes remote bootstrap material;
-7. verifies the restricted `deploy` SFTP connection.
-
-The admin SSH credential is never persisted by RIPUH.
-
-Routine deployment thereafter is just:
+When interactive, `ripuhdev init` also asks whether the host should receive RIPUH-managed Nginx and automatic TLS. Automation can be explicit:
 
 ```bash
-ripuhdev upload sportsfix-prod ./sportsfix-api_2026-10-16_0861_linux-x64.tar.gz
+ripuhdev init sportsfix-prod \
+  --host api-vm.example.com \
+  --identity devramar \
+  --admin-user usr-ramar \
+  --admin-identity ~/.ssh/azure-admin.pem \
+  --nginx \
+  --auto-tls \
+  --tls-email ops@example.com \
+  --non-interactive
 ```
 
-No sudo and no administrator SSH credential is involved. `ripuhdev` resolves host/user/key information from the profile, verifies or generates the SHA-256 sidecar data, uploads payload/checksum first, and sends the `.ready` marker last.
+`--auto-tls` implies `--nginx`.
+
+`init` creates the workstation profile and an Ed25519 deployment identity, locates/uploads the server release, invokes the remote `INSTALL`, registers only the public key, removes temporary bootstrap material, and verifies the restricted `deploy` connection. Administrator SSH credentials are never persisted.
+
+Routine deployment is then:
+
+```bash
+ripuhdev upload sportsfix-prod \
+  ./sportsfix-api_2026-10-16_0861_linux-x64.tar.gz
+```
+
+## Optional host modules
+
+The base RIPUH host does not require a reverse proxy or Certbot.
+
+Install Nginx later:
+
+```bash
+sudo ripuh install nginx
+```
+
+Install automatic TLS later (installs Nginx if necessary):
+
+```bash
+sudo ripuh install auto-tls --email ops@example.com
+```
+
+RIPUH owns its generated Nginx config and route registry; Certbot is used in webroot mode and does not edit RIPUH's Nginx configuration.
+
+### Edge routes
+
+Register the app first, ensure it listens on loopback, then create a route:
+
+```bash
+ripuh edge route add api.example.com \
+  --app sportsfix-api \
+  --upstream http://127.0.0.1:7248
+```
+
+With automatic TLS:
+
+```bash
+ripuh edge route add api.example.com \
+  --app sportsfix-api \
+  --upstream http://127.0.0.1:7248 \
+  --tls auto
+```
+
+For `--tls auto`, DNS must already resolve the hostname to the VM and inbound HTTP port 80 must be reachable so the ACME HTTP-01 challenge can succeed.
+
+Useful edge commands:
+
+```bash
+ripuh edge status
+ripuh edge routes
+ripuh edge route show api.example.com
+ripuh edge route edit api.example.com --app sportsfix-api --upstream http://127.0.0.1:7249 --tls auto
+ripuh edge route remove api.example.com
+ripuh edge test
+ripuh edge reload
+ripuh edge tls issue api.example.com
+ripuh edge tls renew --dry-run
+```
+
+Route changes are transactional: RIPUH renders the candidate generation, runs `nginx -t`, and reloads Nginx only after validation. If validation/reload fails, the previous route/config is restored best-effort.
+
+## Server uninstall and replacement
+
+Remove the RIPUH control plane while preserving application registrations, releases, app services, configuration/state, and operational optional-module state:
+
+```bash
+sudo ripuh uninstall
+```
+
+This is the safe path for replacing the RIPUH binaries with a newer release: already-running applications continue to be supervised by systemd while the new package runs `INSTALL` again.
+
+Completely remove RIPUH-managed workloads and state:
+
+```bash
+sudo ripuh uninstall --purge
+```
+
+`--purge` stops/removes managed application units, app service users, RIPUH route/config/state/ingress data, updater units, and RIPUH-owned Nginx/Certbot integration files. It intentionally **does not apt-remove Nginx or Certbot**, because those packages may also serve non-RIPUH workloads. Let's Encrypt certificate storage is likewise left to Certbot rather than blindly deleting shared CA state.
 
 ## Multi-user deployment access
 
-Do not copy a deployment private key between machines. Each workstation gets its own identity:
+Do not copy a private deployment key between computers. Every workstation gets its own identity:
 
 ```bash
-ripuhdev host add sportsfix-prod \
-  --host api-vm.example.com \
-  --identity alice
-
+ripuhdev host add sportsfix-prod --host api-vm.example.com --identity alice
 ripuhdev identity create sportsfix-prod --identity alice
-
 ripuhdev authorise sportsfix-prod \
   --identity alice \
   --admin-user vm-admin \
@@ -111,75 +251,7 @@ ripuh deploy-keys add alice ./alice.pub
 ripuh deploy-keys remove alice
 ```
 
-Revocation therefore removes one developer without rotating every other developer's credential.
-
-## Workstation CLI
-
-```bash
-ripuhdev init <profile> --host <host> --identity <name> <admin options>
-
-ripuhdev hosts
-ripuhdev host add <profile> --host <host> --identity <name>
-ripuhdev host show <profile>
-ripuhdev host remove <profile> [--purge-keys]
-
-ripuhdev identity list <profile>
-ripuhdev identity create <profile> [--identity <name>]
-ripuhdev identity remove <profile> [--identity <name>]
-
-ripuhdev authorise <profile> [--identity <name>] <admin options>
-ripuhdev unauthorise <profile> [--identity <name>] <admin options>
-ripuhdev test <profile> [--identity <name>]
-ripuhdev upload <profile> <artifact> [--identity <name>]
-```
-
-Privileged workstation operations accept either:
-
-```text
---admin-user <user> [--admin-identity <private-key>] [--admin-port <port>]
-```
-
-or an existing SSH config alias:
-
-```text
---admin-ssh-host <alias>
-```
-
-These values are command-scoped and never written into the host profile.
-
-## Server CLI
-
-```bash
-ripuh version
-ripuh doctor
-ripuh list
-
-ripuh deploy-keys list
-ripuh deploy-keys add <identity> <public-key>
-ripuh deploy-keys remove <identity>
-
-ripuh add sportsfix-api --from ./sportsfix-api.toml
-ripuh remove sportsfix-api
-
-ripuh sportsfix-api status
-ripuh sportsfix-api start
-ripuh sportsfix-api stop
-ripuh sportsfix-api restart
-ripuh sportsfix-api logs --follow
-ripuh sportsfix-api health
-ripuh sportsfix-api deploy ./artifact.tar.gz
-ripuh sportsfix-api releases
-ripuh sportsfix-api rollback [release]
-ripuh sportsfix-api prune
-
-ripuh hooks list
-ripuh hooks add ./hook.sh --event deploy.failed --app sportsfix-api
-ripuh updater status
-```
-
-## Local workstation state
-
-On Unix the default layout is:
+Local state defaults to:
 
 ```text
 ~/.config/ripuh/
@@ -187,20 +259,18 @@ On Unix the default layout is:
 │   └── sportsfix-prod.toml
 └── keys/
     └── sportsfix-prod/
-        ├── devramar       # 0600 private key
+        ├── devramar       # 0600 on Unix
         └── devramar.pub
 ```
 
-`$XDG_CONFIG_HOME` is honored when set. Windows path resolution is prepared around `%APPDATA%`, but Windows operation is not part of the current support target.
+`$XDG_CONFIG_HOME` is honoured. Windows remains a post-1.0 implementation target, but workstation/platform seams avoid hard-coding Linux into domain logic where it is unnecessary.
 
 ## Security boundary
 
-The restricted `deploy` user is an upload transport identity, not an administrator. It has no interactive shell, sudo access, systemd control, hook access, or permission to mutate RIPUH's trusted configuration/release state.
+The restricted `deploy` account can place completed upload material into ingress and nothing more. Deployment still requires server-side checksum/archive/manifest/app/release validation before activation. Application processes run under dedicated `ripuh-*` system users, while trusted hooks/config/systemd state remain outside app write authority.
 
-Routine artifact upload does **not** require `sudo ripuhdev`; doing so would add no useful boundary while the same user can legitimately read their own deploy private key. Private keys are instead stored under a user-only configuration tree and are rejected on Unix if group/other permissions are present.
-
-Cryptographic **artifact signing** is planned for RIPUH 1.1. It will be intentionally separate from SSH upload authentication so possession of a transport credential does not automatically equal authorisation to produce a release. See [`docs/roadmap.md`](docs/roadmap.md).
+Artifact signing is intentionally deferred to **1.1**. SSH keys answer who may transport bytes; signed deployments will answer who authorised those exact release bytes.
 
 ## Documentation and Git
 
-The repository follows the SportsFix documentation/Git standards under [`docs/`](docs/). Architecture nodes use `ARCHITECTURE.md`; implementation maps use `IMPLEMENTATION.md`; AI-authored commits go through `scripts/agent_commit.py` and preserve the configured human reviewer identity.
+The repository follows the SportsFix documentation/Git standards under [`docs/`](docs/). Architecture nodes use `ARCHITECTURE.md`, implementation maps use `IMPLEMENTATION.md`, and agent-authored commits use `scripts/agent_commit.py` while preserving the configured human reviewer identity.

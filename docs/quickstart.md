@@ -1,10 +1,8 @@
-# RIPUH 0.6.1 Practical Quickstart
+# RIPUH 0.8 quickstart
 
-This guide targets a disposable Ubuntu VM and a Linux developer workstation. Milestones 7–8 (Nginx and automatic TLS) are intentionally not part of this snapshot yet.
+This walkthrough covers the practical Linux path from a source checkout to a deployed ASP.NET application exposed through optional Nginx/TLS.
 
-## 1. Build RIPUH
-
-From the RIPUH repository on Linux:
+## 1. Build and verify
 
 ```bash
 cargo build --all-targets
@@ -12,29 +10,25 @@ cargo test --all-targets
 python3 scripts/package_release.py
 ```
 
-Typical x64 output:
+The package builder creates independent server/client surfaces below `dist/ripuh/` and `dist/ripuhdev/`. Use `--product ripuh` or `--product ripuhdev` when only one distribution is needed.
 
-```text
-dist/
-├── ripuh_0.6.1_linux-x64.tar.gz
-├── ripuh_0.6.1_linux-x64.tar.gz.sha256
-├── ripuh_0.6.1_linux-x64/
-└── ripuhdev_0.6.1_linux-x64
-```
-
-The server archive contains `ripuh`, `ripuh-priv`, `INSTALL`, and `manifest.json`. `ripuhdev` is deliberately separate and belongs on the workstation, not the managed VM.
-
-Install the workstation client somewhere on `PATH` if desired:
+For source-built workstation use, install `ripuhdev` onto your user PATH:
 
 ```bash
-install -m 0755 dist/ripuhdev_0.6.1_linux-x64 ~/.local/bin/ripuhdev
+./scripts/install
 ```
 
-## 2. Turn an existing Ubuntu VM into a RIPUH host
+Later:
 
-You need one existing administrator SSH route to the VM. This is bootstrap-only access; RIPUH does not persist it.
+```bash
+./scripts/update
+./scripts/uninstall          # preserve profiles/keys
+./scripts/uninstall --purge  # also delete profiles/private deploy identities
+```
 
-If you use a direct username/key:
+## 2. Bootstrap the VM
+
+Minimal host:
 
 ```bash
 ripuhdev init sportsfix-prod \
@@ -44,46 +38,23 @@ ripuhdev init sportsfix-prod \
   --admin-identity ~/.ssh/azure-admin.pem
 ```
 
-If your normal `~/.ssh/config` already contains the privileged route:
+Interactive terminals are offered optional Nginx and automatic-TLS setup. For deterministic automation:
 
 ```bash
 ripuhdev init sportsfix-prod \
   --host 20.30.40.50 \
   --identity devramar \
-  --admin-ssh-host sportsfix-prod-admin
+  --admin-user usr-ramar \
+  --admin-identity ~/.ssh/azure-admin.pem \
+  --nginx \
+  --auto-tls \
+  --tls-email ops@example.com \
+  --non-interactive
 ```
 
-When invoked from the repository root, `ripuhdev` discovers the newest `dist/ripuh_*.tar.gz` server package. Otherwise add:
+`--auto-tls` implies Nginx.
 
-```text
---server-package /path/to/ripuh_0.6.1_linux-x64.tar.gz
-```
-
-`ripuhdev init` performs the entire trust/bootstrap sequence:
-
-1. writes the local `sportsfix-prod` profile;
-2. generates a dedicated Ed25519 identity named `devramar` if one does not already exist;
-3. ensures the private key is accessible only by the current Unix user;
-4. creates a random remote bootstrap directory through the supplied admin SSH route;
-5. uploads the RIPUH server bundle and **public** deployment key;
-6. verifies the server-bundle SHA-256 on the VM;
-7. invokes remote `INSTALL --deploy-identity devramar` through sudo;
-8. deletes the remote bootstrap directory;
-9. tests the resulting restricted SFTP connection as `deploy`.
-
-The private deployment key never leaves the workstation. The admin SSH credential is not written to the host profile.
-
-Local state is normally:
-
-```text
-~/.config/ripuh/
-├── hosts/
-│   └── sportsfix-prod.toml
-└── keys/
-    └── sportsfix-prod/
-        ├── devramar
-        └── devramar.pub
-```
+The init path creates a user-only local deployment key, uploads only its public half plus the server package through the supplied one-time admin connection, executes the remote `INSTALL`, removes bootstrap files, and verifies restricted deployment access.
 
 ## 3. Verify host/bootstrap state
 
@@ -101,9 +72,16 @@ From the workstation:
 ripuhdev test sportsfix-prod
 ```
 
+If edge modules were not selected during bootstrap, they can be added independently:
+
+```bash
+sudo ripuh install nginx
+sudo ripuh install auto-tls --email ops@example.com
+```
+
 ## 4. Register an application
 
-A SportsFix-style application definition:
+Example application definition:
 
 ```toml
 schema = 1
@@ -130,14 +108,14 @@ ripuh add sportsfix-api --from ./sportsfix-api.toml
 sudoedit /etc/ripuh/env/sportsfix-api.env
 ```
 
-For ASP.NET, a typical local-only listener is:
+Typical ASP.NET listener configuration:
 
 ```text
 ASPNETCORE_ENVIRONMENT=Production
 ASPNETCORE_URLS=http://127.0.0.1:7248
 ```
 
-Application secrets remain host configuration and do not belong in release artifacts.
+Keep secrets/environment configuration outside release artifacts.
 
 ## 5. Build an application artifact
 
@@ -153,7 +131,7 @@ Example:
 sportsfix-api_2026-10-16_0861_linux-x64.tar.gz
 ```
 
-The archive root must contain `artifact.json`:
+The archive root contains `artifact.json`:
 
 ```json
 {
@@ -167,34 +145,83 @@ The archive root must contain `artifact.json`:
 }
 ```
 
-The configured entrypoint must also exist in the archive and be executable.
-
-A sibling `.sha256` file is optional for `ripuhdev upload`: when present it is verified; when absent, `ripuhdev` computes the checksum and creates the upload sidecar temporarily itself.
+The configured entrypoint must exist and be executable. A sibling `.sha256` is optional for `ripuhdev upload`; the client verifies it when present or computes temporary sidecar data itself.
 
 ## 6. Upload and deploy
-
-From the workstation:
 
 ```bash
 ripuhdev upload sportsfix-prod \
   ./artifacts/sportsfix-api_2026-10-16_0861_linux-x64.tar.gz
 ```
 
-That resolves the restricted deployment identity from the host profile and performs:
+The client sends:
 
 ```text
 artifact     -> /incoming/payloads/
 checksum     -> /incoming/payloads/
-ready marker -> /incoming/ready/       (LAST)
+ready marker -> /incoming/ready/       LAST
 ```
 
-The ready marker activates `ripuh-updater.path`. The server then independently validates checksum, archive structure, manifest, application identity, release identity, runtime, entrypoint, and health policy before treating the deployment as successful.
+The ready marker activates `ripuh-updater.path`. The server independently validates the upload, installs an immutable release, atomically activates `current`, restarts the app, runs hooks/health checks, and automatically rolls back on failure when a healthy previous release exists.
 
-No admin SSH credential or workstation sudo is involved in routine uploads.
+## 7. Expose through Nginx
 
-## 7. Observe and rollback
+With the Nginx module installed:
 
-On the VM:
+```bash
+ripuh edge route add api.sportsfix.co \
+  --app sportsfix-api \
+  --upstream http://127.0.0.1:7248
+```
+
+RIPUH only accepts loopback HTTP upstreams, keeping the app itself off the public interface.
+
+Check:
+
+```bash
+ripuh edge status
+ripuh edge routes
+ripuh edge test
+```
+
+RIPUH owns `/etc/nginx/conf.d/ripuh.conf`; do not manually edit it.
+
+## 8. Enable automatic TLS
+
+Before requesting a certificate:
+
+1. point the hostname's DNS A/AAAA records at the VM;
+2. allow inbound TCP 80 and 443 through the cloud/network firewall;
+3. ensure `sudo ripuh install auto-tls --email ...` has been completed.
+
+Then either create the route directly with TLS:
+
+```bash
+ripuh edge route add api.sportsfix.co \
+  --app sportsfix-api \
+  --upstream http://127.0.0.1:7248 \
+  --tls auto
+```
+
+or edit an existing HTTP route:
+
+```bash
+ripuh edge route edit api.sportsfix.co \
+  --app sportsfix-api \
+  --upstream http://127.0.0.1:7248 \
+  --tls auto
+```
+
+RIPUH first keeps the HTTP ACME webroot reachable, asks Certbot for the certificate, then regenerates Nginx to add `:443` and redirect normal port-80 traffic to HTTPS. Certificate files are referenced through Certbot's stable `/etc/letsencrypt/live/<host>/` paths.
+
+Renewal diagnostics:
+
+```bash
+ripuh edge tls renew --dry-run
+systemctl status ripuh-certbot-renew.timer
+```
+
+## 9. Observe and rollback
 
 ```bash
 ripuh sportsfix-api status
@@ -215,9 +242,7 @@ or:
 ripuh sportsfix-api rollback 2026-10-16_0801
 ```
 
-Activation failures automatically restore and health-check the previous release when one exists.
-
-## 8. Add another developer/workstation
+## 10. Add another workstation
 
 On the second workstation:
 
@@ -229,7 +254,7 @@ ripuhdev host add sportsfix-prod \
 ripuhdev identity create sportsfix-prod --identity alice
 ```
 
-Then authorise that **public** key using one-time admin SSH access:
+Authorise only its public key using one-time admin access:
 
 ```bash
 ripuhdev authorise sportsfix-prod \
@@ -238,52 +263,26 @@ ripuhdev authorise sportsfix-prod \
   --admin-identity ~/.ssh/azure-admin.pem
 ```
 
-The second workstation can now run:
+No deployment private key is shared between workstations.
+
+## 11. Replace or remove RIPUH
+
+For a control-plane replacement/upgrade:
 
 ```bash
-ripuhdev test sportsfix-prod --identity alice
-ripuhdev upload sportsfix-prod ./artifact.tar.gz --identity alice
+sudo ripuh uninstall
 ```
 
-No private deployment key is shared between workstations.
+This removes RIPUH's operator/updater control plane but preserves app units, app/release/config/state data, and operational optional-module state. Extract the new server package and run its `./INSTALL` afterward.
 
-To revoke remote access while retaining the local key:
+For a destructive host cleanup:
 
 ```bash
-ripuhdev unauthorise sportsfix-prod \
-  --identity alice \
-  --admin-user usr-ramar \
-  --admin-identity ~/.ssh/azure-admin.pem
+sudo ripuh uninstall --purge
 ```
 
-To delete only the local keypair afterward:
-
-```bash
-ripuhdev identity remove sportsfix-prod --identity alice
-```
-
-## 9. Hooks and diagnostics
-
-Hooks remain trusted server-side configuration:
-
-```bash
-ripuh hooks add ./notify-failure.sh \
-  --event deploy.failed \
-  --app sportsfix-api
-
-ripuh hooks list
-```
-
-Uploaded artifacts cannot install hooks.
-
-General diagnostics:
-
-```bash
-ripuh doctor
-journalctl -u ripuh-updater.service
-ripuh sportsfix-api logs --since 1h -n 200
-```
+This removes RIPUH-managed workloads and state. Nginx and Certbot packages are left installed because they may be shared system packages; RIPUH-owned configuration/integration is removed.
 
 ## Current boundary
 
-RIPUH 0.6.1 intentionally stops before the edge subsystem. Nginx routing is Milestone 7 and Certbot/ACME automation is Milestone 8. Cryptographic artifact signing is planned for 1.1 and is intentionally separate from SSH deploy-key authentication.
+0.8 completes Nginx and automatic TLS. The next roadmap milestone is 0.9 hardening/acceptance work. Cryptographic artifact signing remains planned for 1.1 and is intentionally independent from SSH deployment-key authentication.

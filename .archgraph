@@ -1,13 +1,25 @@
 {
-  "ignored_paths": ["target/**", ".git/**", ".docs/**"],
+  "ignored_paths": [
+    "target/**",
+    ".git/**",
+    ".docs/**"
+  ],
   "layers": {
     "architecture": {
       "display_name": "Architecture",
-      "files": ["ARCHITECTURE.md"]
+      "files": [
+        "ARCHITECTURE.md",
+        "src/**/ARCHITECTURE.md"
+      ]
     },
     "implementation": {
       "display_name": "Implementation",
-      "files": ["IMPLEMENTATION.md", "*.rs", "**/*.rs"]
+      "files": [
+        "IMPLEMENTATION.md",
+        "src/**/IMPLEMENTATION.md",
+        "*.rs",
+        "src/**/*.rs"
+      ]
     }
   }
 }
