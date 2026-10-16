@@ -6,7 +6,7 @@ Distribution Lifecycle defines how RIPUH and `ripuhdev` are packaged, installed,
 
 ## Server replacement
 
-Plain `ripuh uninstall` removes the RIPUH operator/updater control plane while preserving registered application units, releases, configuration/state and operational optional-module state. This creates an explicit replacement window in which systemd applications continue running while a new RIPUH release installs its preferred control-plane representation.
+Plain `ripuh uninstall` removes the RIPUH operator/updater control plane while preserving registered application units, releases, configuration/state, operational optional-module state, and the restricted deploy-account SSH policy. This creates an explicit replacement window in which systemd applications continue running and uploads remain constrained/queueable while a new RIPUH release installs its preferred control-plane representation.
 
 ## Destructive purge
 

@@ -273,7 +273,7 @@ For a control-plane replacement/upgrade:
 sudo ripuh uninstall
 ```
 
-This removes RIPUH's operator/updater control plane but preserves app units, app/release/config/state data, and operational optional-module state. Extract the new server package and run its `./INSTALL` afterward.
+This removes RIPUH's operator/updater control plane but preserves app units, app/release/config/state data, optional-module state, and the restricted deploy-account SSH policy. Uploads can queue while the updater is absent. Extract the new server package and run its `./INSTALL` afterward.
 
 For a destructive host cleanup:
 

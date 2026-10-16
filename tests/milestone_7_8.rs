@@ -127,6 +127,7 @@ fn plain_uninstall_preserves_managed_data_for_replacement() {
 
     assert!(paths.apps_dir.join("kept.toml").is_file());
     assert!(paths.config_root.is_dir());
+    assert!(paths.sshd_dropin_file.is_file(), "replacement uninstall must keep deploy SSH restrictions active");
     assert!(!paths.operator_binary.exists());
     assert!(!paths.privileged_binary.exists());
 }

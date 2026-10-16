@@ -220,7 +220,7 @@ Remove the RIPUH control plane while preserving application registrations, relea
 sudo ripuh uninstall
 ```
 
-This is the safe path for replacing the RIPUH binaries with a newer release: already-running applications continue to be supervised by systemd while the new package runs `INSTALL` again.
+This is the safe path for replacing the RIPUH binaries with a newer release: already-running applications continue to be supervised by systemd, the restricted `deploy` SSH policy remains active, and uploaded work can queue until the new package runs `INSTALL` and restores the updater.
 
 Completely remove RIPUH-managed workloads and state:
 

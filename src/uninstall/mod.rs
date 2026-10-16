@@ -24,7 +24,7 @@ impl<'a, R: CommandRunner> Uninstaller<'a, R> {
     pub fn uninstall(&self, options: UninstallOptions) -> Result<()> {
         self.ensure_root()?;
         if options.purge { self.purge_managed_workloads()?; }
-        self.remove_control_plane()?;
+        self.remove_control_plane(options.purge)?;
         if options.purge { self.purge_data()?; }
         println!("RIPUH uninstalled{}", if options.purge { " and managed state purged" } else { "; app/config data preserved" });
         Ok(())
@@ -36,20 +36,25 @@ impl<'a, R: CommandRunner> Uninstaller<'a, R> {
         if output.stdout_string() == "0" { Ok(()) } else { Err(RipuhError::Privilege("uninstall must run as root; use `sudo ripuh uninstall`".to_owned())) }
     }
 
-    fn remove_control_plane(&self) -> Result<()> {
+    fn remove_control_plane(&self, purge: bool) -> Result<()> {
         let disable = CommandSpec::new("systemctl").args(["disable", "--now", "ripuh-updater.path"]);
         let _ = self.runner.run(&disable);
         for unit in ["ripuh-updater.path", "ripuh-updater.service"] {
             remove_if_exists(&self.paths.systemd_unit_dir.join(unit))?;
         }
         remove_if_exists(&self.paths.sudoers_file)?;
-        let had_sshd = self.paths.sshd_dropin_file.exists();
-        remove_if_exists(&self.paths.sshd_dropin_file)?;
-        if had_sshd {
-            let validate = CommandSpec::new("sshd").arg("-t");
-            self.runner.run(&validate)?.ensure_success(&validate)?;
-            let reload = CommandSpec::new("systemctl").args(["reload", "ssh"]);
-            self.runner.run(&reload)?.ensure_success(&reload)?;
+        // Replacement-safe uninstall keeps the upload account constrained while the
+        // updater/helper binaries are temporarily absent. A new INSTALL can therefore
+        // repair the control plane without opening a less-restricted SSH window.
+        if purge {
+            let had_sshd = self.paths.sshd_dropin_file.exists();
+            remove_if_exists(&self.paths.sshd_dropin_file)?;
+            if had_sshd {
+                let validate = CommandSpec::new("sshd").arg("-t");
+                self.runner.run(&validate)?.ensure_success(&validate)?;
+                let reload = CommandSpec::new("systemctl").args(["reload", "ssh"]);
+                self.runner.run(&reload)?.ensure_success(&reload)?;
+            }
         }
         let reload = CommandSpec::new("systemctl").arg("daemon-reload");
         self.runner.run(&reload)?.ensure_success(&reload)?;
