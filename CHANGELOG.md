@@ -1,0 +1,36 @@
+# Changelog
+
+## 1.0.0 — 2026-10-16
+
+RIPUH 1.0 establishes the supported Ubuntu small-host deployment platform.
+
+### Server platform
+
+- Validated application registry with deterministic per-app Unix identities.
+- Hardened generated systemd units and journald-based logs/status.
+- SHA-256 checked, hostile archive validation with bounded extraction.
+- Immutable releases, atomic `current` activation, health checks, rollback and retention.
+- Trusted root-owned lifecycle hooks with gate/observer semantics.
+- Restricted SFTP ingress, `.ready` completion markers, `systemd.path`, quarantine and no-follow opens.
+- Idempotent Ubuntu bootstrap/repair, `doctor`, replacement-safe uninstall and destructive purge.
+- Optional first-class Nginx edge routing with transactional generated configuration.
+- Optional Certbot HTTP-01 issuance/renewal without allowing Certbot to own RIPUH's Nginx config.
+
+### Workstation client
+
+- `ripuhdev` host profiles and per-workstation Ed25519 deployment identities.
+- One-time privileged VM bootstrap/authorisation without persisting administrator credentials.
+- Restricted connection testing and artifact/checksum/ready uploads.
+- Independent source/package install, update and uninstall lifecycle.
+
+### 1.0 release hardening
+
+- Expanded systemd sandboxing for applications and the automatic updater.
+- Repeatable `scripts/release_check.py` quality/release gate.
+- Destructive disposable-Ubuntu acceptance workflow for install → deploy → rollback → replace → purge.
+- Split `dist/ripuh` and `dist/ripuhdev` distributions include license/changelog/readme material.
+- Code-first documentation policy: Rust modules explain local invariants; ArchGraph is reserved for cross-cutting architecture.
+
+## 1.1 — planned
+
+- Cryptographic deployment signing, separate from SSH transport authentication.

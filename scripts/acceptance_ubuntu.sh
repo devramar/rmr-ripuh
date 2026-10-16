@@ -1,0 +1,135 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+# Destructive end-to-end acceptance test for a disposable Ubuntu VM.
+# The explicit opt-in prevents accidental execution on a real host.
+if [[ "${RIPUH_ACCEPTANCE_DISPOSABLE:-}" != "YES" ]]; then
+  echo "Refusing to run: set RIPUH_ACCEPTANCE_DISPOSABLE=YES on a disposable Ubuntu VM." >&2
+  exit 2
+fi
+if [[ "$(id -u)" -ne 0 ]]; then
+  echo "Run this acceptance test as root." >&2
+  exit 2
+fi
+if [[ ! -r /etc/os-release ]]; then
+  echo "Unable to identify operating system." >&2
+  exit 2
+fi
+# shellcheck disable=SC1091
+source /etc/os-release
+if [[ "${ID:-}" != "ubuntu" ]]; then
+  echo "This acceptance test currently supports Ubuntu only; found ${ID:-unknown}." >&2
+  exit 2
+fi
+
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+SOURCE_ROOT="$(cd -- "$SCRIPT_DIR/.." && pwd)"
+if [[ -x "$SCRIPT_DIR/INSTALL" && -x "$SCRIPT_DIR/ripuh" ]]; then
+  default_package_dir="$SCRIPT_DIR"
+else
+  default_package_dir="$SOURCE_ROOT"
+fi
+PACKAGE_DIR="${1:-$default_package_dir}"
+INSTALL="$PACKAGE_DIR/INSTALL"
+RIPUH_BIN="$PACKAGE_DIR/ripuh"
+RIPUH_PRIV="$PACKAGE_DIR/ripuh-priv"
+
+if [[ ! -x "$INSTALL" || ! -x "$RIPUH_BIN" || ! -x "$RIPUH_PRIV" ]]; then
+  echo "Expected INSTALL, ripuh, and ripuh-priv under: $PACKAGE_DIR" >&2
+  echo "Run this against an extracted server distribution directory." >&2
+  exit 2
+fi
+
+case "$(uname -m)" in
+  x86_64) runtime="linux-x64" ;;
+  aarch64|arm64) runtime="linux-arm64" ;;
+  *) echo "Unsupported acceptance-test architecture: $(uname -m)" >&2; exit 2 ;;
+esac
+
+work="$(mktemp -d /tmp/ripuh-acceptance.XXXXXX)"
+cleanup() {
+  rm -rf "$work"
+}
+trap cleanup EXIT
+
+make_artifact() {
+  local version="$1"
+  local dir="$work/artifact-$version"
+  mkdir -p "$dir"
+  cat > "$dir/acceptance-app" <<'EOF'
+#!/usr/bin/env bash
+exec sleep infinity
+EOF
+  chmod 0755 "$dir/acceptance-app"
+  cat > "$dir/artifact.json" <<EOF
+{
+  "schema": 1,
+  "application": "acceptance-app",
+  "version": "$version",
+  "createdUtc": "2026-01-01T00:00:00Z",
+  "runtime": "$runtime",
+  "configuration": "Release"
+}
+EOF
+  local archive="$work/acceptance-app_${version}_${runtime}.tar.gz"
+  tar -C "$dir" -czf "$archive" artifact.json acceptance-app
+  sha256sum "$archive" > "$archive.sha256"
+  printf '%s\n' "$archive"
+}
+
+version_one="2099-01-01_0001"
+version_two="2099-01-01_0002"
+artifact_one="$(make_artifact "$version_one")"
+artifact_two="$(make_artifact "$version_two")"
+
+cat > "$work/acceptance-app.toml" <<EOF
+schema = 1
+name = "acceptance-app"
+description = "RIPUH disposable-host acceptance application"
+install_root = "/opt/ripuh/apps/acceptance-app"
+entrypoint = "acceptance-app"
+service_user = "ripuh-acceptance-app"
+environment_file = "/etc/ripuh/env/acceptance-app.env"
+keep_releases = 3
+EOF
+
+echo "[1/8] Installing RIPUH on clean/disposable Ubuntu host"
+"$INSTALL" --skip-system-upgrade
+ripuh doctor
+
+echo "[2/8] Registering acceptance application"
+ripuh add acceptance-app --from "$work/acceptance-app.toml"
+
+echo "[3/8] Deploying two immutable releases"
+ripuh acceptance-app deploy "$artifact_one" --checksum "$artifact_one.sha256"
+ripuh acceptance-app deploy "$artifact_two" --checksum "$artifact_two.sha256"
+
+echo "[4/8] Rolling back to the first release"
+ripuh acceptance-app rollback "$version_one"
+current="$(readlink -f /opt/ripuh/apps/acceptance-app/current)"
+[[ "$current" == */releases/"$version_one" ]] || {
+  echo "Rollback did not activate $version_one: $current" >&2
+  exit 1
+}
+
+echo "[5/8] Removing only the control plane"
+ripuh uninstall
+systemctl is-active --quiet ripuh-acceptance-app.service
+[[ -d /opt/ripuh/apps/acceptance-app/releases/$version_one ]]
+
+echo "[6/8] Reinstalling over preserved application state"
+"$INSTALL" --skip-system-upgrade
+ripuh doctor
+systemctl is-active --quiet ripuh-acceptance-app.service
+
+echo "[7/8] Exercising full purge"
+ripuh uninstall --purge
+[[ ! -e /etc/ripuh ]]
+[[ ! -e /var/lib/ripuh ]]
+[[ ! -e /srv/ripuh ]]
+[[ ! -e /opt/ripuh/apps/acceptance-app ]]
+! id -u deploy >/dev/null 2>&1
+! id -u updater >/dev/null 2>&1
+! systemctl list-unit-files ripuh-updater.path --no-legend 2>/dev/null | grep -q ripuh-updater.path
+
+echo "[8/8] Acceptance test passed"

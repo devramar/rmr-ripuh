@@ -4,3 +4,5 @@
 .docs/
 
 dist/
+__pycache__/
+*.pyc

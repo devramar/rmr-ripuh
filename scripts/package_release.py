@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import tarfile
 import tempfile
+import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -52,15 +53,11 @@ def clean_directory(path: Path) -> None:
 
 
 def cargo_version() -> str:
-    metadata = json.loads(
-        subprocess.check_output(
-            ["cargo", "metadata", "--no-deps", "--format-version", "1"],
-            cwd=ROOT,
-            text=True,
-        )
-    )
-    package = next(p for p in metadata["packages"] if p["name"] == "ripuh")
-    return package["version"]
+    # Packaging only needs the package version. Parsing Cargo.toml keeps --skip-build useful
+    # even in a staging/publishing environment that receives already-built binaries.
+    with (ROOT / "Cargo.toml").open("rb") as handle:
+        manifest = tomllib.load(handle)
+    return str(manifest["package"]["version"])
 
 
 def build_server(output: Path, version: str, runtime: str) -> dict[str, str]:
@@ -80,8 +77,14 @@ def build_server(output: Path, version: str, runtime: str) -> dict[str, str]:
             ("ripuh", ROOT / "target/release/ripuh"),
             ("ripuh-priv", ROOT / "target/release/ripuh-priv"),
             ("INSTALL", ROOT / "INSTALL"),
+            ("ACCEPTANCE_UBUNTU", ROOT / "scripts/acceptance_ubuntu.sh"),
+            ("README.md", ROOT / "README.md"),
+            ("CHANGELOG.md", ROOT / "CHANGELOG.md"),
+            ("LICENSE", ROOT / "LICENSE"),
         ]:
             shutil.copy2(source, stage / filename)
+        for executable in ["ripuh", "ripuh-priv", "INSTALL", "ACCEPTANCE_UBUNTU"]:
+            (stage / executable).chmod(0o755)
         (stage / "manifest.json").write_text(
             json.dumps(
                 {"schema": 1, "name": "ripuh", "version": version, "runtime": runtime},
@@ -102,7 +105,7 @@ def build_server(output: Path, version: str, runtime: str) -> dict[str, str]:
         "name": "ripuh",
         "version": version,
         "runtime": runtime,
-        "artifact": latest_archive.name,
+        "artifact": f"latest/{runtime}/{latest_archive.name}",
     }
     (output / "ripuh" / "latest.json").write_text(json.dumps(latest_manifest, indent=2) + "\n")
     return {
@@ -125,10 +128,21 @@ def build_dev(output: Path, version: str, runtime: str) -> dict[str, str]:
     for script in ["install", "update", "uninstall"]:
         shutil.copy2(ROOT / "scripts" / script, dev_dir / script)
         (dev_dir / script).chmod(0o755)
+    for filename in ["README.md", "CHANGELOG.md", "LICENSE"]:
+        shutil.copy2(ROOT / filename, dev_dir / filename)
     manifest = {"schema": 1, "name": "ripuhdev", "version": version, "runtime": runtime}
     (dev_dir / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
 
-    for item in ["ripuhdev", "install", "update", "uninstall", "manifest.json"]:
+    for item in [
+        "ripuhdev",
+        "install",
+        "update",
+        "uninstall",
+        "manifest.json",
+        "README.md",
+        "CHANGELOG.md",
+        "LICENSE",
+    ]:
         shutil.copy2(dev_dir / item, latest_dir / item)
     (latest_dir / "ripuhdev").chmod(0o755)
     for script in ["install", "update", "uninstall"]:
