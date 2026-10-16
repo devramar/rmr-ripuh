@@ -74,7 +74,7 @@ This test intentionally does not configure public DNS, Nginx or ACME. Edge/TLS b
 
 ## Release evidence
 
-For a production tag, retain:
+For a production tag, collect evidence from the exact commit that will be tagged and retain:
 
 - the clean release-check output;
 - the disposable Ubuntu acceptance output;
