@@ -1,80 +1,64 @@
 # Milestone status
 
-Current package version: **0.8.0**
-Implemented roadmap scope: **Milestones 0 through 8**.
+Current package version: **1.0.0**
+Implemented roadmap scope: **Milestones 0 through 10**.
 
-The last user-verified compiler gate was RIPUH 0.6.1: `cargo build --all-targets` and `cargo test --all-targets` both passed. The 0.8.0 increment must receive the same local compiler/test gate because the authoring environment does not contain a Rust toolchain.
+The 0.8.0 increment was user-verified with successful `cargo build --all-targets`, `cargo test --all-targets`, and distribution packaging. The 1.0 increment adds release hardening and must pass the new strict release gate plus disposable-Ubuntu acceptance before the production tag is cut.
 
 ## Milestones 0–6 — deployment platform foundation
 
-Implemented and previously exercised through the Rust test suite:
+Implemented:
 
-- one shared Rust package building `ripuh`, `ripuh-priv`, and `ripuhdev`;
-- typed/domain validation and DI-friendly command execution;
-- app registry, dedicated service users, guarded systemd units and journald access;
+- one Rust package building `ripuh`, `ripuh-priv`, and `ripuhdev`;
+- typed validation and DI-friendly structured command execution;
+- app registry, deterministic dedicated service users and guarded systemd units;
 - hostile artifact validation, immutable releases and atomic `current` activation;
-- HTTP health checks, automatic rollback, degraded-state reporting and manual rollback;
-- trusted root-owned lifecycle hooks with gate/observer behavior and recursion protection;
-- restricted SFTP ingress, ready-marker protocol, systemd.path activation and quarantine;
-- clean Ubuntu bootstrap/repair, deploy/updater accounts, sudo/SSH policy and `doctor`;
-- workstation host profiles, user-only per-host deployment keys, `init`, `authorise`, `unauthorise`, `test`, and `upload`.
+- HTTP health checks, automatic/manual rollback and degraded-state reporting;
+- trusted root-owned hooks with gate/observer behavior and recursion protection;
+- restricted SFTP ingress, ready markers, systemd.path activation and quarantine;
+- clean Ubuntu bootstrap/repair, sudo/SSH policy and read-only `doctor`;
+- workstation profiles, per-workstation deploy identities, bootstrap/authorise/test/upload.
 
-## Milestone 7 — first-class Nginx edge
+## Milestone 7 — optional Nginx edge
 
-Implemented:
+Implemented validated loopback routes, root-owned generated Nginx configuration, transactional `nginx -t` + reload behavior, repair/status/doctor integration, and `ripuhdev init` opt-in.
 
-- optional `sudo ripuh install nginx` module;
-- module marker/state under `/etc/ripuh/modules`;
-- validated hostnames and loopback-only HTTP upstreams;
-- root-owned route registry under `/etc/ripuh/edge/routes`;
-- generated `/etc/nginx/conf.d/ripuh.conf`;
-- API/streaming-friendly proxy defaults including forwarded headers, upgrades and buffering disabled;
-- route add/edit/show/remove/list/status commands;
-- transactional route/config updates using `nginx -t` before reload;
-- repair/reinstall explicitly reloads an already-running Nginx;
-- `doctor` verifies module command, generated config, route registry and service state;
-- `ripuhdev init --nginx` and interactive Nginx opt-in.
+## Milestone 8 — optional automatic TLS
 
-## Milestone 8 — automatic TLS
+Implemented Certbot HTTP-01 webroot issuance, stable certificate paths, HTTP→HTTPS generation, RIPUH-owned renewal timer/deploy hook, explicit issue/renew commands, and `ripuhdev init` opt-in.
 
-Implemented:
+## Milestone 9 — production hardening
 
-- optional `sudo ripuh install auto-tls --email ...` module, implying Nginx;
-- Certbot installed through the platform package manager;
-- HTTP-01 webroot owned by RIPUH;
-- Certbot `certonly --webroot` issuance per auto-TLS route;
-- stable `/etc/letsencrypt/live/<host>/...` paths referenced by generated Nginx config;
-- HTTP ACME challenge handling and HTTP→HTTPS redirect after certificate availability;
-- RIPUH-owned Certbot deploy hook that validates/reloads Nginx;
-- RIPUH renewal service/timer scheduled twice daily with randomized delay;
-- explicit `ripuh edge tls issue` and `ripuh edge tls renew [--dry-run]` commands;
-- automatic certificate issuance as part of transactional `--tls auto` route creation;
-- `ripuhdev init --auto-tls --tls-email ...` plus interactive opt-in/email prompt;
-- `doctor` validates Certbot integration and timer state.
+Implemented in the 1.0 pass:
 
-## Distribution and lifecycle work delivered with 0.8
+- conservative systemd sandboxing for application services and the updater;
+- code readability/trust-boundary review of installer, privilege, updater, hooks, deployment and workstation paths;
+- repeatable `scripts/release_check.py` gate using rustfmt, Clippy, release build/tests, packaging/checksum validation and source cleanliness;
+- destructive `scripts/acceptance_ubuntu.sh` scenario covering clean install, deploy, rollback, replacement uninstall/reinstall and purge;
+- server/workstation distribution metadata and documentation/license payloads;
+- explicit release evidence expectations in `docs/releasing.md`.
+
+## Milestone 10 — 1.0 release cut
 
 Implemented:
 
-- independent `dist/ripuh/` and `dist/ripuhdev/` product trees;
-- versioned and copied `latest/<runtime>/` distribution surfaces;
-- packaged `ripuhdev` with sibling `install`, `update`, and `uninstall` scripts;
-- source `./scripts/install`, `./scripts/update`, `./scripts/uninstall` workflow;
-- local uninstall preserving profiles/keys unless `--purge` is supplied;
-- `sudo ripuh uninstall` preserving managed app/config/release data for replacement upgrades;
-- `sudo ripuh uninstall --purge` for destructive RIPUH workload/state removal;
-- external Nginx/Certbot packages deliberately retained during purge to avoid deleting shared system software.
+- package version **1.0.0**;
+- MIT license and changelog;
+- documentation reduced to code-first local explanation plus genuinely high-level ArchGraph nodes;
+- 1.0 roadmap/status/readme alignment;
+- release checks for version drift and split distribution integrity;
+- new regression tests for the application/updater systemd hardening contract.
 
-## Next roadmap boundary
+## Required final release evidence
 
-### 0.9 / Milestone 9
+Run on the release candidate:
 
-Production hardening and acceptance work, including disposable clean-VM acceptance testing, interrupted-upgrade recovery, permissions/sandbox review, packaging/upgrade fixtures, observability polish, and 1.0 documentation/release criteria.
+```bash
+python3 scripts/release_check.py
+```
 
-### 1.0
+Then run the packaged `ACCEPTANCE_UBUNTU` script on a disposable Ubuntu VM with the explicit destructive opt-in described in `docs/releasing.md`.
 
-Supported Ubuntu small-host deployment platform.
+## Next roadmap boundary — 1.1
 
-### 1.1
-
-Cryptographically signed deployments. SSH deployment identities remain the transport-authentication layer; release signing will provide an independent authorisation layer over exact artifact bytes and release metadata.
+Cryptographically signed deployments. SSH deployment identities remain transport authentication; release signing will independently authorise exact artifact bytes and release metadata.

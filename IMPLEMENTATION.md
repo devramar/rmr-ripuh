@@ -1,55 +1,35 @@
 # RIPUH implementation map
 
-## Purpose
+This is a newcomer index, not a second copy of the Rust source. Start here to find the owning module, then read the code. Use subsystem `ARCHITECTURE.md` only when you need the cross-file trust/lifecycle model.
 
-The package builds three binaries from one shared library:
+## Products
 
-- `ripuh` — VM/operator CLI and unprivileged orchestration entrypoint;
-- `ripuh-priv` — constrained privileged semantic operations;
-- `ripuhdev` — workstation host/profile/trust/bootstrap/upload client.
+- `src/main.rs` + `src/cli/` — **`ripuh`**, the VM/operator CLI.
+- `src/bin/ripuh-priv.rs` + `src/privilege/` — **`ripuh-priv`**, the constrained root helper.
+- `src/bin/ripuhdev.rs` + `src/dev/` — **`ripuhdev`**, workstation profiles, trust bootstrap and uploads.
 
-## Design
+## Server domains
 
-Implementation is split by domain responsibility rather than CLI command. Platform-dependent actions remain behind small traits or the central `CommandRunner`; filesystem/domain logic remains directly testable in isolated roots.
+- `src/app/` — validated app identity/config, registry, generated systemd units and service management.
+- `src/deployment/` — artifact inspection/extraction, staging, immutable releases, atomic activation, health, rollback, history and retention.
+- `src/hooks/` — trusted copied lifecycle scripts and gate/observer dispatch.
+- `src/updater/` — restricted upload ingress, `.ready` processing, quarantine and systemd path activation.
+- `src/deploy_keys/` — named deployment public keys and generated restricted OpenSSH authorization state.
+- `src/install/` — idempotent Ubuntu host/bootstrap repair.
+- `src/edge/` — optional Nginx routing and Certbot HTTP-01 integration.
+- `src/uninstall/` — replacement-safe control-plane removal and explicit purge.
+- `src/doctor.rs` — read-only host consistency diagnostics.
 
-### `src/dev/`
-Workstation host profiles, user-only deployment identities, one-time admin bootstrap/authorisation, restricted connection tests, artifact uploads, optional module selection, and nested server-package discovery beneath the split distribution tree.
+## Host integration
 
-### `src/deploy_keys/`
-Named server-side deployment public-key registry and generated OpenSSH authorized-key state.
+- `src/platform/` — small `ServiceManager`, `PackageManager` and `UserManager` seams over the current Linux implementation.
+- `src/util/command.rs` — the shared structured `CommandSpec` / `CommandRunner` boundary. External commands are arguments, not shell strings.
+- `src/config.rs` — fixed production filesystem layout plus isolated test roots.
 
-### `src/cli/`
-VM/operator intent. Includes base/module installation, uninstall, app management, hooks, updater, deploy-key and edge commands while keeping algorithms in domain modules.
+## Distribution and release gates
 
-### `src/privilege/`
-Semantic sudo boundary. Edge mutation joins apps/deployments/hooks/updater/deploy-key operations without accepting arbitrary service names, filesystem targets, or shell fragments.
-
-### `src/app/`
-Validated application identity/configuration, registry, generated systemd units, dedicated service users, and application-level management.
-
-### `src/deployment/`
-Artifact validation, staging, immutable releases, atomic activation, history, health, rollback, and retention.
-
-### `src/hooks/`
-Trusted host-side lifecycle extensions.
-
-### `src/updater/`
-Ready-marker discovery, quarantine, serialized automatic deployment, restricted SFTP policy, and updater status.
-
-### `src/install/`
-Ubuntu bootstrap and idempotent host repair. Installs the core control plane and delegates optional Nginx/auto-TLS module setup to `src/edge/`.
-
-### `src/edge/`
-Validated edge-route domain, route registry, generated Nginx configuration, transactional config application, optional module installation, Certbot HTTP-01 issuance, and renewal integration.
-
-### `src/uninstall/`
-Replacement-safe core removal and explicit destructive purge. External apt packages are not blindly removed.
-
-### `src/platform/`
-Small seams over package, user, and service management. External command execution is centralized through `CommandRunner` rather than shell interpolation.
-
-### `scripts/package_release.py`
-Builds separate `dist/ripuh/` and `dist/ripuhdev/` version/latest trees.
-
-### `scripts/install`, `scripts/update`, `scripts/uninstall`
-User-local `ripuhdev` lifecycle from either a source checkout or packaged workstation distribution.
+- `scripts/package_release.py` — independent `dist/ripuh` and `dist/ripuhdev` products.
+- `scripts/install`, `update`, `uninstall` — user-local `ripuhdev` lifecycle.
+- `scripts/release_check.py` — 1.0 source/build/package release gate.
+- `scripts/acceptance_ubuntu.sh` — destructive disposable-Ubuntu install/deploy/rollback/replace/purge scenario.
+- `docs/releasing.md` — maintainer release procedure and evidence expectations.

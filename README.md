@@ -2,7 +2,7 @@
 
 **Ramar IP Update Handler** turns a small Ubuntu host into a guarded application distributor while keeping standard Linux components authoritative. The same repository also builds **`ripuhdev`**, the workstation client used to bootstrap hosts, manage per-workstation deployment identities, and upload release artifacts.
 
-Current package version: **0.8.0**. The implementation now covers roadmap **Milestones 0 through 8**: host/app deployment, automatic ingress, workstation bootstrap, optional Nginx edge routing, and optional Certbot-backed automatic TLS.
+Current package version: **1.0.0**. The implementation covers roadmap **Milestones 0 through 10**: the Ubuntu deployment platform, workstation bootstrap, optional Nginx/TLS modules, production hardening, and the 1.0 release gates.
 
 ## Product shape
 
@@ -41,12 +41,23 @@ Responsibilities stay deliberately separate:
 
 See [`ARCHITECTURE.md`](ARCHITECTURE.md), [`IMPLEMENTATION.md`](IMPLEMENTATION.md), [`docs/quickstart.md`](docs/quickstart.md), and [`docs/roadmap.md`](docs/roadmap.md).
 
-## Build and test
+## Build, test and release gate
+
+During development:
 
 ```bash
 cargo build --all-targets
 cargo test --all-targets
 ```
+
+Before a 1.0 release, commit the Cargo-generated `Cargo.lock`, then run the strict gate from a clean checkout:
+
+```bash
+cargo generate-lockfile
+python3 scripts/release_check.py
+```
+
+The gate adds rustfmt, Clippy-with-warnings-denied, release build/tests, script syntax checks, split distribution verification and worktree checks. Official server artifacts should be built on the oldest supported Ubuntu baseline; host-linked binaries built on newer Linux distributions may require a newer glibc than the target VM. The second release gate is the destructive disposable-Ubuntu scenario documented in [`docs/releasing.md`](docs/releasing.md).
 
 Build production binaries and independent distribution trees:
 
@@ -68,15 +79,15 @@ The output is intentionally split:
 ```text
 dist/
 ├── ripuh/
-│   ├── 0.8.0/linux-x64/
-│   │   ├── ripuh_0.8.0_linux-x64.tar.gz
-│   │   └── ripuh_0.8.0_linux-x64.tar.gz.sha256
+│   ├── 1.0.0/linux-x64/
+│   │   ├── ripuh_1.0.0_linux-x64.tar.gz
+│   │   └── ripuh_1.0.0_linux-x64.tar.gz.sha256
 │   └── latest/linux-x64/
 │       ├── ripuh_latest_linux-x64.tar.gz
 │       └── ripuh_latest_linux-x64.tar.gz.sha256
 │
 ├── ripuhdev/
-│   ├── 0.8.0/linux-x64/
+│   ├── 1.0.0/linux-x64/
 │   │   ├── ripuhdev
 │   │   ├── ripuhdev.sha256
 │   │   ├── install

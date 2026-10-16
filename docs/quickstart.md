@@ -1,4 +1,4 @@
-# RIPUH 0.8 quickstart
+# RIPUH 1.0 quickstart
 
 This walkthrough covers the practical Linux path from a source checkout to a deployed ASP.NET application exposed through optional Nginx/TLS.
 
@@ -285,4 +285,4 @@ This removes RIPUH-managed workloads and state. Nginx and Certbot packages are l
 
 ## Current boundary
 
-0.8 completes Nginx and automatic TLS. The next roadmap milestone is 0.9 hardening/acceptance work. Cryptographic artifact signing remains planned for 1.1 and is intentionally independent from SSH deployment-key authentication.
+RIPUH 1.0 includes the hardened deployment, workstation, Nginx, automatic-TLS, distribution, and release-gate flows described above. Cryptographic artifact signing remains planned for 1.1 and is intentionally independent from SSH deployment-key authentication.

@@ -16,7 +16,6 @@
       "display_name": "Implementation",
       "files": [
         "IMPLEMENTATION.md",
-        "src/**/IMPLEMENTATION.md",
         "*.rs",
         "src/**/*.rs"
       ]
