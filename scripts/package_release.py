@@ -1,34 +1,187 @@
 #!/usr/bin/env python3
-"""Build a self-contained RIPUH distribution directory/archive from local release binaries."""
+"""Build independent RIPUH server and ripuhdev distribution trees."""
 from __future__ import annotations
-import argparse, hashlib, json, os, platform, shutil, subprocess, tarfile
+
+import argparse
+import hashlib
+import json
+import platform
+import shutil
+import subprocess
+import tarfile
+import tempfile
 from pathlib import Path
 
-ROOT=Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[1]
 
-def main()->int:
-    ap=argparse.ArgumentParser();ap.add_argument('--skip-build',action='store_true');ap.add_argument('--output',type=Path,default=ROOT/'dist');args=ap.parse_args()
-    if not args.skip_build: subprocess.run(['cargo','build','--release','--all-targets'],cwd=ROOT,check=True)
-    version=subprocess.check_output(['cargo','metadata','--no-deps','--format-version','1'],cwd=ROOT,text=True)
-    meta=json.loads(version);pkg=next(p for p in meta['packages'] if p['name']=='ripuh');ver=pkg['version']
-    if platform.system() != 'Linux':
-        raise SystemExit('RIPUH 0.6 release packages must currently be built on Linux; cross-target packaging is not implemented yet')
-    machine=platform.machine().lower();arch={'x86_64':'x64','amd64':'x64','aarch64':'arm64','arm64':'arm64'}.get(machine,machine);runtime=f'linux-{arch}'
-    name=f'ripuh_{ver}_{runtime}';stage=args.output/name
-    if stage.exists(): shutil.rmtree(stage)
-    stage.mkdir(parents=True)
-    for filename,source in [('ripuh',ROOT/'target/release/ripuh'),('ripuh-priv',ROOT/'target/release/ripuh-priv'),('INSTALL',ROOT/'INSTALL')]: shutil.copy2(source,stage/filename)
-    # ripuhdev is a workstation binary, not part of the VM install payload. Publish it
-    # beside the server archive so a Linux operator can copy/install it independently.
-    dev_binary=args.output/f'ripuhdev_{ver}_{runtime}'
-    shutil.copy2(ROOT/'target/release/ripuhdev',dev_binary)
-    dev_binary.chmod(0o755)
-    dev_digest=hashlib.sha256(dev_binary.read_bytes()).hexdigest()
-    (Path(str(dev_binary)+'.sha256')).write_text(f'{dev_digest}  {dev_binary.name}\n')
-    manifest={'schema':1,'name':'ripuh','version':ver,'runtime':runtime}
-    (stage/'manifest.json').write_text(json.dumps(manifest,indent=2)+'\n')
-    archive=args.output/f'{name}.tar.gz'
-    with tarfile.open(archive,'w:gz') as tf: tf.add(stage,arcname=name)
-    digest=hashlib.sha256(archive.read_bytes()).hexdigest();(Path(str(archive)+'.sha256')).write_text(f'{digest}  {archive.name}\n')
-    print(archive);print(dev_binary);return 0
-if __name__=='__main__':raise SystemExit(main())
+
+def sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def write_checksum(path: Path) -> Path:
+    sidecar = Path(str(path) + ".sha256")
+    sidecar.write_text(f"{sha256(path)}  {path.name}\n")
+    return sidecar
+
+
+def runtime_name() -> str:
+    system = platform.system()
+    machine = platform.machine().lower()
+    arch = {
+        "x86_64": "x64",
+        "amd64": "x64",
+        "aarch64": "arm64",
+        "arm64": "arm64",
+    }.get(machine, machine)
+    if system == "Linux":
+        return f"linux-{arch}"
+    if system == "Darwin":
+        return f"macos-{arch}"
+    raise SystemExit(f"unsupported packaging host: {system}; Windows packaging is not implemented yet")
+
+
+def clean_directory(path: Path) -> None:
+    if path.exists():
+        shutil.rmtree(path)
+    path.mkdir(parents=True, exist_ok=True)
+
+
+def cargo_version() -> str:
+    metadata = json.loads(
+        subprocess.check_output(
+            ["cargo", "metadata", "--no-deps", "--format-version", "1"],
+            cwd=ROOT,
+            text=True,
+        )
+    )
+    package = next(p for p in metadata["packages"] if p["name"] == "ripuh")
+    return package["version"]
+
+
+def build_server(output: Path, version: str, runtime: str) -> dict[str, str]:
+    if not runtime.startswith("linux-"):
+        raise SystemExit("the RIPUH VM/server product is currently packageable only on Linux")
+
+    server_dir = output / "ripuh" / version / runtime
+    latest_dir = output / "ripuh" / "latest" / runtime
+    clean_directory(server_dir)
+    clean_directory(latest_dir)
+
+    archive_name = f"ripuh_{version}_{runtime}.tar.gz"
+    with tempfile.TemporaryDirectory(prefix="ripuh-package-") as temp:
+        stage = Path(temp) / f"ripuh_{version}_{runtime}"
+        stage.mkdir()
+        for filename, source in [
+            ("ripuh", ROOT / "target/release/ripuh"),
+            ("ripuh-priv", ROOT / "target/release/ripuh-priv"),
+            ("INSTALL", ROOT / "INSTALL"),
+        ]:
+            shutil.copy2(source, stage / filename)
+        (stage / "manifest.json").write_text(
+            json.dumps(
+                {"schema": 1, "name": "ripuh", "version": version, "runtime": runtime},
+                indent=2,
+            )
+            + "\n"
+        )
+        archive = server_dir / archive_name
+        with tarfile.open(archive, "w:gz") as tf:
+            tf.add(stage, arcname=stage.name)
+    write_checksum(archive)
+
+    latest_archive = latest_dir / f"ripuh_latest_{runtime}.tar.gz"
+    shutil.copy2(archive, latest_archive)
+    write_checksum(latest_archive)
+    latest_manifest = {
+        "schema": 1,
+        "name": "ripuh",
+        "version": version,
+        "runtime": runtime,
+        "artifact": latest_archive.name,
+    }
+    (output / "ripuh" / "latest.json").write_text(json.dumps(latest_manifest, indent=2) + "\n")
+    return {
+        "version": version,
+        "runtime": runtime,
+        "artifact": str(latest_archive.relative_to(output)),
+    }
+
+
+def build_dev(output: Path, version: str, runtime: str) -> dict[str, str]:
+    dev_dir = output / "ripuhdev" / version / runtime
+    latest_dir = output / "ripuhdev" / "latest" / runtime
+    clean_directory(dev_dir)
+    clean_directory(latest_dir)
+
+    binary = dev_dir / "ripuhdev"
+    shutil.copy2(ROOT / "target/release/ripuhdev", binary)
+    binary.chmod(0o755)
+    write_checksum(binary)
+    for script in ["install", "update", "uninstall"]:
+        shutil.copy2(ROOT / "scripts" / script, dev_dir / script)
+        (dev_dir / script).chmod(0o755)
+    manifest = {"schema": 1, "name": "ripuhdev", "version": version, "runtime": runtime}
+    (dev_dir / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+
+    for item in ["ripuhdev", "install", "update", "uninstall", "manifest.json"]:
+        shutil.copy2(dev_dir / item, latest_dir / item)
+    (latest_dir / "ripuhdev").chmod(0o755)
+    for script in ["install", "update", "uninstall"]:
+        (latest_dir / script).chmod(0o755)
+    write_checksum(latest_dir / "ripuhdev")
+    latest_manifest = {**manifest, "artifact": f"latest/{runtime}/ripuhdev"}
+    (output / "ripuhdev" / "latest.json").write_text(json.dumps(latest_manifest, indent=2) + "\n")
+    return {
+        "version": version,
+        "runtime": runtime,
+        "artifact": str((latest_dir / "ripuhdev").relative_to(output)),
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--skip-build", action="store_true")
+    parser.add_argument("--output", type=Path, default=ROOT / "dist")
+    parser.add_argument("--product", choices=["all", "ripuh", "ripuhdev"], default="all")
+    args = parser.parse_args()
+
+    runtime = runtime_name()
+    if args.product in {"all", "ripuh"} and not runtime.startswith("linux-"):
+        raise SystemExit("--product ripuh/all currently requires a Linux packaging host; use --product ripuhdev on this platform")
+
+    if not args.skip_build:
+        if args.product == "ripuhdev":
+            command = ["cargo", "build", "--release", "--bin", "ripuhdev"]
+        elif args.product == "ripuh":
+            command = ["cargo", "build", "--release", "--bin", "ripuh", "--bin", "ripuh-priv"]
+        else:
+            command = ["cargo", "build", "--release", "--all-targets"]
+        subprocess.run(command, cwd=ROOT, check=True)
+
+    version = cargo_version()
+    output = args.output.resolve()
+    output.mkdir(parents=True, exist_ok=True)
+    products: dict[str, dict[str, str]] = {}
+    if args.product in {"all", "ripuh"}:
+        products["ripuh"] = build_server(output, version, runtime)
+    if args.product in {"all", "ripuhdev"}:
+        products["ripuhdev"] = build_dev(output, version, runtime)
+
+    # This index describes the products emitted by this invocation. Each product also
+    # has its own `latest.json`, so independently publishing one tree is sufficient.
+    (output / "index.json").write_text(
+        json.dumps({"schema": 1, "products": products}, indent=2) + "\n"
+    )
+
+    for name, info in products.items():
+        print(f"{name}: {output / info['artifact']}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

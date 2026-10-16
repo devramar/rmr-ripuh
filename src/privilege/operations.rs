@@ -3,6 +3,7 @@ use crate::config::RipuhPaths;
 use crate::deployment::{ArtifactName, DeploymentEngine, HttpHealthChecker, ReleaseId};
 use crate::deploy_keys::{DeployIdentityName, DeployKeyRegistry};
 use crate::deployment::artifact::MAX_ARCHIVE_BYTES;
+use crate::edge::{EdgeHost, EdgeManager, EdgeRoute, RawEdgeRoute};
 use crate::error::{io_error, Result, RipuhError};
 use crate::hooks::{HookContext,HookDispatcher,HookId,HookRegistry};
 use crate::platform::{ServiceManager, SystemdServiceManager, UbuntuUserManager, UserManager};
@@ -82,4 +83,11 @@ impl<'a, R: CommandRunner> PrivilegedOperations<'a, R> {
     pub fn hook_remove(&self,id:&HookId)->Result<()> {HookRegistry::new(self.paths.clone()).remove(id)}
     pub fn hook_set_enabled(&self,id:&HookId,enabled:bool)->Result<()> {HookRegistry::new(self.paths.clone()).set_enabled(id,enabled)?;Ok(())}
     pub fn hook_test(&self,id:&HookId)->Result<()> {HookDispatcher::new(self.runner,self.paths.clone(),self.hook_depth).test(id)}
+
+    pub fn edge_put(&self, raw: RawEdgeRoute, replace: bool) -> Result<EdgeRoute> { EdgeManager::new(self.runner, self.paths.clone()).put(raw, replace) }
+    pub fn edge_remove(&self, host: &EdgeHost) -> Result<()> { EdgeManager::new(self.runner, self.paths.clone()).remove(host) }
+    pub fn edge_test(&self) -> Result<()> { EdgeManager::new(self.runner, self.paths.clone()).test() }
+    pub fn edge_reload(&self) -> Result<()> { EdgeManager::new(self.runner, self.paths.clone()).reload() }
+    pub fn edge_tls_issue(&self, host: &EdgeHost) -> Result<()> { EdgeManager::new(self.runner, self.paths.clone()).issue(host) }
+    pub fn edge_tls_renew(&self, dry_run: bool) -> Result<()> { EdgeManager::new(self.runner, self.paths.clone()).renew(dry_run) }
 }

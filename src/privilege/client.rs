@@ -2,6 +2,7 @@ use crate::app::{AppConfig, RawAppConfig};
 use crate::config::RipuhPaths;
 use crate::deployment::{ArtifactName, ReleaseId};
 use crate::deploy_keys::DeployIdentityName;
+use crate::edge::{EdgeHost, RawEdgeRoute};
 use crate::error::{Result, RipuhError};
 use crate::platform::{LogOptions, ServiceManager, ServiceStatus, SystemdServiceManager};
 use crate::util::command::{CommandInput, CommandOutput, CommandRunner, CommandSpec};
@@ -89,6 +90,26 @@ impl<'a, R: CommandRunner> PrivilegedClient<'a, R> {
     pub fn updater_status(&self) -> Result<()> {
         self.run_privileged(["updater", "status"], None, true)?;
         Ok(())
+    }
+
+
+    pub fn edge_route_put(&self, route: &RawEdgeRoute, replace: bool) -> Result<()> {
+        let input = toml::to_string_pretty(route)?.into_bytes();
+        let mut args = vec![OsString::from("edge"), OsString::from("route"), OsString::from("put")];
+        if replace { args.push(OsString::from("--replace")); }
+        self.run_privileged(args, Some(CommandInput::Bytes(input)), true)?;
+        Ok(())
+    }
+
+    pub fn edge_route_remove(&self, host: &EdgeHost) -> Result<()> {
+        self.run_privileged(["edge", "route", "remove", host.as_str()], None, true)?; Ok(())
+    }
+    pub fn edge_test(&self) -> Result<()> { self.run_privileged(["edge", "test"], None, true)?; Ok(()) }
+    pub fn edge_reload(&self) -> Result<()> { self.run_privileged(["edge", "reload"], None, true)?; Ok(()) }
+    pub fn edge_tls_issue(&self, host: &EdgeHost) -> Result<()> { self.run_privileged(["edge", "tls", "issue", host.as_str()], None, true)?; Ok(()) }
+    pub fn edge_tls_renew(&self, dry_run: bool) -> Result<()> {
+        let args = if dry_run { vec!["edge", "tls", "renew", "--dry-run"] } else { vec!["edge", "tls", "renew"] };
+        self.run_privileged(args, None, true)?; Ok(())
     }
 
     pub fn hook_operation<I, S>(&self, args: I, input: Option<Vec<u8>>, passthrough: bool) -> Result<CommandOutput>

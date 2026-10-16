@@ -4,6 +4,7 @@ mod system_files;
 use crate::config::RipuhPaths;
 use crate::doctor::run_doctor;
 use crate::deploy_keys::{DeployIdentityName, DeployKeyRegistry};
+use crate::edge::EdgeModuleInstaller;
 use crate::error::{io_error,Result,RipuhError};
 use crate::platform::{AptPackageManager,PackageManager,UbuntuUserManager};
 use crate::updater::{ssh,systemd};
@@ -18,6 +19,9 @@ pub struct InstallOptions{
     pub deploy_identity:Option<String>,
     pub skip_system_upgrade:bool,
     pub non_interactive:bool,
+    pub nginx:bool,
+    pub auto_tls:bool,
+    pub tls_email:Option<String>,
 }
 
 pub struct Installer<'a,R:CommandRunner>{runner:&'a R,paths:RipuhPaths}
@@ -42,12 +46,31 @@ impl<'a,R:CommandRunner>Installer<'a,R>{
         self.install_sshd_policy()?;
         self.install_sudoers()?;
         self.install_updater_units()?;
+        if options.nginx || options.auto_tls {
+            EdgeModuleInstaller::new(self.runner, self.paths.clone()).install_nginx()?;
+        }
+        if options.auto_tls {
+            let email = options.tls_email.as_deref().ok_or_else(|| RipuhError::Validation("--tls-email is required when --auto-tls is enabled".to_owned()))?;
+            EdgeModuleInstaller::new(self.runner, self.paths.clone()).install_auto_tls(email)?;
+        }
 
         let report=run_doctor(self.runner,&self.paths)?;
         for check in &report.checks{let level=match check.level{crate::doctor::CheckLevel::Ok=>"OK",crate::doctor::CheckLevel::Warn=>"WARN",crate::doctor::CheckLevel::Error=>"ERROR"};println!("[{level}] {}",check.message);}
         if !report.healthy(){return Err(RipuhError::Message("installation completed but `ripuh doctor` found errors".to_owned()));}
         if Path::new("/var/run/reboot-required").exists(){println!("[WARN] Ubuntu reports that a reboot is required; RIPUH will never reboot automatically");}
         Ok(())
+    }
+
+    pub fn install_nginx_module(&self)->Result<()> {
+        self.ensure_root()?;
+        self.validate_ubuntu()?;
+        EdgeModuleInstaller::new(self.runner, self.paths.clone()).install_nginx()
+    }
+
+    pub fn install_auto_tls_module(&self,email:&str)->Result<()> {
+        self.ensure_root()?;
+        self.validate_ubuntu()?;
+        EdgeModuleInstaller::new(self.runner, self.paths.clone()).install_auto_tls(email)
     }
 
     fn ensure_root(&self)->Result<()> {let spec=CommandSpec::new("id").arg("-u");let output=self.runner.run(&spec)?.ensure_success(&spec)?;if output.stdout_string()=="0"{Ok(())}else{Err(RipuhError::Privilege("host installation must run as root; use ./INSTALL or sudo ripuh install".to_owned()))}}
@@ -66,8 +89,8 @@ impl<'a,R:CommandRunner>Installer<'a,R>{
 
     fn initialize_filesystem(&self)->Result<()> {
         for(path,owner,group,mode)in[
-            (&self.paths.config_root,"root","root","0755"),(&self.paths.apps_dir,"root","root","0755"),(&self.paths.env_dir,"root","root","0750"),(&self.paths.hooks_dir,"root","root","0755"),(&self.paths.ssh_dir,"root","root","0755"),(&self.paths.deploy_keys_dir,"root","root","0755"),
-            (&self.paths.apps_root,"root","root","0755"),(&self.paths.state_root,"root","root","0755"),(&self.paths.state_dir,"root","root","0755"),(&self.paths.staging_dir,"root","root","0700"),(&self.paths.history_dir,"root","root","0755"),(&self.paths.locks_dir,"root","root","0755"),
+            (&self.paths.config_root,"root","root","0755"),(&self.paths.apps_dir,"root","root","0755"),(&self.paths.env_dir,"root","root","0750"),(&self.paths.hooks_dir,"root","root","0755"),(&self.paths.ssh_dir,"root","root","0755"),(&self.paths.deploy_keys_dir,"root","root","0755"),(&self.paths.modules_dir,"root","root","0755"),(&self.paths.edge_dir,"root","root","0755"),(&self.paths.edge_routes_dir,"root","root","0755"),
+            (&self.paths.apps_root,"root","root","0755"),(&self.paths.state_root,"root","root","0755"),(&self.paths.state_dir,"root","root","0755"),(&self.paths.acme_webroot,"root","root","0755"),(&self.paths.staging_dir,"root","root","0700"),(&self.paths.history_dir,"root","root","0755"),(&self.paths.locks_dir,"root","root","0755"),
             (&self.paths.ingress_root,"root","root","0755"),(&self.paths.incoming_dir,"root","root","0755"),(&self.paths.incoming_payloads_dir,"deploy","deploy","0750"),(&self.paths.incoming_ready_dir,"deploy","deploy","0750"),(&self.paths.quarantine_dir,"root","updater","0750"),
         ]{self.install_dir(path,owner,group,mode)?;}
         Ok(())

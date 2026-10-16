@@ -3,11 +3,13 @@ use crate::config::RipuhPaths;
 use crate::doctor::{run_doctor, CheckLevel};
 use crate::deployment::{read_checksum_file, AppStateStore, ArtifactName, HealthChecker, HttpHealthChecker, ReleaseId, ReleaseStore};
 use crate::deploy_keys::{DeployIdentityName, DeployKeyRegistry};
+use crate::edge::{EdgeHost, EdgeManager, EdgeRouteRegistry, RawEdgeRoute, TlsMode};
 use crate::error::{Result, RipuhError};
 use crate::hooks::{HookId, HookRegistry};
 use crate::install::{InstallOptions, Installer};
 use crate::platform::LogOptions;
 use crate::privilege::{PrivilegedClient, PrivilegedServiceManager};
+use crate::uninstall::{UninstallOptions, Uninstaller};
 use crate::util::command::ProcessCommandRunner;
 use clap::{Args, Parser, Subcommand};
 use std::ffi::OsString;
@@ -27,6 +29,8 @@ enum Command {
     Version,
     /// Bootstrap or repair a supported Ubuntu host.
     Install(InstallArgs),
+    /// Remove the RIPUH control plane, optionally purging managed state.
+    Uninstall(UninstallArgs),
     /// Inspect the host and RIPUH configuration without changing it.
     Doctor,
     /// List registered applications and systemd state.
@@ -41,6 +45,8 @@ enum Command {
     DeployKeys(DeployKeysArgs),
     /// Inspect or run the automatic artifact updater.
     Updater(UpdaterArgs),
+    /// Manage first-class Nginx edge routes and automatic TLS.
+    Edge(EdgeArgs),
     /// Application command in the form: ripuh <app> <command>
     #[command(external_subcommand)]
     App(Vec<OsString>),
@@ -48,10 +54,24 @@ enum Command {
 
 #[derive(Args, Debug)]
 struct InstallArgs {
+    /// Optional module-only install: nginx or auto-tls.
+    module: Option<String>,
     #[arg(long)] deploy_authorized_key: Option<PathBuf>,
     #[arg(long)] deploy_identity: Option<String>,
     #[arg(long)] skip_system_upgrade: bool,
     #[arg(long)] non_interactive: bool,
+    /// Install the optional Nginx edge module during base bootstrap.
+    #[arg(long)] nginx: bool,
+    /// Install automatic TLS during base bootstrap (implies Nginx).
+    #[arg(long)] auto_tls: bool,
+    /// ACME account email for auto-tls.
+    #[arg(long, alias = "tls-email")] email: Option<String>,
+}
+
+#[derive(Args, Debug)]
+struct UninstallArgs {
+    /// Also stop/remove managed app units and delete RIPUH config, releases and state.
+    #[arg(long)] purge: bool,
 }
 
 #[derive(Args, Debug)]
@@ -80,6 +100,34 @@ struct RemoveArgs { app: String }
 struct UpdaterArgs { #[command(subcommand)] command: UpdaterCommand }
 #[derive(Subcommand, Debug)]
 enum UpdaterCommand { Status, Process }
+
+#[derive(Args, Debug)]
+struct EdgeArgs { #[command(subcommand)] command: EdgeCommand }
+#[derive(Subcommand, Debug)]
+enum EdgeCommand {
+    Status,
+    Routes,
+    Route { #[command(subcommand)] command: EdgeRouteCommand },
+    Test,
+    Reload,
+    Tls { #[command(subcommand)] command: EdgeTlsCommand },
+}
+#[derive(Subcommand, Debug)]
+enum EdgeRouteCommand {
+    Add(EdgeRouteArgs),
+    Edit(EdgeRouteArgs),
+    Show { host: String },
+    Remove { host: String },
+}
+#[derive(Args, Debug)]
+struct EdgeRouteArgs {
+    host: String,
+    #[arg(long)] app: String,
+    #[arg(long)] upstream: String,
+    #[arg(long, default_value = "none")] tls: String,
+}
+#[derive(Subcommand, Debug)]
+enum EdgeTlsCommand { Issue { host: String }, Renew { #[arg(long)] dry_run: bool } }
 
 
 #[derive(Args, Debug)]
@@ -169,8 +217,26 @@ pub fn run() -> Result<()> {
     match cli.command {
         Command::Version => println!("ripuh {}", crate::VERSION),
         Command::Install(args) => {
-            Installer::production(&runner).install(&InstallOptions { deploy_authorized_key: args.deploy_authorized_key, deploy_identity: args.deploy_identity, skip_system_upgrade: args.skip_system_upgrade, non_interactive: args.non_interactive })?;
+            let installer = Installer::production(&runner);
+            match args.module.as_deref() {
+                None => installer.install(&InstallOptions {
+                    deploy_authorized_key: args.deploy_authorized_key,
+                    deploy_identity: args.deploy_identity,
+                    skip_system_upgrade: args.skip_system_upgrade,
+                    non_interactive: args.non_interactive,
+                    nginx: args.nginx || args.auto_tls,
+                    auto_tls: args.auto_tls,
+                    tls_email: args.email,
+                })?,
+                Some("nginx") => installer.install_nginx_module()?,
+                Some("auto-tls") => {
+                    let email = args.email.as_deref().ok_or_else(|| RipuhError::Validation("`ripuh install auto-tls` requires --email".to_owned()))?;
+                    installer.install_auto_tls_module(email)?;
+                }
+                Some(other) => return Err(RipuhError::Validation(format!("unknown install module '{other}'; expected nginx or auto-tls"))),
+            }
         },
+        Command::Uninstall(args) => Uninstaller::production(&runner).uninstall(UninstallOptions { purge: args.purge })?,
         Command::Doctor => {
             let report = run_doctor(&runner, &paths)?;
             for check in &report.checks {
@@ -220,6 +286,7 @@ pub fn run() -> Result<()> {
             UpdaterCommand::Status => privileged.updater_status()?,
             UpdaterCommand::Process => privileged.updater_process()?,
         },
+        Command::Edge(args) => run_edge(args, &paths, &runner, &privileged)?,
         Command::Remove(args) => {
             let name = AppName::parse(args.app)?;
             // Fail early without prompting for sudo when the app does not exist.
@@ -229,6 +296,56 @@ pub fn run() -> Result<()> {
         }
         Command::App(args) => run_app_command(args, &paths, &registry, &manager, &privileged)?,
     }
+    Ok(())
+}
+
+fn run_edge<R: crate::util::command::CommandRunner>(
+    args: EdgeArgs,
+    paths: &RipuhPaths,
+    runner: &R,
+    privileged: &PrivilegedClient<R>,
+) -> Result<()> {
+    let registry = EdgeRouteRegistry::new(paths.clone());
+    match args.command {
+        EdgeCommand::Status => {
+            let status = EdgeManager::new(runner, paths.clone()).status()?;
+            println!("Nginx module:    {}", if status.nginx_installed { "installed" } else { "not installed" });
+            println!("Nginx service:   {}", if status.nginx_active { "active" } else { "inactive" });
+            println!("Auto TLS module: {}", if status.auto_tls_installed { "installed" } else { "not installed" });
+            println!("Routes:          {}", status.routes);
+        }
+        EdgeCommand::Routes => {
+            let routes = registry.list()?;
+            if routes.is_empty() { println!("no edge routes configured"); }
+            for route in routes { println!("{:<36} {:<20} {:<6} {}", route.host, route.app, route.tls, route.upstream); }
+        }
+        EdgeCommand::Route { command } => match command {
+            EdgeRouteCommand::Add(a) => put_edge_route(a, false, privileged)?,
+            EdgeRouteCommand::Edit(a) => put_edge_route(a, true, privileged)?,
+            EdgeRouteCommand::Show { host } => {
+                let route = registry.load(&EdgeHost::parse(host)?)?;
+                print!("{}", toml::to_string_pretty(&route.to_raw())?);
+            }
+            EdgeRouteCommand::Remove { host } => {
+                let host = EdgeHost::parse(host)?; privileged.edge_route_remove(&host)?; println!("removed edge route {host}");
+            }
+        },
+        EdgeCommand::Test => privileged.edge_test()?,
+        EdgeCommand::Reload => privileged.edge_reload()?,
+        EdgeCommand::Tls { command } => match command {
+            EdgeTlsCommand::Issue { host } => { let host=EdgeHost::parse(host)?; privileged.edge_tls_issue(&host)?; println!("certificate ready for {host}"); }
+            EdgeTlsCommand::Renew { dry_run } => privileged.edge_tls_renew(dry_run)?,
+        },
+    }
+    Ok(())
+}
+
+fn put_edge_route<R: crate::util::command::CommandRunner>(args: EdgeRouteArgs, replace: bool, privileged: &PrivilegedClient<R>) -> Result<()> {
+    let host = EdgeHost::parse(args.host)?;
+    let app = AppName::parse(args.app)?;
+    let route = RawEdgeRoute { schema: 1, host: host.to_string(), app: app.to_string(), upstream: args.upstream, tls: TlsMode::parse(&args.tls)? };
+    privileged.edge_route_put(&route, replace)?;
+    println!("{} edge route {host}", if replace { "updated" } else { "added" });
     Ok(())
 }
 

@@ -72,3 +72,9 @@ fn admin_ssh_alias_cannot_be_an_ssh_option(){
 
 
 fn install_fake_identity(paths:&DevPaths,host:&HostProfileName,id:&DeployIdentityName){let dir=paths.host_keys_dir(host);fs::create_dir_all(&dir).unwrap();let private=paths.private_key(host,id);let public=paths.public_key(host,id);fs::write(&private,b"fake-private-key").unwrap();fs::write(&public,KEY1.as_bytes()).unwrap();#[cfg(unix)]{use std::os::unix::fs::PermissionsExt;fs::set_permissions(&private,fs::Permissions::from_mode(0o600)).unwrap();}}
+
+#[test]
+fn init_can_bootstrap_optional_edge_modules(){
+    use ripuh::dev::RemoteModules;
+    let temp=tempdir().unwrap();let paths=DevPaths::isolated(temp.path().join("config"));let runner=RecordingCommandRunner::default();let dev=RipuhDev::new(&runner,paths.clone());let host=HostProfileName::parse("sportsfix-prod").unwrap();let id=DeployIdentityName::parse("devramar").unwrap();dev.add_host(&host,"10.0.0.5".to_owned(),22,&id).unwrap();install_fake_identity(&paths,&host,&id);let package=temp.path().join("ripuh_0.8.0_linux-x64.tar.gz");fs::write(&package,b"fake package bytes").unwrap();let admin=AdminAccess{user:Some("usr-ramar".to_owned()),..Default::default()};let modules=RemoteModules{nginx:true,auto_tls:true,tls_email:Some("dev@example.test".to_owned())};dev.init_with_options(&host,"10.0.0.5".to_owned(),22,&id,&admin,Some(&package),true,&modules).unwrap();let calls=runner.calls();assert!(calls.iter().any(|c|c.display().contains("--nginx --auto-tls --email dev@example.test")));
+}

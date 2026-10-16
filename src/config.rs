@@ -12,6 +12,9 @@ pub struct RipuhPaths {
     pub hooks_dir: PathBuf,
     pub ssh_dir: PathBuf,
     pub deploy_keys_dir: PathBuf,
+    pub modules_dir: PathBuf,
+    pub edge_dir: PathBuf,
+    pub edge_routes_dir: PathBuf,
 
     pub apps_root: PathBuf,
 
@@ -20,6 +23,7 @@ pub struct RipuhPaths {
     pub staging_dir: PathBuf,
     pub history_dir: PathBuf,
     pub locks_dir: PathBuf,
+    pub acme_webroot: PathBuf,
 
     pub ingress_root: PathBuf,
     pub incoming_dir: PathBuf,
@@ -32,6 +36,10 @@ pub struct RipuhPaths {
     pub operator_binary: PathBuf,
     pub sudoers_file: PathBuf,
     pub sshd_dropin_file: PathBuf,
+
+    pub nginx_config_file: PathBuf,
+    pub certbot_root: PathBuf,
+    pub certbot_deploy_hook: PathBuf,
 }
 
 impl RipuhPaths {
@@ -46,6 +54,9 @@ impl RipuhPaths {
             PathBuf::from("/usr/local/bin/ripuh"),
             PathBuf::from("/etc/sudoers.d/ripuh"),
             PathBuf::from("/etc/ssh/sshd_config.d/ripuh-deploy.conf"),
+            PathBuf::from("/etc/nginx/conf.d/ripuh.conf"),
+            PathBuf::from("/etc/letsencrypt"),
+            PathBuf::from("/etc/letsencrypt/renewal-hooks/deploy/ripuh-nginx-reload"),
         )
     }
 
@@ -63,6 +74,9 @@ impl RipuhPaths {
             root.join("usr/local/bin/ripuh"),
             root.join("etc/sudoers.d/ripuh"),
             root.join("etc/ssh/sshd_config.d/ripuh-deploy.conf"),
+            root.join("etc/nginx/conf.d/ripuh.conf"),
+            root.join("etc/letsencrypt"),
+            root.join("etc/letsencrypt/renewal-hooks/deploy/ripuh-nginx-reload"),
         )
     }
 
@@ -77,6 +91,9 @@ impl RipuhPaths {
         operator_binary: PathBuf,
         sudoers_file: PathBuf,
         sshd_dropin_file: PathBuf,
+        nginx_config_file: PathBuf,
+        certbot_root: PathBuf,
+        certbot_deploy_hook: PathBuf,
     ) -> Self {
         let incoming_dir = ingress_root.join("incoming");
         Self {
@@ -85,12 +102,16 @@ impl RipuhPaths {
             hooks_dir: config_root.join("hooks"),
             ssh_dir: config_root.join("ssh"),
             deploy_keys_dir: config_root.join("deploy_keys"),
+            modules_dir: config_root.join("modules"),
+            edge_routes_dir: config_root.join("edge/routes"),
+            edge_dir: config_root.join("edge"),
             config_root,
             apps_root,
             state_dir: state_root.join("state"),
             staging_dir: state_root.join("staging"),
             history_dir: state_root.join("history"),
             locks_dir: state_root.join("locks"),
+            acme_webroot: state_root.join("acme-webroot"),
             state_root,
             incoming_payloads_dir: incoming_dir.join("payloads"),
             incoming_ready_dir: incoming_dir.join("ready"),
@@ -102,6 +123,13 @@ impl RipuhPaths {
             operator_binary,
             sudoers_file,
             sshd_dropin_file,
+            nginx_config_file,
+            certbot_root,
+            certbot_deploy_hook,
         }
+    }
+
+    pub fn module_marker(&self, name: &str) -> PathBuf {
+        self.modules_dir.join(format!("{name}.toml"))
     }
 }

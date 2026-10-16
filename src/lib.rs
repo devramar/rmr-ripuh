@@ -16,3 +16,5 @@ pub mod updater;
 pub use error::{Result, RipuhError};
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+pub mod edge;
+pub mod uninstall;

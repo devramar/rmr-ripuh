@@ -1,5 +1,6 @@
 use crate::app::{AppRegistry,SystemdUnitStore};
 use crate::config::RipuhPaths;
+use crate::edge::{certbot_service, certbot_timer, module_is_installed, nginx, renewal_hook, EdgeRouteRegistry, CERTBOT_SERVICE, CERTBOT_TIMER};
 use crate::error::Result;
 use crate::deploy_keys::DeployKeyRegistry;
 use crate::hooks::HookRegistry;
@@ -51,6 +52,21 @@ pub fn run_doctor<R:CommandRunner>(runner:&R,paths:&RipuhPaths)->Result<DoctorRe
 
     let registry=AppRegistry::new(paths.clone());match registry.list(){Ok(apps)=>{checks.push(ok(format!("{} registered application(s) validated",apps.len())));let units=SystemdUnitStore::new(runner,paths.systemd_unit_dir.clone());for app in apps{match units.matches(&app){Ok(true)=>checks.push(ok(format!("{} systemd unit matches generated config",app.name))),Ok(false)=>checks.push(warn(format!("{} systemd unit is missing or differs from generated config",app.name))),Err(e)=>checks.push(error(format!("{} systemd unit check failed: {e}",app.name)))}}},Err(e)=>checks.push(error(format!("application registry validation failed: {e}")))}
     match HookRegistry::new(paths.clone()).list(){Ok(hooks)=>checks.push(ok(format!("{} trusted hook(s) validated",hooks.len()))),Err(e)=>checks.push(error(format!("hook registry validation failed: {e}")))}
+    if module_is_installed(paths,"nginx") {
+        if find_on_path("nginx").is_some(){checks.push(ok("optional Nginx module command is available"))}else{checks.push(error("Nginx module is registered but nginx was not found on PATH"))}
+        match EdgeRouteRegistry::new(paths.clone()).list(){
+            Ok(routes)=>{checks.push(ok(format!("{} Nginx edge route(s) validated",routes.len())));check_exact_file(&mut checks,&paths.nginx_config_file,&nginx::render(paths,&routes),"RIPUH Nginx configuration");}
+            Err(e)=>checks.push(error(format!("edge route registry validation failed: {e}"))),
+        }
+        let active=CommandSpec::new("systemctl").args(["is-active","nginx"]);if runner.run(&active).map(|o|o.is_success()).unwrap_or(false){checks.push(ok("Nginx service is active"))}else{checks.push(warn("Nginx module is installed but nginx service is not active"))}
+    }
+    if module_is_installed(paths,"auto-tls") {
+        if find_on_path("certbot").is_some(){checks.push(ok("automatic TLS Certbot command is available"))}else{checks.push(error("auto-tls module is registered but certbot was not found on PATH"))}
+        check_exact_file(&mut checks,&paths.certbot_deploy_hook,&renewal_hook(),"Certbot deploy hook");
+        check_exact_file(&mut checks,&paths.systemd_unit_dir.join(CERTBOT_SERVICE),&certbot_service(),"Certbot renewal service");
+        check_exact_file(&mut checks,&paths.systemd_unit_dir.join(CERTBOT_TIMER),&certbot_timer(),"Certbot renewal timer");
+        let active=CommandSpec::new("systemctl").args(["is-active",CERTBOT_TIMER]);if runner.run(&active).map(|o|o.is_success()).unwrap_or(false){checks.push(ok("Certbot renewal timer is active"))}else{checks.push(warn("auto-tls module is installed but renewal timer is not active"))}
+    }
     let staging_count=count_entries(&paths.staging_dir);if staging_count>0{checks.push(warn(format!("{staging_count} staging item(s) remain from current/interrupted deployments")))}
     let quarantine_count=count_entries(&paths.quarantine_dir);if quarantine_count>0{checks.push(warn(format!("{quarantine_count} quarantined upload(s) require review")))}
     if std::path::Path::new("/var/run/reboot-required").exists(){checks.push(warn("Ubuntu reports that a reboot is required"))}

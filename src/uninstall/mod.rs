@@ -1,0 +1,115 @@
+use crate::app::{AppRegistry, SystemdUnitStore};
+use crate::config::RipuhPaths;
+use crate::edge::{module_is_installed, CERTBOT_SERVICE, CERTBOT_TIMER};
+use crate::error::{io_error, Result, RipuhError};
+use crate::util::command::{CommandRunner, CommandSpec};
+use std::fs;
+use std::path::Path;
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct UninstallOptions {
+    /// Remove managed apps/releases/config/state in addition to the RIPUH control plane.
+    pub purge: bool,
+}
+
+pub struct Uninstaller<'a, R: CommandRunner> {
+    runner: &'a R,
+    paths: RipuhPaths,
+}
+
+impl<'a, R: CommandRunner> Uninstaller<'a, R> {
+    pub fn production(runner: &'a R) -> Self { Self { runner, paths: RipuhPaths::production() } }
+    pub fn new(runner: &'a R, paths: RipuhPaths) -> Self { Self { runner, paths } }
+
+    pub fn uninstall(&self, options: UninstallOptions) -> Result<()> {
+        self.ensure_root()?;
+        if options.purge { self.purge_managed_workloads()?; }
+        self.remove_control_plane()?;
+        if options.purge { self.purge_data()?; }
+        println!("RIPUH uninstalled{}", if options.purge { " and managed state purged" } else { "; app/config data preserved" });
+        Ok(())
+    }
+
+    fn ensure_root(&self) -> Result<()> {
+        let spec = CommandSpec::new("id").arg("-u");
+        let output = self.runner.run(&spec)?.ensure_success(&spec)?;
+        if output.stdout_string() == "0" { Ok(()) } else { Err(RipuhError::Privilege("uninstall must run as root; use `sudo ripuh uninstall`".to_owned())) }
+    }
+
+    fn remove_control_plane(&self) -> Result<()> {
+        let disable = CommandSpec::new("systemctl").args(["disable", "--now", "ripuh-updater.path"]);
+        let _ = self.runner.run(&disable);
+        for unit in ["ripuh-updater.path", "ripuh-updater.service"] {
+            remove_if_exists(&self.paths.systemd_unit_dir.join(unit))?;
+        }
+        remove_if_exists(&self.paths.sudoers_file)?;
+        let had_sshd = self.paths.sshd_dropin_file.exists();
+        remove_if_exists(&self.paths.sshd_dropin_file)?;
+        if had_sshd {
+            let validate = CommandSpec::new("sshd").arg("-t");
+            self.runner.run(&validate)?.ensure_success(&validate)?;
+            let reload = CommandSpec::new("systemctl").args(["reload", "ssh"]);
+            self.runner.run(&reload)?.ensure_success(&reload)?;
+        }
+        let reload = CommandSpec::new("systemctl").arg("daemon-reload");
+        self.runner.run(&reload)?.ensure_success(&reload)?;
+
+        // Unlink last: the current process can safely finish after its executable is removed.
+        remove_if_exists(&self.paths.privileged_binary)?;
+        remove_if_exists(&self.paths.operator_binary)?;
+        Ok(())
+    }
+
+    fn purge_managed_workloads(&self) -> Result<()> {
+        let registry = AppRegistry::new(self.paths.clone());
+        let units = SystemdUnitStore::new(self.runner, self.paths.systemd_unit_dir.clone());
+        for app in registry.list()? {
+            let service_name = app.service_name();
+            let stop = CommandSpec::new("systemctl").args(["disable", "--now", service_name.as_str()]);
+            let _ = self.runner.run(&stop);
+            units.remove(&app)?;
+            let del = CommandSpec::new("userdel").args(["--", app.service_user.as_str()]);
+            let _ = self.runner.run(&del);
+        }
+
+        if module_is_installed(&self.paths, "auto-tls") {
+            let disable = CommandSpec::new("systemctl").args(["disable", "--now", CERTBOT_TIMER]);
+            let _ = self.runner.run(&disable);
+            remove_if_exists(&self.paths.systemd_unit_dir.join(CERTBOT_SERVICE))?;
+            remove_if_exists(&self.paths.systemd_unit_dir.join(CERTBOT_TIMER))?;
+            remove_if_exists(&self.paths.certbot_deploy_hook)?;
+            let restore_distro = CommandSpec::new("systemctl").args(["enable", "--now", "certbot.timer"]);
+            let _ = self.runner.run(&restore_distro);
+        }
+        if module_is_installed(&self.paths, "nginx") {
+            remove_if_exists(&self.paths.nginx_config_file)?;
+            let test = CommandSpec::new("nginx").arg("-t");
+            if self.runner.run(&test).map(|o| o.is_success()).unwrap_or(false) {
+                let reload = CommandSpec::new("systemctl").args(["reload", "nginx"]);
+                let _ = self.runner.run(&reload);
+            }
+        }
+        let reload = CommandSpec::new("systemctl").arg("daemon-reload");
+        let _ = self.runner.run(&reload);
+        Ok(())
+    }
+
+    fn purge_data(&self) -> Result<()> {
+        for path in [&self.paths.config_root, &self.paths.apps_root, &self.paths.state_root, &self.paths.ingress_root] {
+            if path.exists() { fs::remove_dir_all(path).map_err(|e| io_error(path, e))?; }
+        }
+        for user in ["deploy", "updater"] {
+            let del = CommandSpec::new("userdel").args(["--", user]);
+            let _ = self.runner.run(&del);
+        }
+        Ok(())
+    }
+}
+
+fn remove_if_exists(path: &Path) -> Result<()> {
+    match fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(io_error(path, e)),
+    }
+}
