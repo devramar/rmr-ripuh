@@ -20,3 +20,6 @@ Append-only JSONL deployment phase history.
 
 ### `state.rs`
 Small per-app operational summary used by status/doctor and rollback selection.
+
+### `health.rs`
+Blocking HTTP loopback health implementation. Deployment treats both unhealthy responses and request errors as deployment failures and enters rollback.

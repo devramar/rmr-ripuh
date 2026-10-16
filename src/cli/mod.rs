@@ -1,7 +1,7 @@
 use crate::app::{AppManager, AppName, AppRegistry, RawAppConfig, ValidationPolicy};
 use crate::config::RipuhPaths;
 use crate::doctor::{run_doctor, CheckLevel};
-use crate::deployment::{read_checksum_file, ArtifactName, ReleaseId, ReleaseStore};
+use crate::deployment::{read_checksum_file, AppStateStore, ArtifactName, HealthChecker, HttpHealthChecker, ReleaseId, ReleaseStore};
 use crate::error::{Result, RipuhError};
 use crate::platform::LogOptions;
 use crate::privilege::{PrivilegedClient, PrivilegedServiceManager};
@@ -73,6 +73,8 @@ enum AppCommand {
     Stop,
     Restart,
     Logs(LogArgs),
+    /// Run the configured local health check immediately.
+    Health,
     /// Deploy a validated .tar.gz artifact and activate its immutable release.
     Deploy(DeployArgs),
     /// List installed immutable releases.
@@ -173,13 +175,19 @@ fn run_app_command<S: crate::platform::ServiceManager, R: crate::util::command::
             let config = registry.load(&name)?;
             println!("{}: valid", config.name);
         }
-        AppCommand::Status => print_status(manager.status(&name)?),
+        AppCommand::Status => print_status(manager.status(&name)?, AppStateStore::new(_paths.clone()).load(&name)?),
         AppCommand::Start => { manager.start(&name)?; println!("started {name}"); }
         AppCommand::Stop => { manager.stop(&name)?; println!("stopped {name}"); }
         AppCommand::Restart => { manager.restart(&name)?; println!("restarted {name}"); }
         AppCommand::Logs(args) => manager.logs(&name, &LogOptions {
             follow: args.follow, since: args.since, lines: args.lines,
         })?,
+        AppCommand::Health => {
+            let app = registry.load(&name)?;
+            let result = HttpHealthChecker.check(&app)?;
+            println!("{}: {}", if result.healthy { "healthy" } else { "unhealthy" }, result.message);
+            if !result.healthy { return Err(RipuhError::Message(format!("{} health check failed", name))); }
+        }
         AppCommand::Deploy(args) => {
             let artifact = ArtifactName::from_archive_path(&args.artifact)?;
             if artifact.app != name {
@@ -265,7 +273,7 @@ fn print_list(statuses: Vec<crate::app::AppStatus>) {
     }
 }
 
-fn print_status(status: crate::app::AppStatus) {
+fn print_status(status: crate::app::AppStatus, runtime: crate::deployment::AppRuntimeState) {
     println!("Application:    {}", status.config.name);
     println!("Service:        {}", status.config.service_name());
     println!("State:          {}", status.service.display_state());
@@ -275,6 +283,11 @@ fn print_status(status: crate::app::AppStatus) {
     println!("Install root:   {}", status.config.install_root.display());
     println!("Working dir:    {}", status.config.working_directory().display());
     println!("Entrypoint:     {}", status.config.entrypoint.display());
+    println!("Current:        {}", runtime.current_release.as_deref().unwrap_or("-"));
+    println!("Previous:       {}", runtime.previous_release.as_deref().unwrap_or("-"));
+    println!("Last deploy:    {}", runtime.last_deployment_status.as_deref().unwrap_or("-"));
+    println!("Degraded:       {}", if runtime.degraded { "YES" } else { "no" });
+    if let Some(message) = runtime.message { println!("Deploy message: {message}"); }
 }
 
 

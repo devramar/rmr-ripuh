@@ -157,7 +157,12 @@ where S: ServiceManager, H: HealthChecker, E: DeploymentEvents {
         self.phase(history, DeploymentPhase::PostActivate, ctx, None);
 
         self.phase(history, DeploymentPhase::HealthChecking, ctx, None);
-        let health = self.health.check(app)?;
+        let health = match self.health.check(app) {
+            Ok(result) => result,
+            Err(error) => {
+                return self.rollback_after_failure(app, ctx, history, RipuhError::Message(format!("health check errored: {error}")));
+            }
+        };
         if !health.healthy {
             return self.rollback_after_failure(app, ctx, history, RipuhError::Message(format!("health check failed: {}", health.message)));
         }
@@ -185,7 +190,10 @@ where S: ServiceManager, H: HealthChecker, E: DeploymentEvents {
         };
         ReleaseStore::activate(app, previous)?;
         self.services.restart(app)?;
-        let prior_health = self.health.check(app)?;
+        let prior_health = match self.health.check(app) {
+            Ok(result) => result,
+            Err(error) => HealthResult { healthy: false, message: format!("health check errored: {error}") },
+        };
         if !prior_health.healthy {
             let state = AppRuntimeState {
                 current_release: Some(previous.to_string()), previous_release: Some(ctx.release.to_string()),
@@ -222,7 +230,10 @@ where S: ServiceManager, H: HealthChecker, E: DeploymentEvents {
         if current.as_ref() == Some(&target) { return Err(RipuhError::Validation(format!("release '{target}' is already current"))); }
         ReleaseStore::activate(&app, &target)?;
         self.services.restart(&app)?;
-        let health = self.health.check(&app)?;
+        let health = match self.health.check(&app) {
+            Ok(result) => result,
+            Err(error) => HealthResult { healthy: false, message: format!("health check errored: {error}") },
+        };
         if !health.healthy {
             if let Some(current) = current { let _ = ReleaseStore::activate(&app, &current); let _ = self.services.restart(&app); }
             return Err(RipuhError::Message(format!("rollback target '{target}' failed health check: {}", health.message)));

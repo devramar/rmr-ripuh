@@ -1,6 +1,6 @@
 use crate::app::{AppName, AppRegistry, RawAppConfig, SystemdUnitStore};
 use crate::config::RipuhPaths;
-use crate::deployment::{ArtifactName, AssumeHealthy, DeploymentEngine, NoopDeploymentEvents, ReleaseId};
+use crate::deployment::{ArtifactName, DeploymentEngine, HttpHealthChecker, NoopDeploymentEvents, ReleaseId};
 use crate::deployment::artifact::MAX_ARCHIVE_BYTES;
 use crate::error::{io_error, Result, RipuhError};
 use crate::platform::{ServiceManager, SystemdServiceManager, UbuntuUserManager, UserManager};
@@ -92,7 +92,7 @@ impl<'a, R: CommandRunner> PrivilegedOperations<'a, R> {
 
     pub fn deploy_file(&self, name: &AppName, artifact: &ArtifactName, checksum: &str, path: &std::path::Path) -> Result<()> {
         let services = SystemdServiceManager::new(self.runner);
-        let health = AssumeHealthy;
+        let health = HttpHealthChecker;
         let events = NoopDeploymentEvents;
         DeploymentEngine::new(self.paths.clone(), &services, &health, &events).deploy(name, artifact, path, checksum)?;
         Ok(())
@@ -100,14 +100,14 @@ impl<'a, R: CommandRunner> PrivilegedOperations<'a, R> {
 
     pub fn rollback(&self, name: &AppName, release: Option<&ReleaseId>) -> Result<ReleaseId> {
         let services = SystemdServiceManager::new(self.runner);
-        let health = AssumeHealthy;
+        let health = HttpHealthChecker;
         let events = NoopDeploymentEvents;
         DeploymentEngine::new(self.paths.clone(), &services, &health, &events).rollback(name, release)
     }
 
     pub fn prune(&self, name: &AppName) -> Result<Vec<ReleaseId>> {
         let services = SystemdServiceManager::new(self.runner);
-        let health = AssumeHealthy;
+        let health = HttpHealthChecker;
         let events = NoopDeploymentEvents;
         DeploymentEngine::new(self.paths.clone(), &services, &health, &events).prune(name)
     }
