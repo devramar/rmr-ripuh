@@ -1,6 +1,7 @@
 use crate::app::{AppRegistry,SystemdUnitStore};
 use crate::config::RipuhPaths;
 use crate::error::Result;
+use crate::deploy_keys::DeployKeyRegistry;
 use crate::hooks::HookRegistry;
 use crate::updater::{ssh,systemd};
 use crate::util::command::{CommandRunner,CommandSpec};
@@ -17,7 +18,7 @@ pub fn run_doctor<R:CommandRunner>(runner:&R,paths:&RipuhPaths)->Result<DoctorRe
     if id=="ubuntu"{checks.push(ok("Ubuntu host detected"))}else{checks.push(warn(format!("host OS is '{id}'; RIPUH 1.0 targets Ubuntu")))}
     for command in ["systemctl","journalctl","id","sudo","sshd","runuser","timeout","apt-get","visudo","useradd","install"]{if find_on_path(command).is_some(){checks.push(ok(format!("required command '{command}' is available")))}else{checks.push(error(format!("required command '{command}' was not found on PATH")))}}
 
-    for(path,label)in[(&paths.config_root,"configuration root"),(&paths.apps_dir,"application registry"),(&paths.hooks_dir,"hook registry"),(&paths.state_root,"state root"),(&paths.incoming_payloads_dir,"incoming payloads"),(&paths.incoming_ready_dir,"incoming ready markers"),(&paths.quarantine_dir,"quarantine")]{if path.is_dir(){checks.push(ok(format!("{label} exists: {}",path.display())))}else{checks.push(warn(format!("{label} does not exist: {}",path.display())))}}
+    for(path,label)in[(&paths.config_root,"configuration root"),(&paths.apps_dir,"application registry"),(&paths.hooks_dir,"hook registry"),(&paths.deploy_keys_dir,"deployment key registry"),(&paths.state_root,"state root"),(&paths.incoming_payloads_dir,"incoming payloads"),(&paths.incoming_ready_dir,"incoming ready markers"),(&paths.quarantine_dir,"quarantine")]{if path.is_dir(){checks.push(ok(format!("{label} exists: {}",path.display())))}else{checks.push(warn(format!("{label} does not exist: {}",path.display())))}}
 
     for user in [ssh::DEPLOY_USER,ssh::UPDATER_USER]{let spec=CommandSpec::new("id").args(["-u",user]);if runner.run(&spec).map(|o|o.is_success()).unwrap_or(false){checks.push(ok(format!("system account '{user}' exists")))}else{checks.push(warn(format!("system account '{user}' is missing")))}}
 
@@ -30,7 +31,12 @@ pub fn run_doctor<R:CommandRunner>(runner:&R,paths:&RipuhPaths)->Result<DoctorRe
 
     let ssh_expected=ssh::render_sshd_dropin(paths);check_exact_file(&mut checks,&paths.sshd_dropin_file,&ssh_expected,"deploy SSH restriction drop-in");
     if paths.sudoers_file.is_file(){checks.push(ok(format!("RIPUH sudoers policy exists: {}",paths.sudoers_file.display())))}else{checks.push(warn(format!("RIPUH sudoers policy is missing: {}",paths.sudoers_file.display())))}
-    let keyfile=paths.ssh_dir.join("deploy_authorized_keys");if keyfile.is_file(){checks.push(ok("deploy authorized keys are installed"))}else{checks.push(warn("deploy account has no authorized key configured"))}
+    let keyfile=paths.ssh_dir.join("deploy_authorized_keys");
+    match DeployKeyRegistry::new(paths.clone()).list(){
+        Ok(keys) if keys.is_empty()=>checks.push(warn("deploy account has no authorised deployment identities")),
+        Ok(keys)=>{checks.push(ok(format!("{} deployment identity key(s) registered",keys.len())));if keyfile.is_file(){checks.push(ok("deploy authorized keys are rendered"))}else{checks.push(error("deployment key registry exists but rendered authorized_keys is missing"));}},
+        Err(e)=>checks.push(error(format!("deployment key registry validation failed: {e}"))),
+    }
 
     let registry=AppRegistry::new(paths.clone());match registry.list(){Ok(apps)=>{checks.push(ok(format!("{} registered application(s) validated",apps.len())));let units=SystemdUnitStore::new(runner,paths.systemd_unit_dir.clone());for app in apps{match units.matches(&app){Ok(true)=>checks.push(ok(format!("{} systemd unit matches generated config",app.name))),Ok(false)=>checks.push(warn(format!("{} systemd unit is missing or differs from generated config",app.name))),Err(e)=>checks.push(error(format!("{} systemd unit check failed: {e}",app.name)))}}},Err(e)=>checks.push(error(format!("application registry validation failed: {e}")))}
     match HookRegistry::new(paths.clone()).list(){Ok(hooks)=>checks.push(ok(format!("{} trusted hook(s) validated",hooks.len()))),Err(e)=>checks.push(error(format!("hook registry validation failed: {e}")))}

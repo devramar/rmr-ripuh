@@ -1,6 +1,7 @@
 use crate::app::{AppConfig, RawAppConfig};
 use crate::config::RipuhPaths;
 use crate::deployment::{ArtifactName, ReleaseId};
+use crate::deploy_keys::DeployIdentityName;
 use crate::error::{Result, RipuhError};
 use crate::platform::{LogOptions, ServiceManager, ServiceStatus, SystemdServiceManager};
 use crate::util::command::{CommandInput, CommandOutput, CommandRunner, CommandSpec};
@@ -66,6 +67,17 @@ impl<'a, R: CommandRunner> PrivilegedClient<'a, R> {
 
     pub fn prune(&self, app: &str) -> Result<()> {
         self.run_privileged(["deployment", "prune", app], None, true)?;
+        Ok(())
+    }
+
+
+    pub fn deploy_key_add(&self, identity:&DeployIdentityName, key:Vec<u8>) -> Result<()> {
+        self.run_privileged(["deploy-key", "add", identity.as_str()], Some(CommandInput::Bytes(key)), true)?;
+        Ok(())
+    }
+
+    pub fn deploy_key_remove(&self, identity:&DeployIdentityName) -> Result<()> {
+        self.run_privileged(["deploy-key", "remove", identity.as_str()], None, true)?;
         Ok(())
     }
 

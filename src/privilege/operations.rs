@@ -1,6 +1,7 @@
 use crate::app::{AppName, AppRegistry, RawAppConfig, SystemdUnitStore};
 use crate::config::RipuhPaths;
 use crate::deployment::{ArtifactName, DeploymentEngine, HttpHealthChecker, ReleaseId};
+use crate::deploy_keys::{DeployIdentityName, DeployKeyRegistry};
 use crate::deployment::artifact::MAX_ARCHIVE_BYTES;
 use crate::error::{io_error, Result, RipuhError};
 use crate::hooks::{HookContext,HookDispatcher,HookId,HookRegistry};
@@ -73,6 +74,9 @@ impl<'a, R: CommandRunner> PrivilegedOperations<'a, R> {
     pub fn prune(&self,name:&AppName)->Result<Vec<ReleaseId>>{let services=SystemdServiceManager::new(self.runner);let health=HttpHealthChecker;let hooks=HookDispatcher::new(self.runner,self.paths.clone(),self.hook_depth);DeploymentEngine::new(self.paths.clone(),&services,&health,&hooks).prune(name)}
 
     pub fn updater_status(&self)->Result<crate::updater::UpdaterStatus>{crate::updater::status(&self.paths)}
+
+    pub fn deploy_key_add(&self, identity:&DeployIdentityName, key:&[u8])->Result<()> { DeployKeyRegistry::new(self.paths.clone()).add_bytes(identity,key) }
+    pub fn deploy_key_remove(&self, identity:&DeployIdentityName)->Result<()> { DeployKeyRegistry::new(self.paths.clone()).remove(identity) }
 
     pub fn hook_add(&self,event:String,app:Option<AppName>,order:i32,timeout_seconds:u32,script:&[u8])->Result<HookId>{Ok(HookRegistry::new(self.paths.clone()).install(event,app,order,timeout_seconds,script)?.id)}
     pub fn hook_remove(&self,id:&HookId)->Result<()> {HookRegistry::new(self.paths.clone()).remove(id)}

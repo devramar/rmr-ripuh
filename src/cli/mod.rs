@@ -2,6 +2,7 @@ use crate::app::{AppManager, AppName, AppRegistry, RawAppConfig, ValidationPolic
 use crate::config::RipuhPaths;
 use crate::doctor::{run_doctor, CheckLevel};
 use crate::deployment::{read_checksum_file, AppStateStore, ArtifactName, HealthChecker, HttpHealthChecker, ReleaseId, ReleaseStore};
+use crate::deploy_keys::{DeployIdentityName, DeployKeyRegistry};
 use crate::error::{Result, RipuhError};
 use crate::hooks::{HookId, HookRegistry};
 use crate::install::{InstallOptions, Installer};
@@ -36,6 +37,8 @@ enum Command {
     Remove(RemoveArgs),
     /// Manage trusted host-side lifecycle hooks.
     Hooks(HooksArgs),
+    /// Manage named public keys authorised for restricted artifact uploads.
+    DeployKeys(DeployKeysArgs),
     /// Inspect or run the automatic artifact updater.
     Updater(UpdaterArgs),
     /// Application command in the form: ripuh <app> <command>
@@ -46,6 +49,7 @@ enum Command {
 #[derive(Args, Debug)]
 struct InstallArgs {
     #[arg(long)] deploy_authorized_key: Option<PathBuf>,
+    #[arg(long)] deploy_identity: Option<String>,
     #[arg(long)] skip_system_upgrade: bool,
     #[arg(long)] non_interactive: bool,
 }
@@ -76,6 +80,16 @@ struct RemoveArgs { app: String }
 struct UpdaterArgs { #[command(subcommand)] command: UpdaterCommand }
 #[derive(Subcommand, Debug)]
 enum UpdaterCommand { Status, Process }
+
+
+#[derive(Args, Debug)]
+struct DeployKeysArgs { #[command(subcommand)] command: DeployKeysCommand }
+#[derive(Subcommand, Debug)]
+enum DeployKeysCommand {
+    List,
+    Add { identity: String, public_key: PathBuf },
+    Remove { identity: String },
+}
 
 #[derive(Args, Debug)]
 struct HooksArgs { #[command(subcommand)] command: HooksCommand }
@@ -155,7 +169,7 @@ pub fn run() -> Result<()> {
     match cli.command {
         Command::Version => println!("ripuh {}", crate::VERSION),
         Command::Install(args) => {
-            Installer::production(&runner).install(&InstallOptions { deploy_authorized_key: args.deploy_authorized_key, skip_system_upgrade: args.skip_system_upgrade, non_interactive: args.non_interactive })?;
+            Installer::production(&runner).install(&InstallOptions { deploy_authorized_key: args.deploy_authorized_key, deploy_identity: args.deploy_identity, skip_system_upgrade: args.skip_system_upgrade, non_interactive: args.non_interactive })?;
         },
         Command::Doctor => {
             let report = run_doctor(&runner, &paths)?;
@@ -182,6 +196,24 @@ pub fn run() -> Result<()> {
             println!("registered {}", validated.name);
         }
         Command::Hooks(args) => run_hooks(args, &paths, &privileged)?,
+        Command::DeployKeys(args) => match args.command {
+            DeployKeysCommand::List => {
+                let keys=DeployKeyRegistry::new(paths.clone()).list()?;
+                if keys.is_empty(){println!("no deployment identities authorised");}
+                for key in keys { println!("{:<24} {}", key.identity, key.key_type); }
+            }
+            DeployKeysCommand::Add{identity,public_key} => {
+                let identity=DeployIdentityName::parse(identity)?;
+                let bytes=fs::read(&public_key).map_err(|e|crate::error::io_error(&public_key,e))?;
+                privileged.deploy_key_add(&identity,bytes)?;
+                println!("authorised deployment identity {identity}");
+            }
+            DeployKeysCommand::Remove{identity} => {
+                let identity=DeployIdentityName::parse(identity)?;
+                privileged.deploy_key_remove(&identity)?;
+                println!("removed deployment identity {identity}");
+            }
+        },
         Command::Updater(args) => match args.command {
             // Ingress directories stay private to deploy/updater; status crosses the same
             // constrained helper boundary rather than weakening directory permissions.

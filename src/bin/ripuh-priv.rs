@@ -1,6 +1,7 @@
 use clap::{Parser, Subcommand};
 use ripuh::app::{AppName, RawAppConfig};
 use ripuh::deployment::{ArtifactName, ReleaseId};
+use ripuh::deploy_keys::DeployIdentityName;
 use ripuh::hooks::HookId;
 use ripuh::privilege::{ensure_running_as_root, PrivilegedOperations};
 use ripuh::util::command::ProcessCommandRunner;
@@ -9,11 +10,12 @@ use std::io::Read;
 #[derive(Parser, Debug)]
 #[command(name="ripuh-priv",about="RIPUH constrained privileged helper",version=ripuh::VERSION)]
 struct Cli{ #[command(subcommand)] command:Command }
-#[derive(Subcommand,Debug)] enum Command{Service{#[command(subcommand)]command:ServiceCommand},App{#[command(subcommand)]command:AppCommand},Deployment{#[command(subcommand)]command:DeploymentCommand},Updater{#[command(subcommand)]command:UpdaterCommand},Hook{#[command(subcommand)]command:HookCommand}}
+#[derive(Subcommand,Debug)] enum Command{Service{#[command(subcommand)]command:ServiceCommand},App{#[command(subcommand)]command:AppCommand},Deployment{#[command(subcommand)]command:DeploymentCommand},Updater{#[command(subcommand)]command:UpdaterCommand},Hook{#[command(subcommand)]command:HookCommand},DeployKey{#[command(subcommand)]command:DeployKeyCommand}}
 #[derive(Subcommand,Debug)] enum ServiceCommand{Start{app:String},Stop{app:String},Restart{app:String},Enable{app:String},Disable{app:String}}
 #[derive(Subcommand,Debug)] enum AppCommand{Install,Remove{app:String}}
 #[derive(Subcommand,Debug)] enum DeploymentCommand{Deploy{app:String,artifact:String,checksum:String},Rollback{app:String,release:Option<String>},Prune{app:String}}
 #[derive(Subcommand,Debug)] enum UpdaterCommand{Process,Status}
+#[derive(Subcommand,Debug)] enum DeployKeyCommand{Add{identity:String},Remove{identity:String}}
 #[derive(Subcommand,Debug)] enum HookCommand{
     Add{event:String,#[arg(long)]app:Option<String>,#[arg(long,default_value_t=0)]order:i32,#[arg(long,default_value_t=30)]timeout:u32},
     Remove{id:String},Enable{id:String},Disable{id:String},Test{id:String},
@@ -33,6 +35,10 @@ fn run()->ripuh::Result<()> {
         Command::Updater{command}=>match command{
             UpdaterCommand::Process=>{let count=operations.process_updater()?;println!("processed {count} artifact(s)");Ok(())},
             UpdaterCommand::Status=>{let status=operations.updater_status()?;println!("Ready:       {}",status.ready);println!("Payloads:    {}",status.payloads);println!("Quarantined: {}",status.quarantined);Ok(())},
+        },
+        Command::DeployKey{command}=>match command{
+            DeployKeyCommand::Add{identity}=>{let identity=DeployIdentityName::parse(identity)?;let mut key=Vec::new();std::io::stdin().read_to_end(&mut key)?;operations.deploy_key_add(&identity,&key)},
+            DeployKeyCommand::Remove{identity}=>operations.deploy_key_remove(&DeployIdentityName::parse(identity)?),
         },
     }
 }

@@ -18,10 +18,15 @@ def main()->int:
     if stage.exists(): shutil.rmtree(stage)
     stage.mkdir(parents=True)
     for filename,source in [('ripuh',ROOT/'target/release/ripuh'),('ripuh-priv',ROOT/'target/release/ripuh-priv'),('INSTALL',ROOT/'INSTALL')]: shutil.copy2(source,stage/filename)
+    # ripuhdev is a workstation binary, not part of the VM install payload. Publish it
+    # beside the server archive so a Linux operator can copy/install it independently.
+    dev_binary=args.output/f'ripuhdev_{ver}_{runtime}'
+    shutil.copy2(ROOT/'target/release/ripuhdev',dev_binary)
+    dev_binary.chmod(0o755)
     manifest={'schema':1,'name':'ripuh','version':ver,'runtime':runtime}
     (stage/'manifest.json').write_text(json.dumps(manifest,indent=2)+'\n')
     archive=args.output/f'{name}.tar.gz'
     with tarfile.open(archive,'w:gz') as tf: tf.add(stage,arcname=name)
     digest=hashlib.sha256(archive.read_bytes()).hexdigest();(Path(str(archive)+'.sha256')).write_text(f'{digest}  {archive.name}\n')
-    print(archive);return 0
+    print(archive);print(dev_binary);return 0
 if __name__=='__main__':raise SystemExit(main())

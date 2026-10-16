@@ -3,6 +3,8 @@ pub mod cli;
 pub mod config;
 pub mod doctor;
 pub mod deployment;
+pub mod deploy_keys;
+pub mod dev;
 pub mod error;
 pub mod hooks;
 pub mod install;

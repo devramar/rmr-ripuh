@@ -11,6 +11,7 @@ pub struct RipuhPaths {
     pub env_dir: PathBuf,
     pub hooks_dir: PathBuf,
     pub ssh_dir: PathBuf,
+    pub deploy_keys_dir: PathBuf,
 
     pub apps_root: PathBuf,
 
@@ -83,6 +84,7 @@ impl RipuhPaths {
             env_dir: config_root.join("env"),
             hooks_dir: config_root.join("hooks"),
             ssh_dir: config_root.join("ssh"),
+            deploy_keys_dir: config_root.join("deploy_keys"),
             config_root,
             apps_root,
             state_dir: state_root.join("state"),

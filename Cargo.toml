@@ -1,6 +1,6 @@
 [package]
 name = "ripuh"
-version = "0.6.0"
+version = "0.6.1"
 edition = "2024"
 description = "Ramar IP Update Handler - small-host application deployment and service management"
 license = "MIT"
@@ -17,6 +17,10 @@ path = "src/main.rs"
 [[bin]]
 name = "ripuh-priv"
 path = "src/bin/ripuh-priv.rs"
+
+[[bin]]
+name = "ripuhdev"
+path = "src/bin/ripuhdev.rs"
 
 [dependencies]
 clap = { version = "4.6.7", features = ["derive"] }

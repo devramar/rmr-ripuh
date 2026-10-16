@@ -3,6 +3,7 @@ mod system_files;
 
 use crate::config::RipuhPaths;
 use crate::doctor::run_doctor;
+use crate::deploy_keys::{DeployIdentityName, DeployKeyRegistry};
 use crate::error::{io_error,Result,RipuhError};
 use crate::platform::{AptPackageManager,PackageManager,UbuntuUserManager};
 use crate::updater::{ssh,systemd};
@@ -14,6 +15,7 @@ use std::path::{Path,PathBuf};
 #[derive(Clone,Debug,Default)]
 pub struct InstallOptions{
     pub deploy_authorized_key:Option<PathBuf>,
+    pub deploy_identity:Option<String>,
     pub skip_system_upgrade:bool,
     pub non_interactive:bool,
 }
@@ -31,7 +33,12 @@ impl<'a,R:CommandRunner>Installer<'a,R>{
         self.install_binaries()?;
         let users=UbuntuUserManager::new(self.runner);users.ensure_named_system_user(ssh::DEPLOY_USER,"/usr/sbin/nologin")?;users.ensure_named_system_user(ssh::UPDATER_USER,"/usr/sbin/nologin")?;
         self.initialize_filesystem()?;
-        if let Some(key)=&options.deploy_authorized_key{self.install_authorized_keys(key)?;}
+        if let Some(key)=&options.deploy_authorized_key{
+            let identity=DeployIdentityName::parse(options.deploy_identity.clone().unwrap_or_else(||"initial".to_owned()))?;
+            DeployKeyRegistry::new(self.paths.clone()).import_file(&identity,key)?;
+        } else {
+            self.migrate_legacy_deploy_keys()?;
+        }
         self.install_sshd_policy()?;
         self.install_sudoers()?;
         self.install_updater_units()?;
@@ -59,7 +66,7 @@ impl<'a,R:CommandRunner>Installer<'a,R>{
 
     fn initialize_filesystem(&self)->Result<()> {
         for(path,owner,group,mode)in[
-            (&self.paths.config_root,"root","root","0755"),(&self.paths.apps_dir,"root","root","0755"),(&self.paths.env_dir,"root","root","0750"),(&self.paths.hooks_dir,"root","root","0755"),(&self.paths.ssh_dir,"root","root","0755"),
+            (&self.paths.config_root,"root","root","0755"),(&self.paths.apps_dir,"root","root","0755"),(&self.paths.env_dir,"root","root","0750"),(&self.paths.hooks_dir,"root","root","0755"),(&self.paths.ssh_dir,"root","root","0755"),(&self.paths.deploy_keys_dir,"root","root","0755"),
             (&self.paths.apps_root,"root","root","0755"),(&self.paths.state_root,"root","root","0755"),(&self.paths.state_dir,"root","root","0755"),(&self.paths.staging_dir,"root","root","0700"),(&self.paths.history_dir,"root","root","0755"),(&self.paths.locks_dir,"root","root","0755"),
             (&self.paths.ingress_root,"root","root","0755"),(&self.paths.incoming_dir,"root","root","0755"),(&self.paths.incoming_payloads_dir,"deploy","deploy","0750"),(&self.paths.incoming_ready_dir,"deploy","deploy","0750"),(&self.paths.quarantine_dir,"root","updater","0750"),
         ]{self.install_dir(path,owner,group,mode)?;}
@@ -68,8 +75,15 @@ impl<'a,R:CommandRunner>Installer<'a,R>{
 
     fn install_dir(&self,path:&Path,owner:&str,group:&str,mode:&str)->Result<()> {let spec=CommandSpec::new("install").args(["-d","-o",owner,"-g",group,"-m",mode]).arg(path.as_os_str());self.runner.run(&spec)?.ensure_success(&spec)?;Ok(())}
 
-    fn install_authorized_keys(&self,source:&Path)->Result<()> {
-        let text=fs::read_to_string(source).map_err(|e|io_error(source,e))?;validate_authorized_keys(&text)?;write_atomic(&self.paths.ssh_dir.join("deploy_authorized_keys"),text.as_bytes(),0o644)
+
+    fn migrate_legacy_deploy_keys(&self)->Result<()> {
+        let registry=DeployKeyRegistry::new(self.paths.clone());
+        if !registry.list()?.is_empty(){return Ok(());}
+        let legacy=self.paths.ssh_dir.join("deploy_authorized_keys");
+        let text=match fs::read_to_string(&legacy){Ok(v)=>v,Err(e) if e.kind()==std::io::ErrorKind::NotFound=>return Ok(()),Err(e)=>return Err(io_error(&legacy,e))};
+        let keys:Vec<String>=text.lines().map(str::trim).filter(|l|!l.is_empty()&&!l.starts_with('#')).map(|l|l.strip_prefix("restrict ").unwrap_or(l).to_owned()).collect();
+        for(index,key)in keys.into_iter().enumerate(){let name=if index==0{"legacy".to_owned()}else{format!("legacy-{}",index+1)};registry.add_bytes(&DeployIdentityName::parse(name)?,key.as_bytes())?;}
+        Ok(())
     }
 
     fn install_sshd_policy(&self)->Result<()> {
@@ -164,11 +178,6 @@ fn install_with_validation<R:CommandRunner>(runner:&R,path:&Path,bytes:&[u8],mod
         return Err(error);
     }
     Ok(())
-}
-
-fn validate_authorized_keys(text:&str)->Result<()> {
-    let mut count=0;for line in text.lines(){let line=line.trim();if line.is_empty()||line.starts_with('#'){continue;}count+=1;let kind=line.split_whitespace().next().unwrap_or_default();if !matches!(kind,"ssh-ed25519"|"ssh-rsa"|"ecdsa-sha2-nistp256"|"ecdsa-sha2-nistp384"|"ecdsa-sha2-nistp521"|"sk-ssh-ed25519@openssh.com"|"sk-ecdsa-sha2-nistp256@openssh.com"){return Err(RipuhError::Validation(format!("unsupported/invalid SSH public key type '{kind}'")));}if line.chars().any(|c|c.is_control()){return Err(RipuhError::Validation("authorized key contains control characters".to_owned()));}}
-    if count==0{Err(RipuhError::Validation("authorized-key file does not contain a supported public key".to_owned()))}else{Ok(())}
 }
 
 fn os_release_value<'a>(text:&'a str,key:&str)->Option<&'a str>{text.lines().find_map(|line|{let(k,v)=line.split_once('=')?;(k==key).then(||v.trim_matches('"'))})}
