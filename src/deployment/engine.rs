@@ -54,8 +54,8 @@ pub struct DeploymentContext {
 }
 
 pub trait DeploymentEvents {
-    fn gate(&self, _phase: DeploymentPhase, _ctx: &DeploymentContext) -> Result<()> { Ok(()) }
-    fn observe(&self, _phase: DeploymentPhase, _ctx: &DeploymentContext, _message: Option<&str>) -> Result<()> { Ok(()) }
+    fn gate(&self, _event: &str, _ctx: &DeploymentContext) -> Result<()> { Ok(()) }
+    fn observe(&self, _event: &str, _ctx: &DeploymentContext, _message: Option<&str>) -> Result<()> { Ok(()) }
 }
 
 #[derive(Default)]
@@ -106,10 +106,12 @@ where S: ServiceManager, H: HealthChecker, E: DeploymentEvents {
         let ctx = DeploymentContext { deployment_id: id, app: app_name.clone(), release: artifact_name.release.clone(), previous_release: previous.clone(), artifact: Some(archive.to_path_buf()) };
         let history = DeploymentHistory::new(self.paths.history_dir.join("deployments.jsonl"));
         self.phase(&history, DeploymentPhase::Discovering, &ctx, None);
+        let _ = self.events.observe("deploy.started", &ctx, None);
 
         let result = self.deploy_inner(&app, artifact_name, archive, checksum, &ctx, &history);
         if let Err(error) = &result {
             self.phase(&history, DeploymentPhase::Failed, &ctx, Some(&error.to_string()));
+            let _ = self.events.observe("deploy.failed", &ctx, Some(&error.to_string()));
             let mut state = AppStateStore::new(self.paths.clone()).load(app_name).unwrap_or_default();
             state.last_deployment_status = Some("failed".to_owned());
             state.last_deployment_unix_time = Some(AppStateStore::now());
@@ -122,6 +124,7 @@ where S: ServiceManager, H: HealthChecker, E: DeploymentEvents {
     fn deploy_inner(&self, app: &AppConfig, artifact_name: &ArtifactName, archive: &Path, checksum: &str, ctx: &DeploymentContext, history: &DeploymentHistory) -> Result<DeploymentOutcome> {
         self.phase(history, DeploymentPhase::ValidatingArtifact, ctx, None);
         let _inspected = inspect_artifact(archive, artifact_name, checksum)?;
+        let _ = self.events.observe("artifact.validated", ctx, None);
 
         let staging = self.paths.staging_dir.join(ctx.deployment_id.to_string()).join("release");
         if let Some(parent) = staging.parent() { fs::create_dir_all(parent).map_err(|e| io_error(parent, e))?; }
@@ -138,7 +141,7 @@ where S: ServiceManager, H: HealthChecker, E: DeploymentEvents {
         let installed = ReleaseStore::install_staged(app, &artifact_name.release, &staging)?;
         if let Some(parent) = staging.parent() { let _ = fs::remove_dir(parent); }
 
-        if let Err(error) = self.events.gate(DeploymentPhase::PreActivate, ctx) {
+        if let Err(error) = self.events.gate("deploy.pre_activate", ctx) {
             let _ = fs::remove_dir_all(&installed);
             return Err(error);
         }
@@ -151,7 +154,7 @@ where S: ServiceManager, H: HealthChecker, E: DeploymentEvents {
             return self.rollback_after_failure(app, ctx, history, RipuhError::Message(format!("service restart failed: {error}")));
         }
 
-        if let Err(error) = self.events.gate(DeploymentPhase::PostActivate, ctx) {
+        if let Err(error) = self.events.gate("deploy.post_activate", ctx) {
             return self.rollback_after_failure(app, ctx, history, error);
         }
         self.phase(history, DeploymentPhase::PostActivate, ctx, None);
@@ -164,8 +167,10 @@ where S: ServiceManager, H: HealthChecker, E: DeploymentEvents {
             }
         };
         if !health.healthy {
+            let _ = self.events.observe("health.failed", ctx, Some(&health.message));
             return self.rollback_after_failure(app, ctx, history, RipuhError::Message(format!("health check failed: {}", health.message)));
         }
+        let _ = self.events.observe("health.passed", ctx, Some(&health.message));
 
         let state = AppRuntimeState {
             current_release: Some(artifact_name.release.to_string()),
@@ -177,12 +182,14 @@ where S: ServiceManager, H: HealthChecker, E: DeploymentEvents {
         };
         AppStateStore::new(self.paths.clone()).save(&app.name, &state)?;
         self.phase(history, DeploymentPhase::Succeeded, ctx, None);
+        let _ = self.events.observe("deploy.succeeded", ctx, None);
         let _ = ReleaseStore::prune(app, ctx.previous_release.as_ref());
         Ok(DeploymentOutcome { deployment_id: ctx.deployment_id, release: ctx.release.clone(), previous_release: ctx.previous_release.clone(), rolled_back: false })
     }
 
     fn rollback_after_failure(&self, app: &AppConfig, ctx: &DeploymentContext, history: &DeploymentHistory, original: RipuhError) -> Result<DeploymentOutcome> {
         self.phase(history, DeploymentPhase::RollingBack, ctx, Some(&original.to_string()));
+        let _ = self.events.observe("rollback.started", ctx, Some(&original.to_string()));
         let Some(previous) = &ctx.previous_release else {
             let _ = self.services.stop(app);
             let _ = ReleaseStore::clear_current(app);
@@ -202,6 +209,7 @@ where S: ServiceManager, H: HealthChecker, E: DeploymentEvents {
             };
             let _ = AppStateStore::new(self.paths.clone()).save(&app.name, &state);
             self.phase(history, DeploymentPhase::RollbackFailed, ctx, Some(&prior_health.message));
+            let _ = self.events.observe("rollback.failed", ctx, Some(&prior_health.message));
             return Err(RipuhError::Message(format!("deployment failed ({original}) and rollback health verification failed: {}", prior_health.message)));
         }
         let state = AppRuntimeState {
@@ -211,6 +219,7 @@ where S: ServiceManager, H: HealthChecker, E: DeploymentEvents {
         };
         let _ = AppStateStore::new(self.paths.clone()).save(&app.name, &state);
         self.phase(history, DeploymentPhase::RolledBack, ctx, Some(&original.to_string()));
+        let _ = self.events.observe("rollback.succeeded", ctx, Some(&original.to_string()));
         Err(RipuhError::Message(format!("deployment failed and was rolled back to {previous}: {original}")))
     }
 
@@ -254,7 +263,6 @@ where S: ServiceManager, H: HealthChecker, E: DeploymentEvents {
 
     fn phase(&self, history: &DeploymentHistory, phase: DeploymentPhase, ctx: &DeploymentContext, message: Option<&str>) {
         let _ = history.append(ctx.deployment_id, &ctx.app, &ctx.release, phase.as_str(), message.map(ToOwned::to_owned));
-        let _ = self.events.observe(phase, ctx, message);
     }
 }
 

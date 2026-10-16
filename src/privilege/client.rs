@@ -91,6 +91,11 @@ impl<'a, R: CommandRunner> PrivilegedClient<'a, R> {
         } else {
             CommandSpec::new("sudo").arg("--").arg(self.privileged_binary.as_os_str())
         };
+        if let Ok(depth) = std::env::var("RIPUH_HOOK_DEPTH") {
+            if let Ok(depth) = depth.parse::<u32>() {
+                if depth > 0 { spec = spec.arg("--hook-depth").arg(depth.to_string()); }
+            }
+        }
         spec = spec.args(args);
         if let Some(input) = input {
             spec = match input {

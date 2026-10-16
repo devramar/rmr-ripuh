@@ -4,6 +4,7 @@ pub mod config;
 pub mod doctor;
 pub mod deployment;
 pub mod error;
+pub mod hooks;
 pub mod platform;
 pub mod privilege;
 pub mod util;

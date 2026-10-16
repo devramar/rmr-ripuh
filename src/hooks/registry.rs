@@ -1,0 +1,59 @@
+use crate::app::AppName;
+use crate::config::RipuhPaths;
+use crate::error::{io_error, Result, RipuhError};
+use crate::hooks::{HookConfig, HookId, RawHookConfig};
+use crate::util::atomic_file::write_atomic;
+use std::fs;
+use std::path::{Path,PathBuf};
+
+#[derive(Clone)]
+pub struct HookRegistry{paths:RipuhPaths}
+impl HookRegistry{
+    pub fn new(paths:RipuhPaths)->Self{Self{paths}}
+    fn dir(&self,id:&HookId)->PathBuf{self.paths.hooks_dir.join(id.as_str())}
+    pub fn script_path(&self,id:&HookId)->PathBuf{self.dir(id).join("hook.sh")}
+    fn config_path(&self,id:&HookId)->PathBuf{self.dir(id).join("hook.toml")}
+
+    pub fn install(&self,event:String,app:Option<AppName>,order:i32,timeout_seconds:u32,script:&[u8])->Result<HookConfig>{
+        if script.is_empty() || script.len()>1024*1024{return Err(RipuhError::Validation("hook script must be 1 byte to 1 MiB".to_owned()));}
+        if !script.starts_with(b"#!"){return Err(RipuhError::Validation("hook script must begin with a shebang (#!)".to_owned()));}
+        if script.contains(&0){return Err(RipuhError::Validation("hook script must not contain NUL bytes".to_owned()));}
+        let id=HookId::new();
+        let raw=RawHookConfig{schema:1,id:id.to_string(),event,app:app.map(|v|v.to_string()),order,timeout_seconds,enabled:true,run_as:"updater".to_owned()};
+        let config=HookConfig::validate(raw)?;
+        let dir=self.dir(&id); fs::create_dir_all(&dir).map_err(|e|io_error(&dir,e))?;
+        let result=(||->Result<()>{
+            write_atomic(&self.script_path(&id),script,0o755)?;
+            let text=toml::to_string_pretty(&config.to_raw())?;
+            write_atomic(&self.config_path(&id),text.as_bytes(),0o644)
+        })();
+        if result.is_err(){let _=fs::remove_dir_all(&dir);}
+        result?; Ok(config)
+    }
+
+    pub fn load(&self,id:&HookId)->Result<HookConfig>{
+        let path=self.config_path(id); let text=fs::read_to_string(&path).map_err(|e|if e.kind()==std::io::ErrorKind::NotFound{RipuhError::Message(format!("hook '{id}' is not registered"))}else{io_error(&path,e)})?;
+        let raw:RawHookConfig=toml::from_str(&text)?; let config=HookConfig::validate(raw)?;
+        if &config.id!=id{return Err(RipuhError::Validation(format!("hook config id '{}' does not match directory '{id}'",config.id)));}
+        let script=self.script_path(id); if !script.is_file(){return Err(RipuhError::Validation(format!("hook script is missing: {}",script.display())));}
+        Ok(config)
+    }
+
+    pub fn list(&self)->Result<Vec<HookConfig>>{
+        let mut out=Vec::new(); let entries=match fs::read_dir(&self.paths.hooks_dir){Ok(v)=>v,Err(e) if e.kind()==std::io::ErrorKind::NotFound=>return Ok(out),Err(e)=>return Err(io_error(&self.paths.hooks_dir,e))};
+        for entry in entries{let entry=entry.map_err(RipuhError::PlainIo)?; if !entry.file_type().map_err(RipuhError::PlainIo)?.is_dir(){continue;} let Some(name)=entry.file_name().to_str().map(ToOwned::to_owned) else{continue}; let id=HookId::parse(name)?; out.push(self.load(&id)?);}
+        out.sort_by(|a,b|(a.order,a.id.as_str()).cmp(&(b.order,b.id.as_str()))); Ok(out)
+    }
+
+    pub fn matching(&self,event:&str,app:Option<&AppName>)->Result<Vec<HookConfig>>{
+        Ok(self.list()?.into_iter().filter(|h|h.enabled&&h.event==event&&match(&h.app,app){(None,_)=>true,(Some(expected),Some(actual))=>expected==actual,_=>false}).collect())
+    }
+
+    pub fn set_enabled(&self,id:&HookId,enabled:bool)->Result<HookConfig>{
+        let mut config=self.load(id)?; config.enabled=enabled; let text=toml::to_string_pretty(&config.to_raw())?; write_atomic(&self.config_path(id),text.as_bytes(),0o644)?; Ok(config)
+    }
+
+    pub fn remove(&self,id:&HookId)->Result<()>{
+        self.load(id)?; let dir=self.dir(id); fs::remove_dir_all(&dir).map_err(|e|io_error(&dir,e))
+    }
+}

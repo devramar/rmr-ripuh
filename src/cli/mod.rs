@@ -3,6 +3,7 @@ use crate::config::RipuhPaths;
 use crate::doctor::{run_doctor, CheckLevel};
 use crate::deployment::{read_checksum_file, AppStateStore, ArtifactName, HealthChecker, HttpHealthChecker, ReleaseId, ReleaseStore};
 use crate::error::{Result, RipuhError};
+use crate::hooks::{HookId, HookRegistry};
 use crate::platform::LogOptions;
 use crate::privilege::{PrivilegedClient, PrivilegedServiceManager};
 use crate::util::command::ProcessCommandRunner;
@@ -30,6 +31,8 @@ enum Command {
     Add(AddArgs),
     /// Remove an application registration and generated systemd unit.
     Remove(RemoveArgs),
+    /// Manage trusted host-side lifecycle hooks.
+    Hooks(HooksArgs),
     /// Application command in the form: ripuh <app> <command>
     #[command(external_subcommand)]
     App(Vec<OsString>),
@@ -56,6 +59,20 @@ struct AddArgs {
 
 #[derive(Args, Debug)]
 struct RemoveArgs { app: String }
+
+#[derive(Args, Debug)]
+struct HooksArgs { #[command(subcommand)] command: HooksCommand }
+
+#[derive(Subcommand, Debug)]
+enum HooksCommand {
+    List,
+    Show { id: String },
+    Add { script: PathBuf, #[arg(long)] event: String, #[arg(long)] app: Option<String>, #[arg(long, default_value_t = 0)] order: i32, #[arg(long, default_value_t = 30)] timeout: u32 },
+    Remove { id: String },
+    Enable { id: String },
+    Disable { id: String },
+    Test { id: String },
+}
 
 #[derive(Parser, Debug)]
 struct AppInvocation {
@@ -144,6 +161,7 @@ pub fn run() -> Result<()> {
             privileged.install_app(&raw)?;
             println!("registered {}", validated.name);
         }
+        Command::Hooks(args) => run_hooks(args, &paths, &privileged)?,
         Command::Remove(args) => {
             let name = AppName::parse(args.app)?;
             // Fail early without prompting for sudo when the app does not exist.
@@ -295,4 +313,28 @@ fn checksum_path_for(artifact: &std::path::Path) -> PathBuf {
     let mut value = artifact.as_os_str().to_os_string();
     value.push(".sha256");
     PathBuf::from(value)
+}
+
+
+fn run_hooks<R: crate::util::command::CommandRunner>(args: HooksArgs, paths: &RipuhPaths, privileged: &PrivilegedClient<R>) -> Result<()> {
+    let registry=HookRegistry::new(paths.clone());
+    match args.command {
+        HooksCommand::List => {
+            println!("{:<38} {:<24} {:<18} {:<7} {}", "ID","EVENT","APP","ORDER","ENABLED");
+            for hook in registry.list()? { println!("{:<38} {:<24} {:<18} {:<7} {}",hook.id,hook.event,hook.app.as_ref().map(ToString::to_string).unwrap_or_else(||"*".to_owned()),hook.order,hook.enabled); }
+        }
+        HooksCommand::Show{id} => { let hook=registry.load(&HookId::parse(id)?)?; print!("{}",toml::to_string_pretty(&hook.to_raw())?); }
+        HooksCommand::Add{script,event,app,order,timeout} => {
+            let metadata=fs::metadata(&script).map_err(|e|crate::error::io_error(&script,e))?; if !metadata.is_file(){return Err(RipuhError::Validation("hook source must be a regular file".to_owned()));}
+            let bytes=fs::read(&script).map_err(|e|crate::error::io_error(&script,e))?; let app=app.map(AppName::parse).transpose()?;
+            let mut argv=vec![OsString::from("add"),OsString::from(event),OsString::from("--order"),OsString::from(order.to_string()),OsString::from("--timeout"),OsString::from(timeout.to_string())];
+            if let Some(app)=app{argv.push(OsString::from("--app"));argv.push(OsString::from(app.as_str()));}
+            let output=privileged.hook_operation(argv,Some(bytes),false)?; println!("{}",output.stdout_string());
+        }
+        HooksCommand::Remove{id} => { privileged.hook_operation(["remove",id.as_str()],None,true)?; }
+        HooksCommand::Enable{id} => { privileged.hook_operation(["enable",id.as_str()],None,true)?; }
+        HooksCommand::Disable{id} => { privileged.hook_operation(["disable",id.as_str()],None,true)?; }
+        HooksCommand::Test{id} => { privileged.hook_operation(["test",id.as_str()],None,true)?; }
+    }
+    Ok(())
 }
