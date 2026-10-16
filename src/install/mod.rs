@@ -73,8 +73,26 @@ impl<'a,R:CommandRunner>Installer<'a,R>{
     }
 
     fn install_sshd_policy(&self)->Result<()> {
-        let desired=ssh::render_sshd_dropin(&self.paths);install_with_validation(self.runner,&self.paths.sshd_dropin_file,desired.as_bytes(),0o644,CommandSpec::new("sshd").arg("-t"))?;
-        let reload=CommandSpec::new("systemctl").args(["reload","ssh"]);self.runner.run(&reload)?.ensure_success(&reload)?;Ok(())
+        let desired = ssh::render_sshd_dropin(&self.paths);
+        let previous = fs::read(&self.paths.sshd_dropin_file).ok();
+        install_with_validation(
+            self.runner,
+            &self.paths.sshd_dropin_file,
+            desired.as_bytes(),
+            0o644,
+            CommandSpec::new("sshd").arg("-t"),
+        )?;
+
+        let reload = CommandSpec::new("systemctl").args(["reload", "ssh"]);
+        let reload_result = self.runner.run(&reload).and_then(|output| output.ensure_success(&reload).map(|_| ()));
+        if let Err(error) = reload_result {
+            restore_optional_file(&self.paths.sshd_dropin_file, previous.as_deref(), 0o644);
+            let validate = CommandSpec::new("sshd").arg("-t");
+            let _ = self.runner.run(&validate).and_then(|output| output.ensure_success(&validate).map(|_| ()));
+            let _ = self.runner.run(&reload).and_then(|output| output.ensure_success(&reload).map(|_| ()));
+            return Err(error);
+        }
+        Ok(())
     }
 
     fn install_sudoers(&self)->Result<()> {

@@ -79,3 +79,19 @@ fn failed_manual_rollback_restores_previous_current_release(){
     assert!(!state.degraded);
     assert_eq!(services.actions.lock().unwrap().as_slice(), &["restart","restart","restart","restart"]);
 }
+
+#[test]
+fn broken_first_release_is_stopped_deactivated_and_marked_degraded(){
+    let temp=tempfile::tempdir().unwrap(); let paths=RipuhPaths::isolated(temp.path()); let registry=AppRegistry::new(paths.clone()); registry.register(raw(&paths)).unwrap();
+    let runtime=ripuh::deployment::host_runtime();
+    let first=temp.path().join(format!("test-app_v1_{runtime}.tar.gz")); artifact(&first,"v1"); let first_name=ArtifactName::from_archive_path(&first).unwrap();
+    let services=Services::default(); let health=SequencedHealth::new([false]); let events=NoopDeploymentEvents;
+    let engine=DeploymentEngine::new(paths.clone(),&services,&health,&events);
+    assert!(engine.deploy(&first_name.app,&first_name,&first,&sha256_file(&first).unwrap()).is_err());
+    let config=registry.load(&AppName::parse("test-app").unwrap()).unwrap();
+    assert!(ReleaseStore::current_release(&config).unwrap().is_none());
+    let state=ripuh::deployment::AppStateStore::new(paths).load(&config.name).unwrap();
+    assert_eq!(state.last_deployment_status.as_deref(),Some("rollback_failed"));
+    assert!(state.degraded);
+    assert_eq!(services.actions.lock().unwrap().as_slice(), &["restart","stop"]);
+}

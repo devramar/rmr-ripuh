@@ -1,60 +1,103 @@
 # RIPUH
 
-Ramar IP Update Handler.
+**Ramar IP Update Handler** — a small-host application deployment supervisor for Linux VMs.
 
-This ZIP implements **Milestone 0** and **Milestone 1** from the RIPUH 1.0 roadmap:
+This branch implements the RIPUH roadmap through **Milestone 6 / version 0.6.0**. It can bootstrap a clean Ubuntu host, register systemd applications, receive restricted SFTP uploads, validate and install immutable releases, health-check activation, automatically roll back failures, and execute trusted lifecycle hooks.
 
-- one Rust package / shared library;
-- `ripuh` operator CLI;
-- constrained `ripuh-priv` helper;
-- typed application configuration and validation;
-- `/etc/ripuh/apps` registry;
-- generated systemd units;
-- systemd lifecycle/status management;
-- journald logs;
-- read-only `doctor`;
-- `CommandSpec` + injectable `CommandRunner`;
-- `PackageManager`, `UserManager`, and `ServiceManager` seams;
-- fake/recording command runner tests.
+Nginx edge routing and Certbot/TLS are intentionally the next milestones (`0.7` and `0.8`).
 
-Artifact deployment, release symlinks, health execution/rollback, hooks, updater ingress,
-installer bootstrap, Nginx and Certbot are deliberately later milestones.
+## Architecture
 
-## Build
-
-```bash
-cargo build
-cargo test
-```
-
-Both binaries are produced:
+RIPUH orchestrates standard host components instead of replacing them:
 
 ```text
-target/debug/ripuh
-target/debug/ripuh-priv
+operator / CI
+     │
+     ├── ripuh CLI
+     │      └── sudo → ripuh-priv (semantic privileged operations)
+     │
+     └── deploy SFTP account
+              │
+              ▼
+       /srv/ripuh/incoming
+              │
+              ▼
+       systemd.path + updater
+              │
+              ▼
+      validate / stage / activate
+              │
+       ┌──────┴──────┐
+       ▼             ▼
+    systemd       journald
+       │
+       ▼
+ application release
 ```
 
-Milestone 6 will provide the clean-host installer. Until then, mutating CLI commands expect the
-privileged helper at its production path. For a disposable development VM, install the helper
-explicitly after building:
+Long-running process supervision remains owned by systemd. Logs remain owned by journald. OpenSSH owns transport. RIPUH owns registration, release state, deployment safety, hooks, and host bootstrap.
+
+See [`ARCHITECTURE.md`](ARCHITECTURE.md), [`IMPLEMENTATION.md`](IMPLEMENTATION.md), and [`docs/quickstart.md`](docs/quickstart.md).
+
+## Implemented through 0.6
+
+- one Rust package with shared library plus `ripuh` and `ripuh-priv` binaries;
+- injected `CommandRunner`, `PackageManager`, `UserManager`, and `ServiceManager` boundaries;
+- validated application registry and generated systemd services;
+- systemd lifecycle/status and journald logs;
+- `.tar.gz` application artifacts with manifest + SHA-256 verification;
+- adversarial archive validation and bounded extraction;
+- root-controlled staging and immutable release directories;
+- atomic `current` symlink activation;
+- release retention and transactional manual rollback;
+- HTTP loopback health checks with retry/timeout policy;
+- automatic rollback and rollback health verification;
+- degraded-state reporting when recovery is impossible;
+- trusted copied hooks with ordering, timeouts, gate/observer behavior, execution history, and recursion suppression;
+- restricted `deploy` SFTP account and ready-marker upload protocol;
+- `systemd.path`/oneshot automatic updater;
+- no-follow consumption of deploy-owned ingress files and quarantine for malformed/rejected uploads;
+- idempotent Ubuntu installer with users, filesystem layout, SSH policy, sudoers, updater units, package setup, and doctor gate;
+- native Linux RIPUH release packaging and generic artifact upload helper.
+
+## Build and test
 
 ```bash
-sudo install -d -o root -g root -m 0755 /usr/lib/ripuh
-sudo install -o root -g root -m 0755 target/debug/ripuh-priv /usr/lib/ripuh/ripuh-priv
+cargo build --all-targets
+cargo test --all-targets
 ```
 
-You can then run `target/debug/ripuh` as your normal administrative user; mutations invoke the
-fixed helper path through `sudo`. Production sudoers/bootstrap policy is intentionally deferred to
-the installer milestone.
+For a host distribution:
 
-## CLI
+```bash
+python3 scripts/package_release.py
+```
+
+RIPUH 0.6 host packages must currently be built natively on Linux. If broad Ubuntu-version compatibility matters, build release binaries on the oldest Ubuntu/glibc baseline you intend to support; static/cross-target release engineering is a later hardening concern.
+
+## Clean-host install
+
+Extract a packaged distribution on Ubuntu and run:
+
+```bash
+./INSTALL --deploy-authorized-key /path/to/ripuh-deploy.pub
+```
+
+Or skip the full OS upgrade when host patching is managed separately:
+
+```bash
+./INSTALL --skip-system-upgrade --deploy-authorized-key /path/to/ripuh-deploy.pub
+```
+
+`INSTALL` is intentionally thin and delegates to `ripuh install`. It never automatically reboots.
+
+## Core CLI
 
 ```bash
 ripuh version
 ripuh doctor
 ripuh list
 
-ripuh add sportsfix-api --entrypoint SportsFix.Api
 ripuh add sportsfix-api --from ./sportsfix-api.toml
 ripuh remove sportsfix-api
 
@@ -64,51 +107,37 @@ ripuh sportsfix-api status
 ripuh sportsfix-api start
 ripuh sportsfix-api stop
 ripuh sportsfix-api restart
-ripuh sportsfix-api logs
 ripuh sportsfix-api logs --follow
-ripuh sportsfix-api logs --since 1h -n 200
+ripuh sportsfix-api health
+
+ripuh sportsfix-api deploy ./artifact.tar.gz
+ripuh sportsfix-api releases
+ripuh sportsfix-api rollback [release]
+ripuh sportsfix-api prune
+
+ripuh hooks list
+ripuh hooks add ./hook.sh --event deploy.failed --app sportsfix-api
+ripuh hooks remove <id>
+ripuh hooks enable <id>
+ripuh hooks disable <id>
+ripuh hooks test <id>
+
+ripuh updater status
+ripuh updater process
 ```
-
-`ripuh add` defaults to:
-
-```text
-install_root     /opt/ripuh/apps/<app>
-working directory /opt/ripuh/apps/<app>/current
-service_user     derived from <app> (normally ripuh-<app>)
-environment_file /etc/ripuh/env/<app>.env
-```
-
-The application executable is therefore expected at:
-
-```text
-/opt/ripuh/apps/<app>/current/<entrypoint>
-```
-
-Milestone 2 will make RIPUH create and switch `current` through immutable releases. For
-Milestone 1, the executable/current layout can be prepared manually.
 
 ## Privilege model
 
-Read-only status/log/config operations run directly. Mutating operations ask `sudo` to
-run `ripuh-priv`, which independently reloads the trusted application config and derives
-the service name. The caller cannot pass an arbitrary systemd unit to the helper.
+The normal CLI passes **semantic operations**, not arbitrary root commands, across the privilege boundary. `ripuh-priv` independently reloads trusted configuration and derives unit names/paths itself.
 
-`ripuh-priv` intentionally ignores environment-based path overrides. The operator CLI also
-uses the configured root-owned helper path rather than discovering a sibling executable.
-Tests inject isolated filesystem roots, explicit helper paths, and fake command runners through
-library constructors instead.
+The `deploy` account can write only the upload ingress inside its SFTP chroot. It cannot obtain an interactive shell, control systemd, install hooks, or modify `/etc/ripuh`. The privileged updater opens deploy-owned payloads with no-follow semantics, copies them into root-controlled staging, and only then performs archive inspection/extraction.
 
-The complete production installer/sudoers/user-account bootstrap remains Milestone 6.
+Application service users are deterministically derived from application names and cannot be configured as `root` or another application's identity.
 
-### Service identity
+## Documentation and Git
 
-Application service users are derived from the application name and are not freely selectable.
-For normal app names the identity is `ripuh-<app>`. Long names are shortened with a stable
-non-cryptographic identity suffix so the Linux username remains at most 32 bytes. This prevents
-a registered app from borrowing another app's Unix identity.
+The repository follows the SportsFix documentation/Git standards under [`docs/`](docs/). Architecture nodes use `ARCHITECTURE.md`; implementation maps use `IMPLEMENTATION.md`; AI-authored commits go through `scripts/agent_commit.py` and preserve the configured human reviewer identity.
 
 ## Snapshot validation
 
-See [`MILESTONE_STATUS.md`](MILESTONE_STATUS.md). The environment that generated this ZIP did
-not have a Rust toolchain available, so the authored tests could not be executed here. Run
-`cargo build --all-targets && cargo test --all-targets` as the first local verification step.
+See [`MILESTONE_STATUS.md`](MILESTONE_STATUS.md) for exact scope and verification state. This execution environment does not contain a Rust toolchain, so this increment received static/security review and test authoring here; the previous Milestones 0–1 snapshot was confirmed by the user to pass `cargo build --all-targets` and `cargo test --all-targets`. Run those commands on this snapshot before installing it on a VM.

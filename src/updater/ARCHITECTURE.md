@@ -6,11 +6,11 @@ Automatic ingress turns an upload-only SFTP account into deployment work without
 
 ## Trust boundary
 
-The `deploy` account can only write ingress files. A ready filename is parsed into validated artifact identity; all archive/checksum paths are then derived beneath fixed RIPUH directories. Uploaded content never supplies a host destination path or command.
+The `deploy` account can only write ingress files. A ready filename is parsed into validated artifact identity; all archive/checksum paths are then derived beneath fixed RIPUH directories. The privileged consumer uses no-follow opens for deploy-owned payloads and copies them into root-controlled staging before inspection. Uploaded content never supplies a host destination path or command.
 
 ## Failure behavior
 
-Every valid ready marker is drained. Successful artifacts are removed from ingress after deployment; failed/rejected uploads are moved into an isolated quarantine directory with machine-readable rejection metadata.
+Every ready-directory entry is drained or quarantined, including malformed directories/symlinks/special files, so `DirectoryNotEmpty=` cannot be wedged by an ignored entry. Successful artifacts are removed from ingress after deployment; failed/rejected uploads are moved into an isolated quarantine directory with machine-readable rejection metadata.
 
 ARCH_REFERENCE:Deployment Engine
 

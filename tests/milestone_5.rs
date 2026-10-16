@@ -47,3 +47,12 @@ fn malformed_directory_ready_marker_is_drained_to_quarantine(){
     assert!(!malformed.exists());
     assert_eq!(ripuh::updater::status(&p).unwrap().quarantined,1);
 }
+
+#[test]
+fn updater_refuses_recursive_processing_from_hook_context(){
+    let t=tempfile::tempdir().unwrap();
+    let p=RipuhPaths::isolated(t.path());
+    let runner=RecordingCommandRunner::default();
+    let result=PrivilegedOperations::with_hook_depth(&runner,p,1).process_updater();
+    assert!(result.is_err());
+}

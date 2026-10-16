@@ -16,6 +16,14 @@ ARCH_REFERENCE:Application Management
 
 RIPUH registers applications and presents their lifecycle and release state through a stable domain model.
 
+ARCH_REFERENCE:Privileged Boundary
+
+Root-only host mutation crosses a semantic helper boundary that re-derives trusted service/path identity rather than accepting arbitrary commands from callers.
+
+ARCH_REFERENCE:Platform Integration
+
+Ubuntu/systemd integrations remain explicit behind small capability seams so future platform work can replace host behavior without rewriting deployment domain logic.
+
 ARCH_REFERENCE:Deployment Engine
 
 RIPUH hands validated artifacts to an atomic release engine that activates, health-checks, and rolls back releases.

@@ -22,4 +22,4 @@ Deployment phases expose injected gate/observer events so trusted host hooks can
 
 ARCH_REFERENCE:Automatic Ingress
 
-Automatic ingress eventually supplies the same deployment engine with fixed-path uploaded artifacts after the ready-marker protocol completes.
+Automatic ingress supplies the same deployment engine with a no-follow, root-controlled copy of the uploaded artifact after the ready-marker protocol completes.

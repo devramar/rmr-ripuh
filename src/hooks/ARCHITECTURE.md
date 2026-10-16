@@ -10,7 +10,7 @@ Hooks run as the unprivileged `updater` account through `runuser` and `timeout`.
 
 ## Recursion
 
-Hook subprocesses receive `RIPUH_HOOK_DEPTH`. A nested `ripuh` invocation converts that environment value into an explicit semantic argument to `ripuh-priv`; nested lifecycle dispatch is suppressed by default.
+Hook subprocesses receive `RIPUH_HOOK_DEPTH`. The updater sudo policy preserves only `RIPUH_HOOK_DEPTH`; `ripuh-priv` reads and clamps it. Nested lifecycle dispatch is suppressed by default, and recursive updater processing is rejected to avoid lock recursion.
 
 ARCH_REFERENCE:Deployment Engine
 

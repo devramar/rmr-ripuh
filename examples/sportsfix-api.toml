@@ -7,8 +7,6 @@ service_user = "ripuh-sportsfix-api"
 environment_file = "/etc/ripuh/env/sportsfix-api.env"
 keep_releases = 5
 
-# The schema is accepted now so the config is forward-compatible with the deployment roadmap.
-# Health checks are not executed until the health/rollback milestone.
 [health]
 type = "http"
 url = "http://127.0.0.1:7248/health"
