@@ -7,5 +7,5 @@ pub const UPDATER_USER:&str="updater";
 /// and can only reach the writable `/incoming` subtree exposed by the installer.
 pub fn render_sshd_dropin(paths:&RipuhPaths)->String{
     let keys=paths.ssh_dir.join("deploy_authorized_keys");
-    format!("Match User {DEPLOY_USER}\n    PasswordAuthentication no\n    KbdInteractiveAuthentication no\n    PubkeyAuthentication yes\n    AuthorizedKeysFile {}\n    ChrootDirectory {}\n    ForceCommand internal-sftp -d /incoming\n    AllowTcpForwarding no\n    AllowAgentForwarding no\n    X11Forwarding no\n    PermitTunnel no\n",keys.display(),paths.ingress_root.display())
+    format!("Match User {DEPLOY_USER}\n    PasswordAuthentication no\n    KbdInteractiveAuthentication no\n    PubkeyAuthentication yes\n    AuthorizedKeysFile {}\n    ChrootDirectory {}\n    ForceCommand internal-sftp -d /incoming\n    AllowTcpForwarding no\n    AllowAgentForwarding no\n    X11Forwarding no\n    PermitTunnel no\nMatch all\n",keys.display(),paths.ingress_root.display())
 }

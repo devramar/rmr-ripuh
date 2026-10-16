@@ -68,7 +68,10 @@ impl<'a,R:CommandRunner> PrivilegedOperations<'a,R>{
             if !archive.is_file(){return Err(RipuhError::Validation(format!("ready marker has no archive payload: {}",archive.display())));}
             if !checksum_path.is_file(){return Err(RipuhError::Validation(format!("ready marker has no checksum payload: {}",checksum_path.display())));}
             let checksum=read_checksum_file(&checksum_path)?;
-            self.deploy_file(&artifact.app,&artifact,&checksum,&archive)
+            // Feed the deploy-owned source through the same bounded root-owned staging copy
+            // used by manual deployment. This closes the inspect/extract TOCTOU window.
+            let mut source=fs::File::open(&archive).map_err(|e|io_error(&archive,e))?;
+            self.deploy_from_reader(&artifact.app,&artifact,&checksum,&mut source)
         })();
         match result{
             Ok(())=>{remove_if_exists(marker)?;remove_if_exists(&archive)?;remove_if_exists(&checksum_path)?;Ok(())}

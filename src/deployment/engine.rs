@@ -163,7 +163,9 @@ where S: ServiceManager, H: HealthChecker, E: DeploymentEvents {
         let health = match self.health.check(app) {
             Ok(result) => result,
             Err(error) => {
-                return self.rollback_after_failure(app, ctx, history, RipuhError::Message(format!("health check errored: {error}")));
+                let message=format!("health check errored: {error}");
+                let _ = self.events.observe("health.failed", ctx, Some(&message));
+                return self.rollback_after_failure(app, ctx, history, RipuhError::Message(message));
             }
         };
         if !health.healthy {

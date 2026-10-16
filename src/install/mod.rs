@@ -37,7 +37,7 @@ impl<'a,R:CommandRunner>Installer<'a,R>{
         self.install_updater_units()?;
 
         let report=run_doctor(self.runner,&self.paths)?;
-        for check in report.checks{let level=match check.level{crate::doctor::CheckLevel::Ok=>"OK",crate::doctor::CheckLevel::Warn=>"WARN",crate::doctor::CheckLevel::Error=>"ERROR"};println!("[{level}] {}",check.message);}
+        for check in &report.checks{let level=match check.level{crate::doctor::CheckLevel::Ok=>"OK",crate::doctor::CheckLevel::Warn=>"WARN",crate::doctor::CheckLevel::Error=>"ERROR"};println!("[{level}] {}",check.message);}
         if !report.healthy(){return Err(RipuhError::Message("installation completed but `ripuh doctor` found errors".to_owned()));}
         if Path::new("/var/run/reboot-required").exists(){println!("[WARN] Ubuntu reports that a reboot is required; RIPUH will never reboot automatically");}
         Ok(())
