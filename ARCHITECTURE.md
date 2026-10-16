@@ -2,15 +2,25 @@
 
 ARCH_NODE:RIPUH
 
-RIPUH is a small-host deployment supervisor. It owns application registration, immutable release activation, deployment safety, trusted lifecycle extension, artifact ingress, and host bootstrap while delegating long-running process supervision to standard operating-system components.
+RIPUH is a small-host deployment supervisor. It owns application registration, immutable release activation, deployment safety, trusted lifecycle extension, restricted artifact ingress, and host bootstrap while delegating long-running process supervision to standard operating-system components.
 
 ## Boundary
 
-RIPUH deliberately does not become an init system, shell automation framework, container runtime, or secrets manager. Privileged host mutation is constrained through `ripuh-priv`; normal process lifecycle remains owned by systemd.
+RIPUH deliberately does not become an init system, shell automation framework, container runtime, secrets manager, or workstation credential broker. Privileged host mutation is constrained through `ripuh-priv`; normal process lifecycle remains owned by systemd.
+
+The product is split into a server side (`ripuh`, `ripuh-priv`) and a workstation side (`ripuhdev`). This keeps private developer deployment keys off managed VMs and keeps administrator SSH credentials out of persistent workstation profiles.
 
 ## Data flow
 
-Operator CLI operations and automatic updater work both enter shared domain services. Domain services validate trusted configuration, then use narrow host/platform seams and privileged semantic operations to mutate the host.
+Routine deployment begins in `ripuhdev`, crosses OpenSSH using a restricted deployment identity, lands in the server ingress area, and is activated only after server-side validation by the automatic updater. Application lifecycle and deployment state remain authoritative on the VM.
+
+ARCH_REFERENCE:Developer Workstation
+
+`ripuhdev` establishes host trust, owns workstation profiles/private deploy keys, and implements routine artifact upload.
+
+ARCH_REFERENCE:Deployment Identities
+
+RIPUH stores named deployment public keys and renders the restricted OpenSSH authorization file; private halves never live on the VM.
 
 ARCH_REFERENCE:Application Management
 

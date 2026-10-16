@@ -19,3 +19,11 @@ Bootstrap creates the deploy/updater accounts, SFTP chroot, ingress directories,
 ARCH_REFERENCE:RIPUH
 
 Bootstrap installs the operator and privileged binaries into root-owned production paths and then uses `ripuh doctor` as the final consistency gate.
+
+ARCH_REFERENCE:Developer Workstation
+
+`ripuhdev init` is the normal remote caller of Host Bootstrap. It transports the server package and one public deployment key through ephemeral administrator SSH access, then verifies the restricted deployment connection after installation.
+
+ARCH_REFERENCE:Deployment Identities
+
+Bootstrap registers the initial named public deployment identity and migrates legacy flat authorized-key state during upgrades.

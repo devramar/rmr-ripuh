@@ -1,64 +1,41 @@
 # RIPUH
 
-**Ramar IP Update Handler** — a small-host application deployment supervisor for Linux VMs.
+**Ramar IP Update Handler** — a small-host application deployment supervisor for Linux VMs, with a separate workstation client for establishing and using deployment trust.
 
-This branch implements the RIPUH roadmap through **Milestone 6 / version 0.6.0**. It can bootstrap a clean Ubuntu host, register systemd applications, receive restricted SFTP uploads, validate and install immutable releases, health-check activation, automatically roll back failures, and execute trusted lifecycle hooks.
+Current package version: **0.6.1**. The server roadmap is implemented through **Milestone 6**, including the workstation/bootstrap UX that makes a clean Ubuntu VM deployable through `ripuhdev`.
 
-Nginx edge routing and Certbot/TLS are intentionally the next milestones (`0.7` and `0.8`).
+Nginx edge routing and Certbot/TLS remain Milestones 7 and 8.
 
-## Architecture
-
-RIPUH orchestrates standard host components instead of replacing them:
+## Product shape
 
 ```text
-operator / CI
-     │
-     ├── ripuh CLI
-     │      └── sudo → ripuh-priv (semantic privileged operations)
-     │
-     └── deploy SFTP account
-              │
-              ▼
-       /srv/ripuh/incoming
-              │
-              ▼
-       systemd.path + updater
-              │
-              ▼
-      validate / stage / activate
-              │
-       ┌──────┴──────┐
-       ▼             ▼
-    systemd       journald
-       │
-       ▼
- application release
+workstation / CI                           Ubuntu VM
+----------------                           ---------
+ripuhdev                                   ripuh
+  host profiles                              apps/releases/hooks
+  per-host SSH identity                      deploy-key registry
+  one-time admin bootstrap          ──────►  host installer
+  routine artifact upload           ──────►  restricted SFTP ingress
+                                             │
+                                             ▼
+                                      systemd.path updater
+                                             │
+                                             ▼
+                                      validate / activate
+                                             │
+                                      systemd + journald
+
+                                           ripuh-priv
+                                             constrained root helper
 ```
 
-Long-running process supervision remains owned by systemd. Logs remain owned by journald. OpenSSH owns transport. RIPUH owns registration, release state, deployment safety, hooks, and host bootstrap.
+`ripuhdev` and `ripuh` deliberately have different responsibilities:
 
-See [`ARCHITECTURE.md`](ARCHITECTURE.md), [`IMPLEMENTATION.md`](IMPLEMENTATION.md), and [`docs/quickstart.md`](docs/quickstart.md).
+- **`ripuhdev`** runs on a developer/operator workstation. It owns local host profiles, private deployment keys, bootstrap/authorisation, connection tests, and uploads.
+- **`ripuh`** runs on managed VMs. It owns applications, releases, deployment public keys, hooks, health, rollback, and host configuration.
+- **`ripuh-priv`** is the fixed privileged semantic helper. It is not a general root command runner.
 
-## Implemented through 0.6
-
-- one Rust package with shared library plus `ripuh` and `ripuh-priv` binaries;
-- injected `CommandRunner`, `PackageManager`, `UserManager`, and `ServiceManager` boundaries;
-- validated application registry and generated systemd services;
-- systemd lifecycle/status and journald logs;
-- `.tar.gz` application artifacts with manifest + SHA-256 verification;
-- adversarial archive validation and bounded extraction;
-- root-controlled staging and immutable release directories;
-- atomic `current` symlink activation;
-- release retention and transactional manual rollback;
-- HTTP loopback health checks with retry/timeout policy;
-- automatic rollback and rollback health verification;
-- degraded-state reporting when recovery is impossible;
-- trusted copied hooks with ordering, timeouts, gate/observer behavior, execution history, and recursion suppression;
-- restricted `deploy` SFTP account and ready-marker upload protocol;
-- `systemd.path`/oneshot automatic updater;
-- no-follow consumption of deploy-owned ingress files and quarantine for malformed/rejected uploads;
-- idempotent Ubuntu installer with users, filesystem layout, SSH policy, sudoers, updater units, package setup, and doctor gate;
-- native Linux RIPUH release packaging and generic artifact upload helper.
+See [`ARCHITECTURE.md`](ARCHITECTURE.md), [`IMPLEMENTATION.md`](IMPLEMENTATION.md), [`docs/quickstart.md`](docs/quickstart.md), and [`docs/roadmap.md`](docs/roadmap.md).
 
 ## Build and test
 
@@ -67,49 +44,129 @@ cargo build --all-targets
 cargo test --all-targets
 ```
 
-For a host distribution:
+Create a Linux server distribution and Linux `ripuhdev` client binary:
 
 ```bash
 python3 scripts/package_release.py
 ```
 
-RIPUH 0.6 host packages must currently be built natively on Linux. If broad Ubuntu-version compatibility matters, build release binaries on the oldest Ubuntu/glibc baseline you intend to support; static/cross-target release engineering is a later hardening concern.
+The server bundle contains `ripuh`, `ripuh-priv`, `INSTALL`, and `manifest.json`. The client binary is published separately beside it because `ripuhdev` should not be installed on the VM.
 
-## Clean-host install
+## Fastest bootstrap flow
 
-Extract a packaged distribution on Ubuntu and run:
-
-```bash
-./INSTALL --deploy-authorized-key /path/to/ripuh-deploy.pub
-```
-
-Or skip the full OS upgrade when host patching is managed separately:
+Assuming an existing Ubuntu VM administrator account/key:
 
 ```bash
-./INSTALL --skip-system-upgrade --deploy-authorized-key /path/to/ripuh-deploy.pub
+ripuhdev init sportsfix-prod \
+  --host api-vm.example.com \
+  --identity devramar \
+  --admin-user usr-ramar \
+  --admin-identity ~/.ssh/azure-admin.pem
 ```
 
-`INSTALL` is intentionally thin and delegates to `ripuh install`. It never automatically reboots.
+When run from the repository root, `ripuhdev` automatically discovers the newest `dist/ripuh_*.tar.gz` server package. Otherwise provide `--server-package` explicitly.
 
-## Core CLI
+`init`:
+
+1. creates `~/.config/ripuh/hosts/sportsfix-prod.toml`;
+2. creates an Ed25519 deploy key owned only by the current user;
+3. uploads only the public half plus the RIPUH server package through the supplied admin SSH connection;
+4. runs remote `INSTALL`;
+5. registers the public key as the named `devramar` deployment identity;
+6. removes remote bootstrap material;
+7. verifies the restricted `deploy` SFTP connection.
+
+The admin SSH credential is never persisted by RIPUH.
+
+Routine deployment thereafter is just:
+
+```bash
+ripuhdev upload sportsfix-prod ./sportsfix-api_2026-10-16_0861_linux-x64.tar.gz
+```
+
+No sudo and no administrator SSH credential is involved. `ripuhdev` resolves host/user/key information from the profile, verifies or generates the SHA-256 sidecar data, uploads payload/checksum first, and sends the `.ready` marker last.
+
+## Multi-user deployment access
+
+Do not copy a deployment private key between machines. Each workstation gets its own identity:
+
+```bash
+ripuhdev host add sportsfix-prod \
+  --host api-vm.example.com \
+  --identity alice
+
+ripuhdev identity create sportsfix-prod --identity alice
+
+ripuhdev authorise sportsfix-prod \
+  --identity alice \
+  --admin-user vm-admin \
+  --admin-identity ~/.ssh/admin.pem
+```
+
+The VM stores only named public keys:
+
+```bash
+ripuh deploy-keys list
+ripuh deploy-keys add alice ./alice.pub
+ripuh deploy-keys remove alice
+```
+
+Revocation therefore removes one developer without rotating every other developer's credential.
+
+## Workstation CLI
+
+```bash
+ripuhdev init <profile> --host <host> --identity <name> <admin options>
+
+ripuhdev hosts
+ripuhdev host add <profile> --host <host> --identity <name>
+ripuhdev host show <profile>
+ripuhdev host remove <profile> [--purge-keys]
+
+ripuhdev identity list <profile>
+ripuhdev identity create <profile> [--identity <name>]
+ripuhdev identity remove <profile> [--identity <name>]
+
+ripuhdev authorise <profile> [--identity <name>] <admin options>
+ripuhdev unauthorise <profile> [--identity <name>] <admin options>
+ripuhdev test <profile> [--identity <name>]
+ripuhdev upload <profile> <artifact> [--identity <name>]
+```
+
+Privileged workstation operations accept either:
+
+```text
+--admin-user <user> [--admin-identity <private-key>] [--admin-port <port>]
+```
+
+or an existing SSH config alias:
+
+```text
+--admin-ssh-host <alias>
+```
+
+These values are command-scoped and never written into the host profile.
+
+## Server CLI
 
 ```bash
 ripuh version
 ripuh doctor
 ripuh list
 
+ripuh deploy-keys list
+ripuh deploy-keys add <identity> <public-key>
+ripuh deploy-keys remove <identity>
+
 ripuh add sportsfix-api --from ./sportsfix-api.toml
 ripuh remove sportsfix-api
 
-ripuh sportsfix-api config
-ripuh sportsfix-api validate
 ripuh sportsfix-api status
 ripuh sportsfix-api start
 ripuh sportsfix-api stop
 ripuh sportsfix-api restart
 ripuh sportsfix-api logs --follow
 ripuh sportsfix-api health
-
 ripuh sportsfix-api deploy ./artifact.tar.gz
 ripuh sportsfix-api releases
 ripuh sportsfix-api rollback [release]
@@ -117,27 +174,33 @@ ripuh sportsfix-api prune
 
 ripuh hooks list
 ripuh hooks add ./hook.sh --event deploy.failed --app sportsfix-api
-ripuh hooks remove <id>
-ripuh hooks enable <id>
-ripuh hooks disable <id>
-ripuh hooks test <id>
-
 ripuh updater status
-ripuh updater process
 ```
 
-## Privilege model
+## Local workstation state
 
-The normal CLI passes **semantic operations**, not arbitrary root commands, across the privilege boundary. `ripuh-priv` independently reloads trusted configuration and derives unit names/paths itself.
+On Unix the default layout is:
 
-The `deploy` account can write only the upload ingress inside its SFTP chroot. It cannot obtain an interactive shell, control systemd, install hooks, or modify `/etc/ripuh`. The privileged updater opens deploy-owned payloads with no-follow semantics, copies them into root-controlled staging, and only then performs archive inspection/extraction.
+```text
+~/.config/ripuh/
+├── hosts/
+│   └── sportsfix-prod.toml
+└── keys/
+    └── sportsfix-prod/
+        ├── devramar       # 0600 private key
+        └── devramar.pub
+```
 
-Application service users are deterministically derived from application names and cannot be configured as `root` or another application's identity.
+`$XDG_CONFIG_HOME` is honored when set. Windows path resolution is prepared around `%APPDATA%`, but Windows operation is not part of the current support target.
+
+## Security boundary
+
+The restricted `deploy` user is an upload transport identity, not an administrator. It has no interactive shell, sudo access, systemd control, hook access, or permission to mutate RIPUH's trusted configuration/release state.
+
+Routine artifact upload does **not** require `sudo ripuhdev`; doing so would add no useful boundary while the same user can legitimately read their own deploy private key. Private keys are instead stored under a user-only configuration tree and are rejected on Unix if group/other permissions are present.
+
+Cryptographic **artifact signing** is planned for RIPUH 1.1. It will be intentionally separate from SSH upload authentication so possession of a transport credential does not automatically equal authorisation to produce a release. See [`docs/roadmap.md`](docs/roadmap.md).
 
 ## Documentation and Git
 
 The repository follows the SportsFix documentation/Git standards under [`docs/`](docs/). Architecture nodes use `ARCHITECTURE.md`; implementation maps use `IMPLEMENTATION.md`; AI-authored commits go through `scripts/agent_commit.py` and preserve the configured human reviewer identity.
-
-## Snapshot validation
-
-See [`MILESTONE_STATUS.md`](MILESTONE_STATUS.md) for exact scope and verification state. This execution environment does not contain a Rust toolchain, so this increment received static/security review and test authoring here; the previous Milestones 0–1 snapshot was confirmed by the user to pass `cargo build --all-targets` and `cargo test --all-targets`. Run those commands on this snapshot before installing it on a VM.

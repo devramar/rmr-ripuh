@@ -1,19 +1,19 @@
 # Milestone status
 
-Current package version: **0.6.0**
-Implemented roadmap scope: **Milestones 0 through 6**
+Current package version: **0.6.1**
+Implemented roadmap scope: **Milestones 0 through 6**, including the Milestone 6 workstation/bootstrap UX (`ripuhdev`).
 
 ## Milestone 0 — repository foundation
 
 Implemented:
 
 - single Rust package/shared library;
-- `ripuh` and `ripuh-priv` binaries;
+- `ripuh`, `ripuh-priv`, and now `ripuhdev` binaries;
 - typed errors and trusted filesystem paths;
 - `CommandSpec`, production command runner, recording fake;
 - `PackageManager`, `UserManager`, `ServiceManager` seams;
 - `ripuh version` and `ripuh doctor`;
-- no shell-string command execution.
+- no shell-string execution for normal local host commands.
 
 ## Milestone 1 — application registry and services
 
@@ -86,20 +86,20 @@ Implemented:
 - root-controlled stable copy before inspection;
 - malformed ready-entry draining to prevent `DirectoryNotEmpty=` activation loops;
 - quarantine + `rejection.json`;
-- privileged updater status without weakening ingress directory permissions;
-- generic `scripts/upload_artifact.py` client helper.
+- privileged updater status without weakening ingress directory permissions.
 
-## Milestone 6 — Ubuntu installer
+The old Python upload helper has been retired in favor of `ripuhdev upload`, which speaks the same ready-marker protocol.
 
-Implemented:
+## Milestone 6 — Ubuntu installer and workstation bootstrap
 
-- thin `./INSTALL` bootstrap;
+Server/bootstrap implemented:
+
+- thin `./INSTALL` entrypoint;
 - Ubuntu detection;
 - apt update/optional upgrade/package install;
 - native binary installation;
 - deploy/updater system users;
 - managed filesystem layout/permissions;
-- deploy authorized key installation;
 - validated OpenSSH drop-in;
 - validated sudoers policy;
 - updater systemd unit installation/activation;
@@ -107,7 +107,35 @@ Implemented:
 - idempotent rerun/upgrade behavior;
 - reboot-required warning without automatic reboot;
 - final `ripuh doctor` gate;
-- Linux release packager.
+- Linux server release packager.
+
+Deployment-identity management implemented:
+
+- root-owned `/etc/ripuh/deploy_keys` named public-key registry;
+- generated restricted OpenSSH `deploy_authorized_keys` output;
+- `ripuh deploy-keys list/add/remove`;
+- exact-name idempotency and refusal to silently replace a named identity with different key material;
+- migration of the 0.6 flat authorized-key file into `legacy`, `legacy-2`, ... identities during reinstall/upgrade;
+- one public key per workstation/CI identity; no server-side deployment private keys.
+
+`ripuhdev` implemented:
+
+- user-scoped host profiles;
+- explicit `--identity` display/identity name rather than inferring workstation usernames;
+- Ed25519 deployment key generation;
+- Unix `0700` config/key directories and `0600` private keys;
+- refusal to use Unix private keys with group/other permission bits;
+- `ripuhdev init` one-command remote bootstrap using one-time admin SSH access;
+- admin access through direct user/key arguments or an SSH config alias;
+- admin credentials never persisted in the profile;
+- local server-package discovery or explicit `--server-package`;
+- remote server-package SHA-256 verification before `INSTALL`;
+- `authorise` / `unauthorise` for additional workstation identities;
+- restricted-SFTP `test` command;
+- native `upload` command that uploads payload/checksum then `.ready` last;
+- checksum verification when an existing sidecar is present and temporary sidecar creation when absent;
+- `hosts`, `host add/show/remove`, and `identity list/create/remove` management commands;
+- Linux `ripuhdev` binary emitted beside server artifacts by `scripts/package_release.py`.
 
 ## Security regressions covered in tests
 
@@ -128,37 +156,42 @@ The source test suite contains regression coverage for, among other cases:
 - deploy-owned symlink payload rejection;
 - malformed directory ready-marker draining;
 - nested updater rejection;
-- generated SFTP/systemd host policy.
+- generated SFTP/systemd host policy;
+- named deployment-key rendering/revocation;
+- refusal to silently replace a deployment identity;
+- host profiles excluding admin credentials;
+- ready-marker-last `ripuhdev upload` command ordering;
+- one-time administrator authorisation flow;
+- remote installer invocation carrying the explicit deployment identity.
 
-## Deliberately not implemented yet
+## Subsequent roadmap
 
-These are subsequent roadmap milestones:
+- **Milestone 7 / 0.7:** first-class Nginx edge routing;
+- **Milestone 8 / 0.8:** Certbot/ACME/TLS management;
+- **Milestone 9 / 0.9:** final 1.0 hardening/UX/packaging and acceptance pass;
+- **1.0:** supported Ubuntu small-host release;
+- **1.1:** cryptographic artifact/deployment signing, deliberately separate from SSH transport identities.
 
-- Milestone 7: first-class Nginx edge routing;
-- Milestone 8: Certbot/ACME/TLS management;
-- Milestone 9: final 1.0 hardening/UX/packaging pass;
-- multi-host orchestration;
-- Windows runtime implementation.
+See [`docs/roadmap.md`](docs/roadmap.md).
 
-Windows remains an architectural future target: platform-varying behavior is kept behind natural seams, but 0.6 is intentionally Ubuntu/Unix operational code.
+Multi-host orchestration and Windows runtime implementation remain later work. Windows remains an architectural future target: platform-varying behavior is kept behind natural seams, but current operation is intentionally Ubuntu/Unix first.
 
 ## Verification state
 
-The environment used to author this increment does not contain `rustc` or `cargo` and has no outbound package resolution, so the new Milestones 2–6 source could not be compiler-executed here. Validation performed here includes:
+The authoring environment for this increment does not currently contain `rustc` or `cargo`. Static checks performed here include:
 
-- shell syntax check for `INSTALL`;
+- shell syntax validation for `INSTALL`;
 - Python compilation for repository scripts;
-- TOML parsing where applicable;
+- TOML parsing;
 - Git whitespace checks;
-- static privilege/process-spawn review;
-- source security review around archive extraction, symlinks, ingress ownership, hooks, rollback, and installer transactions;
-- authored unprivileged/fake-backed Rust regression tests.
+- source review of workstation key permissions, SSH argument construction, remote bootstrap cleanup, server public-key rendering, and ready-marker ordering;
+- authored fake-backed/temp-filesystem regression tests for the new Milestone 6 workstation surface.
 
-The user previously confirmed the Milestones 0–1 baseline passed:
+The user confirmed the previous 0.6.0/fix1 snapshot passed the full Rust build/test suite through Milestone 5 after the fixture checksum fix. Run:
 
 ```bash
 cargo build --all-targets
 cargo test --all-targets
 ```
 
-Run the same commands on this 0.6 snapshot before VM installation. Then exercise [`docs/quickstart.md`](docs/quickstart.md) on a disposable Ubuntu VM.
+on this 0.6.1 snapshot before placing it on a VM, then exercise [`docs/quickstart.md`](docs/quickstart.md) against a disposable Ubuntu host.

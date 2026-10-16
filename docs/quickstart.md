@@ -1,68 +1,109 @@
-# RIPUH 0.6 Practical Quickstart
+# RIPUH 0.6.1 Practical Quickstart
 
-This guide is for a disposable Ubuntu VM. Milestones 7–8 (Nginx and automatic TLS) are intentionally not part of this snapshot yet.
+This guide targets a disposable Ubuntu VM and a Linux developer workstation. Milestones 7–8 (Nginx and automatic TLS) are intentionally not part of this snapshot yet.
 
-## 1. Build a RIPUH host distribution
+## 1. Build RIPUH
 
-RIPUH 0.6 packages must currently be built on Linux for the machine architecture that will run them.
+From the RIPUH repository on Linux:
 
 ```bash
+cargo build --all-targets
+cargo test --all-targets
 python3 scripts/package_release.py
 ```
 
-The output contains:
+Typical x64 output:
 
 ```text
 dist/
-├── ripuh_0.6.0_linux-x64.tar.gz
-└── ripuh_0.6.0_linux-x64.tar.gz.sha256
+├── ripuh_0.6.1_linux-x64.tar.gz
+├── ripuh_0.6.1_linux-x64.tar.gz.sha256
+├── ripuh_0.6.1_linux-x64/
+└── ripuhdev_0.6.1_linux-x64
 ```
 
-The archive contains `ripuh`, `ripuh-priv`, `INSTALL`, and `manifest.json`. A Rust toolchain is not required on the target VM.
+The server archive contains `ripuh`, `ripuh-priv`, `INSTALL`, and `manifest.json`. `ripuhdev` is deliberately separate and belongs on the workstation, not the managed VM.
 
-## 2. Bootstrap a clean Ubuntu VM
-
-Copy the RIPUH distribution and the public key that should be allowed to upload application artifacts:
+Install the workstation client somewhere on `PATH` if desired:
 
 ```bash
-scp dist/ripuh_0.6.0_linux-x64.tar.gz ~/.ssh/ripuh-deploy.pub admin@vm:/tmp/
-ssh admin@vm
+install -m 0755 dist/ripuhdev_0.6.1_linux-x64 ~/.local/bin/ripuhdev
 ```
+
+## 2. Turn an existing Ubuntu VM into a RIPUH host
+
+You need one existing administrator SSH route to the VM. This is bootstrap-only access; RIPUH does not persist it.
+
+If you use a direct username/key:
+
+```bash
+ripuhdev init sportsfix-prod \
+  --host 20.30.40.50 \
+  --identity devramar \
+  --admin-user usr-ramar \
+  --admin-identity ~/.ssh/azure-admin.pem
+```
+
+If your normal `~/.ssh/config` already contains the privileged route:
+
+```bash
+ripuhdev init sportsfix-prod \
+  --host 20.30.40.50 \
+  --identity devramar \
+  --admin-ssh-host sportsfix-prod-admin
+```
+
+When invoked from the repository root, `ripuhdev` discovers the newest `dist/ripuh_*.tar.gz` server package. Otherwise add:
+
+```text
+--server-package /path/to/ripuh_0.6.1_linux-x64.tar.gz
+```
+
+`ripuhdev init` performs the entire trust/bootstrap sequence:
+
+1. writes the local `sportsfix-prod` profile;
+2. generates a dedicated Ed25519 identity named `devramar` if one does not already exist;
+3. ensures the private key is accessible only by the current Unix user;
+4. creates a random remote bootstrap directory through the supplied admin SSH route;
+5. uploads the RIPUH server bundle and **public** deployment key;
+6. verifies the server-bundle SHA-256 on the VM;
+7. invokes remote `INSTALL --deploy-identity devramar` through sudo;
+8. deletes the remote bootstrap directory;
+9. tests the resulting restricted SFTP connection as `deploy`.
+
+The private deployment key never leaves the workstation. The admin SSH credential is not written to the host profile.
+
+Local state is normally:
+
+```text
+~/.config/ripuh/
+├── hosts/
+│   └── sportsfix-prod.toml
+└── keys/
+    └── sportsfix-prod/
+        ├── devramar
+        └── devramar.pub
+```
+
+## 3. Verify host/bootstrap state
 
 On the VM:
 
 ```bash
-cd /tmp
-tar -xzf ripuh_0.6.0_linux-x64.tar.gz
-cd ripuh_0.6.0_linux-x64
-./INSTALL --deploy-authorized-key /tmp/ripuh-deploy.pub
+ripuh doctor
+ripuh deploy-keys list
+systemctl status ripuh-updater.path
 ```
 
-`INSTALL` escalates through `sudo` when run as a normal administrator and runs directly when already root. It:
-
-- validates Ubuntu;
-- runs `apt-get update` and, unless suppressed, `apt-get upgrade -y`;
-- installs required host packages;
-- installs `ripuh` and `ripuh-priv` into root-owned paths;
-- creates `deploy` and `updater` system users;
-- initializes `/etc/ripuh`, `/opt/ripuh/apps`, `/var/lib/ripuh`, and `/srv/ripuh`;
-- installs the restricted SFTP policy;
-- installs/activates `ripuh-updater.path`;
-- validates sudoers and SSH configuration;
-- runs `ripuh doctor` as the final gate;
-- reports, but never performs, a required reboot.
-
-For a host where OS packages are already managed separately:
+From the workstation:
 
 ```bash
-./INSTALL --skip-system-upgrade --deploy-authorized-key /tmp/ripuh-deploy.pub
+ripuhdev test sportsfix-prod
 ```
 
-The installer is designed to be rerunnable. Existing application releases, hooks, history, and environment files are retained.
+## 4. Register an application
 
-## 3. Register an application
-
-A SportsFix-style application definition looks like:
+A SportsFix-style application definition:
 
 ```toml
 schema = 1
@@ -82,41 +123,34 @@ attempts = 10
 delay_seconds = 2
 ```
 
-Register it:
+On the VM:
 
 ```bash
 ripuh add sportsfix-api --from ./sportsfix-api.toml
-```
-
-RIPUH creates and enables the generated systemd unit, but the first artifact still needs to establish `current` before the service can successfully run.
-
-Set host-specific configuration separately from releases:
-
-```bash
 sudoedit /etc/ripuh/env/sportsfix-api.env
 ```
 
-For ASP.NET, a typical local-only listener includes:
+For ASP.NET, a typical local-only listener is:
 
 ```text
 ASPNETCORE_ENVIRONMENT=Production
 ASPNETCORE_URLS=http://127.0.0.1:7248
 ```
 
-Application secrets remain host configuration and do not belong in artifacts.
+Application secrets remain host configuration and do not belong in release artifacts.
 
-## 4. Build an application artifact
+## 5. Build an application artifact
 
-The upload filename is authoritative metadata and must be:
+The upload filename is authoritative metadata:
 
 ```text
 <app>_<release>_<runtime>.tar.gz
 ```
 
-For example:
+Example:
 
 ```text
-sportsfix-api_2026-10-16_0801_linux-x64.tar.gz
+sportsfix-api_2026-10-16_0861_linux-x64.tar.gz
 ```
 
 The archive root must contain `artifact.json`:
@@ -125,106 +159,112 @@ The archive root must contain `artifact.json`:
 {
   "schema": 1,
   "application": "sportsfix-api",
-  "version": "2026-10-16_0801",
-  "createdUtc": "2026-10-16T13:21:00Z",
+  "version": "2026-10-16_0861",
+  "createdUtc": "2026-10-16T14:21:00Z",
   "runtime": "linux-x64",
   "configuration": "Release",
   "gitCommit": "optional-git-sha"
 }
 ```
 
-The configured entrypoint must also exist in the archive and be executable. Generate a sibling checksum:
+The configured entrypoint must also exist in the archive and be executable.
+
+A sibling `.sha256` file is optional for `ripuhdev upload`: when present it is verified; when absent, `ripuhdev` computes the checksum and creates the upload sidecar temporarily itself.
+
+## 6. Upload and deploy
+
+From the workstation:
 
 ```bash
-sha256sum sportsfix-api_2026-10-16_0801_linux-x64.tar.gz \
-  > sportsfix-api_2026-10-16_0801_linux-x64.tar.gz.sha256
+ripuhdev upload sportsfix-prod \
+  ./artifacts/sportsfix-api_2026-10-16_0861_linux-x64.tar.gz
 ```
 
-RIPUH rejects traversal, absolute paths, archive links, special files, duplicate members, oversized archives, wrong runtime/application/release metadata, and checksum mismatches before activation.
-
-## 5. Upload through the restricted deploy account
-
-The helper script verifies the local checksum, uploads the archive and checksum first, and uploads the `.ready` marker last:
-
-```bash
-python3 scripts/upload_artifact.py \
-  --host vm.example.com \
-  --identity ~/.ssh/ripuh-deploy \
-  --artifact ./artifacts/sportsfix-api_2026-10-16_0801_linux-x64.tar.gz
-```
-
-Or select the newest artifact in a directory:
-
-```bash
-python3 scripts/upload_artifact.py \
-  --host vm.example.com \
-  --identity ~/.ssh/ripuh-deploy \
-  --latest ./artifacts
-```
-
-The `deploy` account is SFTP-only, chrooted, cannot obtain a shell, and cannot control systemd or modify RIPUH configuration. Modern OpenSSH `scp` uses SFTP by default; do not force legacy SCP protocol.
-
-Server-side flow:
+That resolves the restricted deployment identity from the host profile and performs:
 
 ```text
-archive + checksum
-        ↓
-/incoming/payloads
-        ↓
-.ready uploaded last
-        ↓
-ripuh-updater.path
-        ↓
-ripuh-updater.service
-        ↓
-validated root-owned staging copy
-        ↓
-immutable release
-        ↓
-atomic current switch
-        ↓
-systemd restart
-        ↓
-health check
-   ┌────┴────┐
- success   failure
-            ↓
-         rollback
+artifact     -> /incoming/payloads/
+checksum     -> /incoming/payloads/
+ready marker -> /incoming/ready/       (LAST)
 ```
 
-Rejected uploads are moved under `/srv/ripuh/quarantine/` with `rejection.json`.
+The ready marker activates `ripuh-updater.path`. The server then independently validates checksum, archive structure, manifest, application identity, release identity, runtime, entrypoint, and health policy before treating the deployment as successful.
 
-## 6. Operate the application
+No admin SSH credential or workstation sudo is involved in routine uploads.
+
+## 7. Observe and rollback
+
+On the VM:
 
 ```bash
-ripuh list
 ripuh sportsfix-api status
-ripuh sportsfix-api health
 ripuh sportsfix-api releases
 ripuh sportsfix-api logs --follow
-ripuh sportsfix-api restart
+ripuh updater status
 ```
 
 Manual rollback:
 
 ```bash
 ripuh sportsfix-api rollback
-ripuh sportsfix-api rollback 2026-10-16_0700
 ```
 
-A rollback target is health checked. If it fails, RIPUH attempts to restore and verify the release that was current before the rollback request.
-
-Inspect ingress/quarantine counts:
+or:
 
 ```bash
-ripuh updater status
+ripuh sportsfix-api rollback 2026-10-16_0801
 ```
 
-Ingress directories deliberately remain private; this read-only command therefore crosses the constrained privileged helper and may request sudo for an administrator.
+Activation failures automatically restore and health-check the previous release when one exists.
 
-## 7. Hooks
+## 8. Add another developer/workstation
 
-Hooks are installed by an administrator and copied into root-owned RIPUH storage:
+On the second workstation:
+
+```bash
+ripuhdev host add sportsfix-prod \
+  --host 20.30.40.50 \
+  --identity alice
+
+ripuhdev identity create sportsfix-prod --identity alice
+```
+
+Then authorise that **public** key using one-time admin SSH access:
+
+```bash
+ripuhdev authorise sportsfix-prod \
+  --identity alice \
+  --admin-user usr-ramar \
+  --admin-identity ~/.ssh/azure-admin.pem
+```
+
+The second workstation can now run:
+
+```bash
+ripuhdev test sportsfix-prod --identity alice
+ripuhdev upload sportsfix-prod ./artifact.tar.gz --identity alice
+```
+
+No private deployment key is shared between workstations.
+
+To revoke remote access while retaining the local key:
+
+```bash
+ripuhdev unauthorise sportsfix-prod \
+  --identity alice \
+  --admin-user usr-ramar \
+  --admin-identity ~/.ssh/azure-admin.pem
+```
+
+To delete only the local keypair afterward:
+
+```bash
+ripuhdev identity remove sportsfix-prod --identity alice
+```
+
+## 9. Hooks and diagnostics
+
+Hooks remain trusted server-side configuration:
 
 ```bash
 ripuh hooks add ./notify-failure.sh \
@@ -234,22 +274,16 @@ ripuh hooks add ./notify-failure.sh \
 ripuh hooks list
 ```
 
-Uploaded application artifacts cannot register hooks. Hooks run as `updater`, are time-bounded, receive only the documented `RIPUH_*` context, and may call safe RIPUH service operations themselves. Nested updater processing from a hook is rejected to avoid lock recursion.
+Uploaded artifacts cannot install hooks.
 
-## 8. Diagnose the host
+General diagnostics:
 
 ```bash
 ripuh doctor
-systemctl status ripuh-updater.path
 journalctl -u ripuh-updater.service
-```
-
-Application logs remain standard journald logs:
-
-```bash
 ripuh sportsfix-api logs --since 1h -n 200
 ```
 
 ## Current boundary
 
-RIPUH 0.6 intentionally stops before the edge subsystem. Nginx routing is Milestone 7 and Certbot/ACME automation is Milestone 8. Until then, configure any reverse proxy independently of RIPUH while testing application deployment.
+RIPUH 0.6.1 intentionally stops before the edge subsystem. Nginx routing is Milestone 7 and Certbot/ACME automation is Milestone 8. Cryptographic artifact signing is planned for 1.1 and is intentionally separate from SSH deploy-key authentication.

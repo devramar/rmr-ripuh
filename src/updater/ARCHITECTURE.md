@@ -23,3 +23,12 @@ Artifact receipt/rejection and updater errors are observer events; notification 
 ARCH_REFERENCE:Host Bootstrap
 
 The installer creates the users, SSH restrictions, directory permissions, sudo policy, and systemd path/service units required by ingress.
+
+
+ARCH_REFERENCE:Deployment Identities
+
+Only public keys registered as Deployment Identities can authenticate to the restricted `deploy` account that writes ingress.
+
+ARCH_REFERENCE:Developer Workstation
+
+`ripuhdev upload` is the primary producer of the payload/checksum/ready sequence; server-side validation remains authoritative regardless of client behavior.
