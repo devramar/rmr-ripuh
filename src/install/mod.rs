@@ -79,14 +79,49 @@ impl<'a,R:CommandRunner>Installer<'a,R>{
 
     fn install_sudoers(&self)->Result<()> {
         let desired=system_files::render_sudoers(&self.paths);let parent=self.paths.sudoers_file.parent().ok_or_else(||RipuhError::Message("sudoers path has no parent".to_owned()))?;fs::create_dir_all(parent).map_err(|e|io_error(parent,e))?;
-        let candidate=parent.join(".ripuh.candidate");write_atomic(&candidate,desired.as_bytes(),0o440)?;let spec=CommandSpec::new("visudo").args(["-cf"]).arg(candidate.as_os_str());let check=self.runner.run(&spec)?.ensure_success(&spec);if check.is_err(){let _=fs::remove_file(&candidate);return check.map(|_|());}fs::rename(&candidate,&self.paths.sudoers_file).map_err(|e|io_error(&self.paths.sudoers_file,e))?;Ok(())
+        let candidate=parent.join(".ripuh.candidate");
+        write_atomic(&candidate,desired.as_bytes(),0o440)?;
+        let spec=CommandSpec::new("visudo").args(["-cf"]).arg(candidate.as_os_str());
+        let check=self.runner.run(&spec).and_then(|output|output.ensure_success(&spec).map(|_|()));
+        if let Err(error)=check{let _=fs::remove_file(&candidate);return Err(error);}
+        fs::rename(&candidate,&self.paths.sudoers_file).map_err(|e|io_error(&self.paths.sudoers_file,e))?;Ok(())
     }
 
     fn install_updater_units(&self)->Result<()> {
-        let path_unit=self.paths.systemd_unit_dir.join(systemd::UPDATER_PATH_UNIT);let service_unit=self.paths.systemd_unit_dir.join(systemd::UPDATER_SERVICE_UNIT);
-        write_atomic(&path_unit,systemd::render_path_unit(&self.paths).as_bytes(),0o644)?;write_atomic(&service_unit,systemd::render_service_unit(&self.paths).as_bytes(),0o644)?;
-        let reload=CommandSpec::new("systemctl").arg("daemon-reload");self.runner.run(&reload)?.ensure_success(&reload)?;
-        let enable=CommandSpec::new("systemctl").args(["enable","--now",systemd::UPDATER_PATH_UNIT]);self.runner.run(&enable)?.ensure_success(&enable)?;Ok(())
+        let path_unit = self.paths.systemd_unit_dir.join(systemd::UPDATER_PATH_UNIT);
+        let service_unit = self.paths.systemd_unit_dir.join(systemd::UPDATER_SERVICE_UNIT);
+        let previous_path = fs::read(&path_unit).ok();
+        let previous_service = fs::read(&service_unit).ok();
+
+        let install_result = (|| -> Result<()> {
+            write_atomic(&path_unit, systemd::render_path_unit(&self.paths).as_bytes(), 0o644)?;
+            write_atomic(&service_unit, systemd::render_service_unit(&self.paths).as_bytes(), 0o644)?;
+            let reload = CommandSpec::new("systemctl").arg("daemon-reload");
+            self.runner.run(&reload)?.ensure_success(&reload)?;
+            let enable = CommandSpec::new("systemctl").args(["enable", "--now", systemd::UPDATER_PATH_UNIT]);
+            self.runner.run(&enable)?.ensure_success(&enable)?;
+            Ok(())
+        })();
+
+        if let Err(error) = install_result {
+            restore_optional_file(&path_unit, previous_path.as_deref(), 0o644);
+            restore_optional_file(&service_unit, previous_service.as_deref(), 0o644);
+            let reload = CommandSpec::new("systemctl").arg("daemon-reload");
+            let _ = self.runner.run(&reload).and_then(|output| output.ensure_success(&reload).map(|_| ()));
+            if previous_path.is_none() {
+                let disable = CommandSpec::new("systemctl").args(["disable", "--now", systemd::UPDATER_PATH_UNIT]);
+                let _ = self.runner.run(&disable).and_then(|output| output.ensure_success(&disable).map(|_| ()));
+            }
+            return Err(error);
+        }
+        Ok(())
+    }
+}
+
+fn restore_optional_file(path:&Path, previous:Option<&[u8]>, mode:u32) {
+    match previous {
+        Some(bytes) => { let _ = write_atomic(path, bytes, mode); }
+        None => { let _ = fs::remove_file(path); }
     }
 }
 
@@ -103,8 +138,14 @@ fn locate_companion_helper(current:&Path,paths:&RipuhPaths)->Result<PathBuf>{
 }
 
 fn install_with_validation<R:CommandRunner>(runner:&R,path:&Path,bytes:&[u8],mode:u32,validation:CommandSpec)->Result<()> {
-    let previous=fs::read(path).ok();write_atomic(path,bytes,mode)?;
-    if let Err(error)=runner.run(&validation)?.ensure_success(&validation){match previous{Some(bytes)=>{let _=write_atomic(path,&bytes,mode);},None=>{let _=fs::remove_file(path);}}return Err(error);}Ok(())
+    let previous=fs::read(path).ok();
+    write_atomic(path,bytes,mode)?;
+    let validation_result=runner.run(&validation).and_then(|output|output.ensure_success(&validation).map(|_|()));
+    if let Err(error)=validation_result{
+        match previous{Some(bytes)=>{let _=write_atomic(path,&bytes,mode);},None=>{let _=fs::remove_file(path);}}
+        return Err(error);
+    }
+    Ok(())
 }
 
 fn validate_authorized_keys(text:&str)->Result<()> {

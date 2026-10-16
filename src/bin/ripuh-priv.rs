@@ -13,7 +13,7 @@ struct Cli{ #[command(subcommand)] command:Command }
 #[derive(Subcommand,Debug)] enum ServiceCommand{Start{app:String},Stop{app:String},Restart{app:String},Enable{app:String},Disable{app:String}}
 #[derive(Subcommand,Debug)] enum AppCommand{Install,Remove{app:String}}
 #[derive(Subcommand,Debug)] enum DeploymentCommand{Deploy{app:String,artifact:String,checksum:String},Rollback{app:String,release:Option<String>},Prune{app:String}}
-#[derive(Subcommand,Debug)] enum UpdaterCommand{Process}
+#[derive(Subcommand,Debug)] enum UpdaterCommand{Process,Status}
 #[derive(Subcommand,Debug)] enum HookCommand{
     Add{event:String,#[arg(long)]app:Option<String>,#[arg(long,default_value_t=0)]order:i32,#[arg(long,default_value_t=30)]timeout:u32},
     Remove{id:String},Enable{id:String},Disable{id:String},Test{id:String},
@@ -30,6 +30,9 @@ fn run()->ripuh::Result<()> {
             HookCommand::Add{event,app,order,timeout}=>{let mut bytes=Vec::new();std::io::stdin().read_to_end(&mut bytes)?;let app=app.map(AppName::parse).transpose()?;println!("{}",operations.hook_add(event,app,order,timeout,&bytes)?);Ok(())},
             HookCommand::Remove{id}=>operations.hook_remove(&HookId::parse(id)?),HookCommand::Enable{id}=>operations.hook_set_enabled(&HookId::parse(id)?,true),HookCommand::Disable{id}=>operations.hook_set_enabled(&HookId::parse(id)?,false),HookCommand::Test{id}=>operations.hook_test(&HookId::parse(id)?),
         },
-        Command::Updater{command:UpdaterCommand::Process}=>{let count=operations.process_updater()?;println!("processed {count} artifact(s)");Ok(())},
+        Command::Updater{command}=>match command{
+            UpdaterCommand::Process=>{let count=operations.process_updater()?;println!("processed {count} artifact(s)");Ok(())},
+            UpdaterCommand::Status=>{let status=operations.updater_status()?;println!("Ready:       {}",status.ready);println!("Payloads:    {}",status.payloads);println!("Quarantined: {}",status.quarantined);Ok(())},
+        },
     }
 }

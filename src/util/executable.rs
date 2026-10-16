@@ -4,13 +4,30 @@ use std::path::{Path, PathBuf};
 pub fn find_on_path(program: &str) -> Option<PathBuf> {
     if program.contains(std::path::MAIN_SEPARATOR) {
         let path = PathBuf::from(program);
-        return path.is_file().then_some(path);
+        return is_executable(&path).then_some(path);
     }
 
-    let path = env::var_os("PATH")?;
-    env::split_paths(&path)
-        .map(|dir| dir.join(program))
-        .find(|candidate| is_executable(candidate))
+    if let Some(path) = env::var_os("PATH") {
+        if let Some(found) = env::split_paths(&path)
+            .map(|dir| dir.join(program))
+            .find(|candidate| is_executable(candidate))
+        {
+            return Some(found);
+        }
+    }
+
+    // Administrative binaries such as sshd, visudo and useradd are commonly under
+    // sbin directories that are absent from an unprivileged operator's PATH. Doctor
+    // should test host capability rather than accidentally testing shell profile policy.
+    #[cfg(unix)]
+    for dir in ["/usr/local/sbin", "/usr/sbin", "/sbin"] {
+        let candidate = Path::new(dir).join(program);
+        if is_executable(&candidate) {
+            return Some(candidate);
+        }
+    }
+
+    None
 }
 
 #[cfg(unix)]

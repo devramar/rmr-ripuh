@@ -183,7 +183,9 @@ pub fn run() -> Result<()> {
         }
         Command::Hooks(args) => run_hooks(args, &paths, &privileged)?,
         Command::Updater(args) => match args.command {
-            UpdaterCommand::Status => { let status=crate::updater::status(&paths)?; println!("Ready:       {}",status.ready);println!("Payloads:    {}",status.payloads);println!("Quarantined: {}",status.quarantined); },
+            // Ingress directories stay private to deploy/updater; status crosses the same
+            // constrained helper boundary rather than weakening directory permissions.
+            UpdaterCommand::Status => privileged.updater_status()?,
             UpdaterCommand::Process => privileged.updater_process()?,
         },
         Command::Remove(args) => {

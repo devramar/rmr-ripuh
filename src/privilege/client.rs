@@ -74,6 +74,11 @@ impl<'a, R: CommandRunner> PrivilegedClient<'a, R> {
         Ok(())
     }
 
+    pub fn updater_status(&self) -> Result<()> {
+        self.run_privileged(["updater", "status"], None, true)?;
+        Ok(())
+    }
+
     pub fn hook_operation<I, S>(&self, args: I, input: Option<Vec<u8>>, passthrough: bool) -> Result<CommandOutput>
     where I: IntoIterator<Item = S>, S: Into<OsString> {
         let args = std::iter::once(OsString::from("hook")).chain(args.into_iter().map(Into::into));

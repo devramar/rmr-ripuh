@@ -58,3 +58,24 @@ fn broken_release_rolls_back_to_previous_healthy_release(){
     let state=ripuh::deployment::AppStateStore::new(paths).load(&config.name).unwrap();
     assert_eq!(state.last_deployment_status.as_deref(),Some("rolled_back")); assert!(!state.degraded);
 }
+
+#[test]
+fn failed_manual_rollback_restores_previous_current_release(){
+    let temp=tempfile::tempdir().unwrap(); let paths=RipuhPaths::isolated(temp.path()); let registry=AppRegistry::new(paths.clone()); registry.register(raw(&paths)).unwrap();
+    let runtime=ripuh::deployment::host_runtime();
+    let first=temp.path().join(format!("test-app_v1_{runtime}.tar.gz")); artifact(&first,"v1"); let first_name=ArtifactName::from_archive_path(&first).unwrap();
+    let second=temp.path().join(format!("test-app_v2_{runtime}.tar.gz")); artifact(&second,"v2"); let second_name=ArtifactName::from_archive_path(&second).unwrap();
+    // v1 deploy, v2 deploy, manual rollback target health fails, restored v2 is healthy.
+    let services=Services::default(); let health=SequencedHealth::new([true,true,false,true]); let events=NoopDeploymentEvents;
+    let engine=DeploymentEngine::new(paths.clone(),&services,&health,&events);
+    engine.deploy(&first_name.app,&first_name,&first,&sha256_file(&first).unwrap()).unwrap();
+    engine.deploy(&second_name.app,&second_name,&second,&sha256_file(&second).unwrap()).unwrap();
+    let v1=ripuh::deployment::ReleaseId::parse("v1").unwrap();
+    assert!(engine.rollback(&first_name.app,Some(&v1)).is_err());
+    let config=registry.load(&AppName::parse("test-app").unwrap()).unwrap();
+    assert_eq!(ReleaseStore::current_release(&config).unwrap().unwrap().as_str(),"v2");
+    let state=ripuh::deployment::AppStateStore::new(paths).load(&config.name).unwrap();
+    assert_eq!(state.last_deployment_status.as_deref(),Some("manual_rollback_reverted"));
+    assert!(!state.degraded);
+    assert_eq!(services.actions.lock().unwrap().as_slice(), &["restart","restart","restart","restart"]);
+}

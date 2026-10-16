@@ -11,6 +11,8 @@ def main()->int:
     if not args.skip_build: subprocess.run(['cargo','build','--release','--all-targets'],cwd=ROOT,check=True)
     version=subprocess.check_output(['cargo','metadata','--no-deps','--format-version','1'],cwd=ROOT,text=True)
     meta=json.loads(version);pkg=next(p for p in meta['packages'] if p['name']=='ripuh');ver=pkg['version']
+    if platform.system() != 'Linux':
+        raise SystemExit('RIPUH 0.6 release packages must currently be built on Linux; cross-target packaging is not implemented yet')
     machine=platform.machine().lower();arch={'x86_64':'x64','amd64':'x64','aarch64':'arm64','arm64':'arm64'}.get(machine,machine);runtime=f'linux-{arch}'
     name=f'ripuh_{ver}_{runtime}';stage=args.output/name
     if stage.exists(): shutil.rmtree(stage)

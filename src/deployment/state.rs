@@ -9,6 +9,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppRuntimeState {
+    pub last_deployment_id: Option<String>,
     pub current_release: Option<String>,
     pub previous_release: Option<String>,
     pub last_deployment_status: Option<String>,

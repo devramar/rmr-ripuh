@@ -14,7 +14,7 @@ pub fn write_atomic(path: &Path, bytes: &[u8], mode: u32) -> Result<()> {
         .and_then(|s| s.to_str())
         .ok_or_else(|| crate::RipuhError::Message(format!("invalid filename: {}", path.display())))?;
 
-    let temp = parent.join(format!(".{file_name}.tmp-{}", std::process::id()));
+    let temp = parent.join(format!(".{file_name}.tmp-{}", uuid::Uuid::new_v4()));
     let result = (|| -> Result<()> {
         let mut file = OpenOptions::new()
             .write(true)

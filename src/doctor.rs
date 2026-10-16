@@ -15,7 +15,7 @@ impl DoctorReport{pub fn healthy(&self)->bool{!self.checks.iter().any(|c|c.level
 pub fn run_doctor<R:CommandRunner>(runner:&R,paths:&RipuhPaths)->Result<DoctorReport>{
     let mut checks=Vec::new();let os_release=fs::read_to_string("/etc/os-release").unwrap_or_default();let id=os_release.lines().find_map(|l|l.strip_prefix("ID=")).map(|v|v.trim_matches('"')).unwrap_or("unknown");
     if id=="ubuntu"{checks.push(ok("Ubuntu host detected"))}else{checks.push(warn(format!("host OS is '{id}'; RIPUH 1.0 targets Ubuntu")))}
-    for command in ["systemctl","journalctl","id","sudo","sshd","runuser","timeout","apt-get"]{if find_on_path(command).is_some(){checks.push(ok(format!("required command '{command}' is available")))}else{checks.push(error(format!("required command '{command}' was not found on PATH")))}}
+    for command in ["systemctl","journalctl","id","sudo","sshd","runuser","timeout","apt-get","visudo","useradd","install"]{if find_on_path(command).is_some(){checks.push(ok(format!("required command '{command}' is available")))}else{checks.push(error(format!("required command '{command}' was not found on PATH")))}}
 
     for(path,label)in[(&paths.config_root,"configuration root"),(&paths.apps_dir,"application registry"),(&paths.hooks_dir,"hook registry"),(&paths.state_root,"state root"),(&paths.incoming_payloads_dir,"incoming payloads"),(&paths.incoming_ready_dir,"incoming ready markers"),(&paths.quarantine_dir,"quarantine")]{if path.is_dir(){checks.push(ok(format!("{label} exists: {}",path.display())))}else{checks.push(warn(format!("{label} does not exist: {}",path.display())))}}
 

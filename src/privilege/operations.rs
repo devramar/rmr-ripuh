@@ -72,6 +72,8 @@ impl<'a, R: CommandRunner> PrivilegedOperations<'a, R> {
     pub fn rollback(&self,name:&AppName,release:Option<&ReleaseId>)->Result<ReleaseId>{let services=SystemdServiceManager::new(self.runner);let health=HttpHealthChecker;let hooks=HookDispatcher::new(self.runner,self.paths.clone(),self.hook_depth);DeploymentEngine::new(self.paths.clone(),&services,&health,&hooks).rollback(name,release)}
     pub fn prune(&self,name:&AppName)->Result<Vec<ReleaseId>>{let services=SystemdServiceManager::new(self.runner);let health=HttpHealthChecker;let hooks=HookDispatcher::new(self.runner,self.paths.clone(),self.hook_depth);DeploymentEngine::new(self.paths.clone(),&services,&health,&hooks).prune(name)}
 
+    pub fn updater_status(&self)->Result<crate::updater::UpdaterStatus>{crate::updater::status(&self.paths)}
+
     pub fn hook_add(&self,event:String,app:Option<AppName>,order:i32,timeout_seconds:u32,script:&[u8])->Result<HookId>{Ok(HookRegistry::new(self.paths.clone()).install(event,app,order,timeout_seconds,script)?.id)}
     pub fn hook_remove(&self,id:&HookId)->Result<()> {HookRegistry::new(self.paths.clone()).remove(id)}
     pub fn hook_set_enabled(&self,id:&HookId,enabled:bool)->Result<()> {HookRegistry::new(self.paths.clone()).set_enabled(id,enabled)?;Ok(())}

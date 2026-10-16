@@ -16,6 +16,13 @@ do
             echo "error: found $candidate but companion ripuh-priv is missing beside it" >&2
             exit 2
         fi
+        if [[ "$(id -u)" == "0" ]]; then
+            exec "$candidate" install "$@"
+        fi
+        if ! command -v sudo >/dev/null 2>&1; then
+            echo "error: RIPUH installation requires root privileges; run INSTALL as root or install sudo first" >&2
+            exit 2
+        fi
         exec sudo -- "$candidate" install "$@"
     fi
 done

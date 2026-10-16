@@ -112,11 +112,18 @@ where S: ServiceManager, H: HealthChecker, E: DeploymentEvents {
         if let Err(error) = &result {
             self.phase(&history, DeploymentPhase::Failed, &ctx, Some(&error.to_string()));
             let _ = self.events.observe("deploy.failed", &ctx, Some(&error.to_string()));
-            let mut state = AppStateStore::new(self.paths.clone()).load(app_name).unwrap_or_default();
-            state.last_deployment_status = Some("failed".to_owned());
-            state.last_deployment_unix_time = Some(AppStateStore::now());
-            state.message = Some(error.to_string());
-            let _ = AppStateStore::new(self.paths.clone()).save(app_name, &state);
+            let store = AppStateStore::new(self.paths.clone());
+            let mut state = store.load(app_name).unwrap_or_default();
+            let deployment_id = ctx.deployment_id.to_string();
+            let rollback_already_recorded = state.last_deployment_id.as_deref() == Some(deployment_id.as_str())
+                && matches!(state.last_deployment_status.as_deref(), Some("rolled_back" | "rollback_failed"));
+            if !rollback_already_recorded {
+                state.last_deployment_id = Some(deployment_id);
+                state.last_deployment_status = Some("failed".to_owned());
+                state.last_deployment_unix_time = Some(AppStateStore::now());
+                state.message = Some(error.to_string());
+                let _ = store.save(app_name, &state);
+            }
         }
         result
     }
@@ -126,20 +133,39 @@ where S: ServiceManager, H: HealthChecker, E: DeploymentEvents {
         let _inspected = inspect_artifact(archive, artifact_name, checksum)?;
         let _ = self.events.observe("artifact.validated", ctx, None);
 
-        let staging = self.paths.staging_dir.join(ctx.deployment_id.to_string()).join("release");
-        if let Some(parent) = staging.parent() { fs::create_dir_all(parent).map_err(|e| io_error(parent, e))?; }
-        self.phase(history, DeploymentPhase::Extracting, ctx, None);
-        extract_artifact(archive, &staging)?;
+        let staging_parent = self.paths.staging_dir.join(ctx.deployment_id.to_string());
+        let staging = staging_parent.join("release");
+        fs::create_dir_all(&staging_parent).map_err(|e| io_error(&staging_parent, e))?;
 
-        self.phase(history, DeploymentPhase::ValidatingRelease, ctx, None);
-        let executable = staging.join(&app.entrypoint);
-        let meta = fs::metadata(&executable).map_err(|e| io_error(&executable, e))?;
-        if !meta.is_file() { return Err(RipuhError::Validation(format!("configured entrypoint missing from release: {}", app.entrypoint.display()))); }
-        ensure_executable(&executable)?;
+        let prepared = (|| -> Result<PathBuf> {
+            self.phase(history, DeploymentPhase::Extracting, ctx, None);
+            extract_artifact(archive, &staging)?;
 
-        self.phase(history, DeploymentPhase::Installing, ctx, None);
-        let installed = ReleaseStore::install_staged(app, &artifact_name.release, &staging)?;
-        if let Some(parent) = staging.parent() { let _ = fs::remove_dir(parent); }
+            self.phase(history, DeploymentPhase::ValidatingRelease, ctx, None);
+            let executable = staging.join(&app.entrypoint);
+            let meta = fs::metadata(&executable).map_err(|e| io_error(&executable, e))?;
+            if !meta.is_file() {
+                return Err(RipuhError::Validation(format!(
+                    "configured entrypoint missing from release: {}",
+                    app.entrypoint.display()
+                )));
+            }
+            ensure_executable(&executable)?;
+
+            self.phase(history, DeploymentPhase::Installing, ctx, None);
+            ReleaseStore::install_staged(app, &artifact_name.release, &staging)
+        })();
+
+        let installed = match prepared {
+            Ok(path) => {
+                let _ = fs::remove_dir(&staging_parent);
+                path
+            }
+            Err(error) => {
+                let _ = fs::remove_dir_all(&staging_parent);
+                return Err(error);
+            }
+        };
 
         if let Err(error) = self.events.gate("deploy.pre_activate", ctx) {
             let _ = fs::remove_dir_all(&installed);
@@ -175,6 +201,7 @@ where S: ServiceManager, H: HealthChecker, E: DeploymentEvents {
         let _ = self.events.observe("health.passed", ctx, Some(&health.message));
 
         let state = AppRuntimeState {
+            last_deployment_id: Some(ctx.deployment_id.to_string()),
             current_release: Some(artifact_name.release.to_string()),
             previous_release: ctx.previous_release.as_ref().map(ToString::to_string),
             last_deployment_status: Some("success".to_owned()),
@@ -193,28 +220,31 @@ where S: ServiceManager, H: HealthChecker, E: DeploymentEvents {
         self.phase(history, DeploymentPhase::RollingBack, ctx, Some(&original.to_string()));
         let _ = self.events.observe("rollback.started", ctx, Some(&original.to_string()));
         let Some(previous) = &ctx.previous_release else {
-            let _ = self.services.stop(app);
-            let _ = ReleaseStore::clear_current(app);
-            return Err(RipuhError::Message(format!("deployment failed and no previous release exists: {original}")));
+            let stop_error = self.services.stop(app).err().map(|e| e.to_string());
+            let clear_error = ReleaseStore::clear_current(app).err().map(|e| e.to_string());
+            let cleanup = [stop_error, clear_error].into_iter().flatten().collect::<Vec<_>>().join("; ");
+            if !cleanup.is_empty() {
+                return self.rollback_failed(app, ctx, history, &original, format!("no previous release exists and cleanup failed: {cleanup}"));
+            }
+            let message = format!("deployment failed and no previous release exists: {original}");
+            let _ = self.events.observe("rollback.failed", ctx, Some(&message));
+            return Err(RipuhError::Message(message));
         };
-        ReleaseStore::activate(app, previous)?;
-        self.services.restart(app)?;
+        if let Err(error) = ReleaseStore::activate(app, previous) {
+            return self.rollback_failed(app, ctx, history, &original, format!("failed to reactivate previous release '{previous}': {error}"));
+        }
+        if let Err(error) = self.services.restart(app) {
+            return self.rollback_failed(app, ctx, history, &original, format!("failed to restart previous release '{previous}': {error}"));
+        }
         let prior_health = match self.health.check(app) {
             Ok(result) => result,
             Err(error) => HealthResult { healthy: false, message: format!("health check errored: {error}") },
         };
         if !prior_health.healthy {
-            let state = AppRuntimeState {
-                current_release: Some(previous.to_string()), previous_release: Some(ctx.release.to_string()),
-                last_deployment_status: Some("rollback_failed".to_owned()), last_deployment_unix_time: Some(AppStateStore::now()),
-                degraded: true, message: Some(format!("new release failed: {original}; rollback health failed: {}", prior_health.message)),
-            };
-            let _ = AppStateStore::new(self.paths.clone()).save(&app.name, &state);
-            self.phase(history, DeploymentPhase::RollbackFailed, ctx, Some(&prior_health.message));
-            let _ = self.events.observe("rollback.failed", ctx, Some(&prior_health.message));
-            return Err(RipuhError::Message(format!("deployment failed ({original}) and rollback health verification failed: {}", prior_health.message)));
+            return self.rollback_failed(app, ctx, history, &original, format!("rollback health verification failed: {}", prior_health.message));
         }
         let state = AppRuntimeState {
+            last_deployment_id: Some(ctx.deployment_id.to_string()),
             current_release: Some(previous.to_string()), previous_release: Some(ctx.release.to_string()),
             last_deployment_status: Some("rolled_back".to_owned()), last_deployment_unix_time: Some(AppStateStore::now()),
             degraded: false, message: Some(original.to_string()),
@@ -223,6 +253,25 @@ where S: ServiceManager, H: HealthChecker, E: DeploymentEvents {
         self.phase(history, DeploymentPhase::RolledBack, ctx, Some(&original.to_string()));
         let _ = self.events.observe("rollback.succeeded", ctx, Some(&original.to_string()));
         Err(RipuhError::Message(format!("deployment failed and was rolled back to {previous}: {original}")))
+    }
+
+
+    fn rollback_failed(&self, app: &AppConfig, ctx: &DeploymentContext, history: &DeploymentHistory, original: &RipuhError, reason: String) -> Result<DeploymentOutcome> {
+        let current_release = ReleaseStore::current_release(app).ok().flatten().map(|release| release.to_string());
+        let message = format!("new release failed: {original}; {reason}");
+        let state = AppRuntimeState {
+            last_deployment_id: Some(ctx.deployment_id.to_string()),
+            current_release,
+            previous_release: Some(ctx.release.to_string()),
+            last_deployment_status: Some("rollback_failed".to_owned()),
+            last_deployment_unix_time: Some(AppStateStore::now()),
+            degraded: true,
+            message: Some(message.clone()),
+        };
+        let _ = AppStateStore::new(self.paths.clone()).save(&app.name, &state);
+        self.phase(history, DeploymentPhase::RollbackFailed, ctx, Some(&reason));
+        let _ = self.events.observe("rollback.failed", ctx, Some(&reason));
+        Err(RipuhError::Message(format!("deployment failed ({original}) and rollback failed: {reason}")))
     }
 
     pub fn rollback(&self, app_name: &AppName, target: Option<&ReleaseId>) -> Result<ReleaseId> {
@@ -239,22 +288,114 @@ where S: ServiceManager, H: HealthChecker, E: DeploymentEvents {
             }
         };
         if current.as_ref() == Some(&target) { return Err(RipuhError::Validation(format!("release '{target}' is already current"))); }
+
         ReleaseStore::activate(&app, &target)?;
-        self.services.restart(&app)?;
+        if let Err(error) = self.services.restart(&app) {
+            return self.restore_after_manual_rollback_failure(
+                &app,
+                current.as_ref(),
+                &target,
+                format!("service restart failed: {error}"),
+            );
+        }
+
         let health = match self.health.check(&app) {
             Ok(result) => result,
             Err(error) => HealthResult { healthy: false, message: format!("health check errored: {error}") },
         };
         if !health.healthy {
-            if let Some(current) = current { let _ = ReleaseStore::activate(&app, &current); let _ = self.services.restart(&app); }
-            return Err(RipuhError::Message(format!("rollback target '{target}' failed health check: {}", health.message)));
+            return self.restore_after_manual_rollback_failure(
+                &app,
+                current.as_ref(),
+                &target,
+                format!("health check failed: {}", health.message),
+            );
         }
+
         let state = AppRuntimeState {
-            current_release: Some(target.to_string()), previous_release: current.map(|v| v.to_string()),
-            last_deployment_status: Some("manual_rollback".to_owned()), last_deployment_unix_time: Some(AppStateStore::now()), degraded: false, message: None,
+            last_deployment_id: None,
+            current_release: Some(target.to_string()),
+            previous_release: current.map(|v| v.to_string()),
+            last_deployment_status: Some("manual_rollback".to_owned()),
+            last_deployment_unix_time: Some(AppStateStore::now()),
+            degraded: false,
+            message: Some(health.message),
         };
         AppStateStore::new(self.paths.clone()).save(app_name, &state)?;
         Ok(target)
+    }
+
+    fn restore_after_manual_rollback_failure(
+        &self,
+        app: &AppConfig,
+        previous_current: Option<&ReleaseId>,
+        attempted_target: &ReleaseId,
+        original_reason: String,
+    ) -> Result<ReleaseId> {
+        let store = AppStateStore::new(self.paths.clone());
+        let Some(previous_current) = previous_current else {
+            let stop_error = self.services.stop(app).err().map(|e| e.to_string());
+            let clear_error = ReleaseStore::clear_current(app).err().map(|e| e.to_string());
+            let recovery = [stop_error, clear_error].into_iter().flatten().collect::<Vec<_>>().join("; ");
+            let message = if recovery.is_empty() {
+                format!("manual rollback target '{attempted_target}' failed ({original_reason}); no previous current release exists")
+            } else {
+                format!("manual rollback target '{attempted_target}' failed ({original_reason}); no previous current release exists and cleanup failed: {recovery}")
+            };
+            let state = AppRuntimeState {
+                last_deployment_id: None,
+                current_release: ReleaseStore::current_release(app).ok().flatten().map(|v| v.to_string()),
+                previous_release: Some(attempted_target.to_string()),
+                last_deployment_status: Some("manual_rollback_failed".to_owned()),
+                last_deployment_unix_time: Some(AppStateStore::now()),
+                degraded: true,
+                message: Some(message.clone()),
+            };
+            let _ = store.save(&app.name, &state);
+            return Err(RipuhError::Message(message));
+        };
+
+        let restore_result = ReleaseStore::activate(app, previous_current)
+            .and_then(|_| self.services.restart(app))
+            .and_then(|_| {
+                let health = self.health.check(app)?;
+                if health.healthy {
+                    Ok(health.message)
+                } else {
+                    Err(RipuhError::Message(format!("restored release health check failed: {}", health.message)))
+                }
+            });
+
+        match restore_result {
+            Ok(restored_health) => {
+                let message = format!("manual rollback target '{attempted_target}' failed ({original_reason}); restored '{previous_current}' successfully: {restored_health}");
+                let state = AppRuntimeState {
+                    last_deployment_id: None,
+                    current_release: Some(previous_current.to_string()),
+                    previous_release: Some(attempted_target.to_string()),
+                    last_deployment_status: Some("manual_rollback_reverted".to_owned()),
+                    last_deployment_unix_time: Some(AppStateStore::now()),
+                    degraded: false,
+                    message: Some(message.clone()),
+                };
+                let _ = store.save(&app.name, &state);
+                Err(RipuhError::Message(message))
+            }
+            Err(recovery_error) => {
+                let message = format!("manual rollback target '{attempted_target}' failed ({original_reason}); restoring '{previous_current}' also failed: {recovery_error}");
+                let state = AppRuntimeState {
+                    last_deployment_id: None,
+                    current_release: ReleaseStore::current_release(app).ok().flatten().map(|v| v.to_string()),
+                    previous_release: Some(attempted_target.to_string()),
+                    last_deployment_status: Some("manual_rollback_failed".to_owned()),
+                    last_deployment_unix_time: Some(AppStateStore::now()),
+                    degraded: true,
+                    message: Some(message.clone()),
+                };
+                let _ = store.save(&app.name, &state);
+                Err(RipuhError::Message(message))
+            }
+        }
     }
 
     pub fn prune(&self, app_name: &AppName) -> Result<Vec<ReleaseId>> {
