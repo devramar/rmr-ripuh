@@ -1,0 +1,13 @@
+{
+  "ignored_paths": ["target/**", ".git/**", ".docs/**"],
+  "layers": {
+    "architecture": {
+      "display_name": "Architecture",
+      "files": ["ARCHITECTURE.md"]
+    },
+    "implementation": {
+      "display_name": "Implementation",
+      "files": ["IMPLEMENTATION.md", "*.rs", "**/*.rs"]
+    }
+  }
+}
