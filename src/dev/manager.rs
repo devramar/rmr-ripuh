@@ -12,7 +12,7 @@ use uuid::Uuid;
 #[derive(Clone,Debug,Default)]
 pub struct AdminAccess{pub ssh_host:Option<String>,pub user:Option<String>,pub identity:Option<PathBuf>,pub port:Option<u16>}
 impl AdminAccess{
-    fn target(&self,profile:&HostProfile)->Result<String>{if let Some(alias)=&self.ssh_host{if self.user.is_some(){return Err(RipuhError::Validation("use either --admin-user or --admin-ssh-host, not both".to_owned()));}if alias.is_empty()||alias.chars().any(|c|c.is_whitespace()||c.is_control()){return Err(RipuhError::Validation("invalid --admin-ssh-host".to_owned()));}return Ok(alias.clone());}let user=self.user.as_deref().ok_or_else(||RipuhError::Validation("provide --admin-user or --admin-ssh-host for this privileged operation".to_owned()))?;validate_ssh_user(user)?;Ok(ssh_target(user,&profile.host))}
+    fn target(&self,profile:&HostProfile)->Result<String>{if let Some(alias)=&self.ssh_host{if self.user.is_some(){return Err(RipuhError::Validation("use either --admin-user or --admin-ssh-host, not both".to_owned()));}let bytes=alias.as_bytes();let valid=(1..=255).contains(&bytes.len())&&bytes[0].is_ascii_alphanumeric()&&bytes.iter().all(|b|b.is_ascii_alphanumeric()||matches!(b,b'-'|b'_'|b'.'));if !valid{return Err(RipuhError::Validation("invalid --admin-ssh-host".to_owned()));}return Ok(alias.clone());}let user=self.user.as_deref().ok_or_else(||RipuhError::Validation("provide --admin-user or --admin-ssh-host for this privileged operation".to_owned()))?;validate_ssh_user(user)?;Ok(ssh_target(user,&profile.host))}
     fn port_override(&self,profile:&HostProfile)->Option<u16>{if self.ssh_host.is_some(){self.port}else{Some(self.port.unwrap_or(profile.port))}}
 }
 

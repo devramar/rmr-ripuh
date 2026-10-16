@@ -65,4 +65,10 @@ fn loose_private_key_permissions_are_rejected_before_connection(){
 }
 
 
+#[test]
+fn admin_ssh_alias_cannot_be_an_ssh_option(){
+    let temp=tempdir().unwrap();let paths=DevPaths::isolated(temp.path().join("config"));let runner=RecordingCommandRunner::default();let dev=RipuhDev::new(&runner,paths.clone());let host=HostProfileName::parse("sportsfix-prod").unwrap();let id=DeployIdentityName::parse("devramar").unwrap();dev.add_host(&host,"10.0.0.5".to_owned(),22,&id).unwrap();install_fake_identity(&paths,&host,&id);let admin=AdminAccess{ssh_host:Some("-oProxyCommand=evil".to_owned()),..Default::default()};let error=dev.authorise(&host,None,&admin).unwrap_err().to_string();assert!(error.contains("invalid --admin-ssh-host"));assert!(runner.calls().is_empty());
+}
+
+
 fn install_fake_identity(paths:&DevPaths,host:&HostProfileName,id:&DeployIdentityName){let dir=paths.host_keys_dir(host);fs::create_dir_all(&dir).unwrap();let private=paths.private_key(host,id);let public=paths.public_key(host,id);fs::write(&private,b"fake-private-key").unwrap();fs::write(&public,KEY1.as_bytes()).unwrap();#[cfg(unix)]{use std::os::unix::fs::PermissionsExt;fs::set_permissions(&private,fs::Permissions::from_mode(0o600)).unwrap();}}
