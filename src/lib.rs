@@ -2,6 +2,7 @@ pub mod app;
 pub mod cli;
 pub mod config;
 pub mod doctor;
+pub mod deployment;
 pub mod error;
 pub mod platform;
 pub mod privilege;

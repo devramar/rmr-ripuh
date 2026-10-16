@@ -1,6 +1,7 @@
 use crate::app::{AppManager, AppName, AppRegistry, RawAppConfig, ValidationPolicy};
 use crate::config::RipuhPaths;
 use crate::doctor::{run_doctor, CheckLevel};
+use crate::deployment::{read_checksum_file, ArtifactName, ReleaseId, ReleaseStore};
 use crate::error::{Result, RipuhError};
 use crate::platform::LogOptions;
 use crate::privilege::{PrivilegedClient, PrivilegedServiceManager};
@@ -72,6 +73,28 @@ enum AppCommand {
     Stop,
     Restart,
     Logs(LogArgs),
+    /// Deploy a validated .tar.gz artifact and activate its immutable release.
+    Deploy(DeployArgs),
+    /// List installed immutable releases.
+    Releases,
+    /// Activate a previous or explicitly named release.
+    Rollback(RollbackArgs),
+    /// Apply release-retention policy immediately.
+    Prune,
+}
+
+
+#[derive(Args, Debug)]
+struct DeployArgs {
+    artifact: PathBuf,
+    /// Optional checksum file; defaults to <artifact>.sha256.
+    #[arg(long)]
+    checksum: Option<PathBuf>,
+}
+
+#[derive(Args, Debug)]
+struct RollbackArgs {
+    release: Option<String>,
 }
 
 #[derive(Args, Debug)]
@@ -126,15 +149,17 @@ pub fn run() -> Result<()> {
             privileged.remove_app(name.as_str())?;
             println!("removed {name}");
         }
-        Command::App(args) => run_app_command(args, &registry, &manager)?,
+        Command::App(args) => run_app_command(args, &paths, &registry, &manager, &privileged)?,
     }
     Ok(())
 }
 
-fn run_app_command<S: crate::platform::ServiceManager>(
+fn run_app_command<S: crate::platform::ServiceManager, R: crate::util::command::CommandRunner>(
     args: Vec<OsString>,
+    _paths: &RipuhPaths,
     registry: &AppRegistry,
     manager: &AppManager<S>,
+    privileged: &PrivilegedClient<R>,
 ) -> Result<()> {
     let invocation = AppInvocation::try_parse_from(
         std::iter::once(OsString::from("ripuh-app")).chain(args.into_iter()),
@@ -153,10 +178,35 @@ fn run_app_command<S: crate::platform::ServiceManager>(
         AppCommand::Stop => { manager.stop(&name)?; println!("stopped {name}"); }
         AppCommand::Restart => { manager.restart(&name)?; println!("restarted {name}"); }
         AppCommand::Logs(args) => manager.logs(&name, &LogOptions {
-            follow: args.follow,
-            since: args.since,
-            lines: args.lines,
+            follow: args.follow, since: args.since, lines: args.lines,
         })?,
+        AppCommand::Deploy(args) => {
+            let artifact = ArtifactName::from_archive_path(&args.artifact)?;
+            if artifact.app != name {
+                return Err(RipuhError::Validation(format!("artifact belongs to '{}' not '{}'", artifact.app, name)));
+            }
+            let checksum_path = args.checksum.unwrap_or_else(|| checksum_path_for(&args.artifact));
+            let checksum = read_checksum_file(&checksum_path)?;
+            privileged.deploy_artifact(name.as_str(), &artifact, &checksum, &args.artifact)?;
+            println!("deployed {}", artifact.release);
+        }
+        AppCommand::Releases => {
+            let app = registry.load(&name)?;
+            let releases = ReleaseStore::list(&app)?;
+            if releases.is_empty() { println!("no releases installed"); }
+            for release in releases {
+                println!("{}{}", if release.current { "* " } else { "  " }, release.id);
+            }
+        }
+        AppCommand::Rollback(args) => {
+            let release = args.release.map(ReleaseId::parse).transpose()?;
+            privileged.rollback(name.as_str(), release.as_ref())?;
+            println!("rollback requested for {name}");
+        }
+        AppCommand::Prune => {
+            privileged.prune(name.as_str())?;
+            println!("pruned releases for {name}");
+        }
     }
     Ok(())
 }
@@ -225,4 +275,11 @@ fn print_status(status: crate::app::AppStatus) {
     println!("Install root:   {}", status.config.install_root.display());
     println!("Working dir:    {}", status.config.working_directory().display());
     println!("Entrypoint:     {}", status.config.entrypoint.display());
+}
+
+
+fn checksum_path_for(artifact: &std::path::Path) -> PathBuf {
+    let mut value = artifact.as_os_str().to_os_string();
+    value.push(".sha256");
+    PathBuf::from(value)
 }

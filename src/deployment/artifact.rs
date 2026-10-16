@@ -1,0 +1,237 @@
+//! Artifact identity, checksum verification, hostile archive inspection, and safe extraction.
+
+use crate::app::AppName;
+use crate::error::{io_error, Result, RipuhError};
+use flate2::read::GzDecoder;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::collections::HashSet;
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, Read};
+use std::path::{Component, Path, PathBuf};
+
+pub const MAX_ARCHIVE_BYTES: u64 = 512 * 1024 * 1024;
+pub const MAX_UNCOMPRESSED_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+pub const MAX_ARCHIVE_MEMBERS: usize = 20_000;
+
+#[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]
+pub struct ReleaseId(String);
+
+impl ReleaseId {
+    pub fn parse(value: impl Into<String>) -> Result<Self> {
+        let value = value.into();
+        let valid = (1..=96).contains(&value.len())
+            && !value.starts_with('.')
+            && value.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'));
+        if !valid {
+            return Err(RipuhError::Validation(format!(
+                "release id '{value}' must be 1-96 ASCII characters using letters, digits, '.', '_' or '-'"
+            )));
+        }
+        Ok(Self(value))
+    }
+    pub fn as_str(&self) -> &str { &self.0 }
+}
+
+impl std::fmt::Display for ReleaseId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str(&self.0) }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ArtifactName {
+    pub app: AppName,
+    pub release: ReleaseId,
+    pub runtime: String,
+}
+
+impl ArtifactName {
+    pub fn parse_base(base: &str) -> Result<Self> {
+        let (app, rest) = base.split_once('_').ok_or_else(|| RipuhError::Validation(format!("invalid artifact name '{base}'")))?;
+        let (release, runtime) = rest.rsplit_once('_').ok_or_else(|| RipuhError::Validation(format!("invalid artifact name '{base}'")))?;
+        let runtime_valid = (1..=32).contains(&runtime.len()) && runtime.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');
+        if !runtime_valid { return Err(RipuhError::Validation(format!("invalid artifact runtime '{runtime}'"))); }
+        Ok(Self { app: AppName::parse(app)?, release: ReleaseId::parse(release)?, runtime: runtime.to_owned() })
+    }
+
+    pub fn from_archive_path(path: &Path) -> Result<Self> {
+        let filename = path.file_name().and_then(|s| s.to_str()).ok_or_else(|| RipuhError::Validation("artifact filename must be UTF-8".to_owned()))?;
+        let base = filename.strip_suffix(".tar.gz").ok_or_else(|| RipuhError::Validation("artifact must end in .tar.gz".to_owned()))?;
+        Self::parse_base(base)
+    }
+
+    pub fn base(&self) -> String { format!("{}_{}_{}", self.app, self.release, self.runtime) }
+    pub fn archive_filename(&self) -> String { format!("{}.tar.gz", self.base()) }
+    pub fn checksum_filename(&self) -> String { format!("{}.tar.gz.sha256", self.base()) }
+    pub fn ready_filename(&self) -> String { format!("{}.ready", self.base()) }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, Eq, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ArtifactManifest {
+    #[serde(default = "default_schema")]
+    pub schema: u32,
+    pub application: String,
+    pub version: String,
+    pub created_utc: String,
+    pub runtime: String,
+    pub configuration: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub git_commit: Option<String>,
+}
+
+fn default_schema() -> u32 { 1 }
+
+#[derive(Clone, Debug)]
+pub struct InspectedArtifact {
+    pub name: ArtifactName,
+    pub manifest: ArtifactManifest,
+    pub checksum: String,
+    pub uncompressed_bytes: u64,
+    pub members: usize,
+}
+
+pub fn read_checksum_file(path: &Path) -> Result<String> {
+    let text = fs::read_to_string(path).map_err(|e| io_error(path, e))?;
+    parse_checksum(&text)
+}
+
+pub fn parse_checksum(text: &str) -> Result<String> {
+    let hash = text.split_whitespace().next().unwrap_or_default().to_ascii_lowercase();
+    if hash.len() != 64 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(RipuhError::Validation("SHA-256 checksum must contain exactly 64 hexadecimal characters".to_owned()));
+    }
+    Ok(hash)
+}
+
+pub fn sha256_file(path: &Path) -> Result<String> {
+    let metadata = fs::metadata(path).map_err(|e| io_error(path, e))?;
+    if !metadata.is_file() { return Err(RipuhError::Validation(format!("artifact is not a regular file: {}", path.display()))); }
+    if metadata.len() > MAX_ARCHIVE_BYTES { return Err(RipuhError::Validation(format!("artifact exceeds {} byte limit", MAX_ARCHIVE_BYTES))); }
+    let mut file = File::open(path).map_err(|e| io_error(path, e))?;
+    let mut hasher = Sha256::new();
+    let mut buf = [0u8; 64 * 1024];
+    loop {
+        let read = file.read(&mut buf).map_err(|e| io_error(path, e))?;
+        if read == 0 { break; }
+        hasher.update(&buf[..read]);
+    }
+    Ok(format!("{:x}", hasher.finalize()))
+}
+
+pub fn inspect_artifact(path: &Path, expected_name: &ArtifactName, expected_checksum: &str) -> Result<InspectedArtifact> {
+    let expected_checksum = parse_checksum(expected_checksum)?;
+    let actual = sha256_file(path)?;
+    if actual != expected_checksum {
+        return Err(RipuhError::Validation(format!("artifact checksum mismatch: expected {expected_checksum}, got {actual}")));
+    }
+
+    let file = File::open(path).map_err(|e| io_error(path, e))?;
+    let decoder = GzDecoder::new(file);
+    let mut archive = tar::Archive::new(decoder);
+    let mut members = 0usize;
+    let mut total = 0u64;
+    let mut seen = HashSet::new();
+    let mut manifest: Option<ArtifactManifest> = None;
+
+    for item in archive.entries().map_err(RipuhError::PlainIo)? {
+        let mut entry = item.map_err(RipuhError::PlainIo)?;
+        members += 1;
+        if members > MAX_ARCHIVE_MEMBERS { return Err(RipuhError::Validation("artifact contains too many archive members".to_owned())); }
+        let path = entry.path().map_err(RipuhError::PlainIo)?.into_owned();
+        validate_archive_path(&path)?;
+        let key = path.to_string_lossy().into_owned();
+        if !seen.insert(key.clone()) { return Err(RipuhError::Validation(format!("artifact contains duplicate member '{key}'"))); }
+
+        let kind = entry.header().entry_type().as_byte();
+        if kind != 0 && kind != b'0' && kind != b'5' {
+            return Err(RipuhError::Validation(format!("artifact member '{}' uses unsupported/special tar entry type {kind:?}; links and special files are forbidden", path.display())));
+        }
+        let size = entry.header().size().map_err(RipuhError::PlainIo)?;
+        total = total.checked_add(size).ok_or_else(|| RipuhError::Validation("artifact uncompressed size overflow".to_owned()))?;
+        if total > MAX_UNCOMPRESSED_BYTES { return Err(RipuhError::Validation("artifact exceeds uncompressed size limit".to_owned())); }
+
+        if path == Path::new("artifact.json") {
+            if kind == b'5' { return Err(RipuhError::Validation("artifact.json must be a regular file".to_owned())); }
+            if manifest.is_some() { return Err(RipuhError::Validation("artifact contains duplicate artifact.json".to_owned())); }
+            if size > 64 * 1024 { return Err(RipuhError::Validation("artifact.json is unexpectedly large".to_owned())); }
+            let mut text = String::new();
+            entry.read_to_string(&mut text).map_err(RipuhError::PlainIo)?;
+            manifest = Some(serde_json::from_str(&text).map_err(|e| RipuhError::Validation(format!("invalid artifact.json: {e}")))?);
+        }
+    }
+
+    let manifest = manifest.ok_or_else(|| RipuhError::Validation("artifact.json is required at archive root".to_owned()))?;
+    validate_manifest(&manifest, expected_name)?;
+    Ok(InspectedArtifact { name: expected_name.clone(), manifest, checksum: actual, uncompressed_bytes: total, members })
+}
+
+pub fn extract_artifact(path: &Path, destination: &Path) -> Result<()> {
+    if destination.exists() { return Err(RipuhError::Validation(format!("staging destination already exists: {}", destination.display()))); }
+    fs::create_dir_all(destination).map_err(|e| io_error(destination, e))?;
+
+    let result = (|| -> Result<()> {
+        let file = File::open(path).map_err(|e| io_error(path, e))?;
+        let decoder = GzDecoder::new(file);
+        let mut archive = tar::Archive::new(decoder);
+        for item in archive.entries().map_err(RipuhError::PlainIo)? {
+            let mut entry = item.map_err(RipuhError::PlainIo)?;
+            let relative = entry.path().map_err(RipuhError::PlainIo)?.into_owned();
+            validate_archive_path(&relative)?;
+            let kind = entry.header().entry_type().as_byte();
+            if kind != 0 && kind != b'0' && kind != b'5' {
+                return Err(RipuhError::Validation(format!("refusing non-regular archive member '{}'", relative.display())));
+            }
+            let target = destination.join(&relative);
+            if kind == b'5' {
+                fs::create_dir_all(&target).map_err(|e| io_error(&target, e))?;
+                set_mode(&target, 0o755)?;
+                continue;
+            }
+            if let Some(parent) = target.parent() { fs::create_dir_all(parent).map_err(|e| io_error(parent, e))?; }
+            let mut output = OpenOptions::new().write(true).create_new(true).open(&target).map_err(|e| io_error(&target, e))?;
+            io::copy(&mut entry, &mut output).map_err(|e| io_error(&target, e))?;
+            let source_mode = entry.header().mode().unwrap_or(0o644);
+            set_mode(&target, if source_mode & 0o111 != 0 { 0o755 } else { 0o644 })?;
+        }
+        Ok(())
+    })();
+
+    if result.is_err() { let _ = fs::remove_dir_all(destination); }
+    result
+}
+
+fn validate_manifest(manifest: &ArtifactManifest, expected: &ArtifactName) -> Result<()> {
+    if manifest.schema != 1 { return Err(RipuhError::Validation(format!("unsupported artifact schema {}", manifest.schema))); }
+    if manifest.application != expected.app.as_str() { return Err(RipuhError::Validation(format!("artifact manifest application '{}' does not match filename '{}'", manifest.application, expected.app))); }
+    if manifest.version != expected.release.as_str() { return Err(RipuhError::Validation(format!("artifact manifest version '{}' does not match filename '{}'", manifest.version, expected.release))); }
+    if manifest.runtime != expected.runtime { return Err(RipuhError::Validation(format!("artifact manifest runtime '{}' does not match filename '{}'", manifest.runtime, expected.runtime))); }
+    if manifest.configuration.trim().is_empty() || manifest.created_utc.trim().is_empty() { return Err(RipuhError::Validation("artifact manifest configuration and createdUtc are required".to_owned())); }
+    let host = host_runtime();
+    if expected.runtime != host { return Err(RipuhError::Validation(format!("artifact runtime '{}' does not match this host runtime '{host}'", expected.runtime))); }
+    Ok(())
+}
+
+pub fn host_runtime() -> String {
+    let arch = match std::env::consts::ARCH { "x86_64" => "x64", "aarch64" => "arm64", other => other };
+    format!("{}-{arch}", std::env::consts::OS)
+}
+
+fn validate_archive_path(path: &Path) -> Result<()> {
+    if path.as_os_str().is_empty() || path.is_absolute() { return Err(RipuhError::Validation(format!("unsafe archive member path '{}'", path.display()))); }
+    for component in path.components() {
+        match component {
+            Component::Normal(_) => {}
+            _ => return Err(RipuhError::Validation(format!("unsafe archive member path '{}'", path.display()))),
+        }
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+fn set_mode(path: &Path, mode: u32) -> Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(path, fs::Permissions::from_mode(mode)).map_err(|e| io_error(path, e))
+}
+
+#[cfg(not(unix))]
+fn set_mode(_path: &Path, _mode: u32) -> Result<()> { Ok(()) }

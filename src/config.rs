@@ -1,42 +1,105 @@
 use std::path::{Path, PathBuf};
 
+/// Trusted filesystem layout used by RIPUH.
+///
+/// Production paths are intentionally fixed. Tests inject an isolated root through
+/// `RipuhPaths::isolated`; elevated code never reads path overrides from the environment.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RipuhPaths {
     pub config_root: PathBuf,
     pub apps_dir: PathBuf,
     pub env_dir: PathBuf,
+    pub hooks_dir: PathBuf,
+    pub ssh_dir: PathBuf,
+
     pub apps_root: PathBuf,
+
+    pub state_root: PathBuf,
+    pub state_dir: PathBuf,
+    pub staging_dir: PathBuf,
+    pub history_dir: PathBuf,
+    pub locks_dir: PathBuf,
+
+    pub ingress_root: PathBuf,
+    pub incoming_dir: PathBuf,
+    pub incoming_payloads_dir: PathBuf,
+    pub incoming_ready_dir: PathBuf,
+    pub quarantine_dir: PathBuf,
+
     pub systemd_unit_dir: PathBuf,
     pub privileged_binary: PathBuf,
+    pub operator_binary: PathBuf,
+    pub sudoers_file: PathBuf,
+    pub sshd_dropin_file: PathBuf,
 }
 
 impl RipuhPaths {
-    /// Production paths are intentionally fixed. `ripuh-priv` must never trust
-    /// environment-controlled path overrides while running with elevated privileges.
     pub fn production() -> Self {
-        let config_root = PathBuf::from("/etc/ripuh");
-        Self {
-            apps_dir: config_root.join("apps"),
-            env_dir: config_root.join("env"),
-            config_root,
-            apps_root: PathBuf::from("/opt/ripuh/apps"),
-            systemd_unit_dir: PathBuf::from("/etc/systemd/system"),
-            privileged_binary: PathBuf::from("/usr/lib/ripuh/ripuh-priv"),
-        }
+        Self::from_roots(
+            PathBuf::from("/etc/ripuh"),
+            PathBuf::from("/opt/ripuh/apps"),
+            PathBuf::from("/var/lib/ripuh"),
+            PathBuf::from("/srv/ripuh"),
+            PathBuf::from("/etc/systemd/system"),
+            PathBuf::from("/usr/lib/ripuh/ripuh-priv"),
+            PathBuf::from("/usr/local/bin/ripuh"),
+            PathBuf::from("/etc/sudoers.d/ripuh"),
+            PathBuf::from("/etc/ssh/sshd_config.d/ripuh-deploy.conf"),
+        )
     }
 
     /// Explicit constructor for tests and embedders. This is dependency injection,
     /// not an environment-variable escape hatch.
     pub fn isolated(root: impl AsRef<Path>) -> Self {
         let root = root.as_ref();
-        let config_root = root.join("etc/ripuh");
+        Self::from_roots(
+            root.join("etc/ripuh"),
+            root.join("opt/ripuh/apps"),
+            root.join("var/lib/ripuh"),
+            root.join("srv/ripuh"),
+            root.join("etc/systemd/system"),
+            root.join("usr/lib/ripuh/ripuh-priv"),
+            root.join("usr/local/bin/ripuh"),
+            root.join("etc/sudoers.d/ripuh"),
+            root.join("etc/ssh/sshd_config.d/ripuh-deploy.conf"),
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn from_roots(
+        config_root: PathBuf,
+        apps_root: PathBuf,
+        state_root: PathBuf,
+        ingress_root: PathBuf,
+        systemd_unit_dir: PathBuf,
+        privileged_binary: PathBuf,
+        operator_binary: PathBuf,
+        sudoers_file: PathBuf,
+        sshd_dropin_file: PathBuf,
+    ) -> Self {
+        let incoming_dir = ingress_root.join("incoming");
         Self {
             apps_dir: config_root.join("apps"),
             env_dir: config_root.join("env"),
+            hooks_dir: config_root.join("hooks"),
+            ssh_dir: config_root.join("ssh"),
             config_root,
-            apps_root: root.join("opt/ripuh/apps"),
-            systemd_unit_dir: root.join("etc/systemd/system"),
-            privileged_binary: root.join("usr/lib/ripuh/ripuh-priv"),
+            apps_root,
+            state_dir: state_root.join("state"),
+            staging_dir: state_root.join("staging"),
+            history_dir: state_root.join("history"),
+            locks_dir: state_root.join("locks"),
+            state_root,
+            incoming_payloads_dir: incoming_dir.join("payloads"),
+            incoming_ready_dir: incoming_dir.join("ready"),
+            incoming_dir,
+            quarantine_dir: ingress_root.join("quarantine"),
+            ingress_root,
+            systemd_unit_dir,
+            privileged_binary,
+            operator_binary,
+            sudoers_file,
+            sshd_dropin_file,
         }
     }
 }

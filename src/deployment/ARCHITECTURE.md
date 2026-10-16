@@ -1,0 +1,25 @@
+# Deployment Engine
+
+ARCH_NODE:Deployment Engine
+
+The deployment engine converts an untrusted application archive into an immutable validated release, atomically activates it through the application's `current` symlink, and coordinates service restart, health policy, rollback, and history.
+
+## Invariants
+
+A release directory is only created by moving a fully extracted and validated staging directory. `current` is always a symlink managed atomically. Uploaded archives never control destination paths, systemd unit names, hooks, users, or host configuration.
+
+## Trust boundary
+
+Archive paths and tar entry types are inspected before extraction. RIPUH currently rejects all archive links and special files rather than attempting to preserve them safely.
+
+ARCH_REFERENCE:Application Management
+
+The deployment engine consumes validated application configuration and derives the release root and configured entrypoint from it.
+
+ARCH_REFERENCE:Trusted Hooks
+
+Deployment phases expose injected gate/observer events so trusted host hooks can extend deployment without making artifacts executable policy.
+
+ARCH_REFERENCE:Automatic Ingress
+
+Automatic ingress eventually supplies the same deployment engine with fixed-path uploaded artifacts after the ready-marker protocol completes.

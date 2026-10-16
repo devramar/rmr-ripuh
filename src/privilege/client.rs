@@ -1,10 +1,16 @@
 use crate::app::{AppConfig, RawAppConfig};
 use crate::config::RipuhPaths;
+use crate::deployment::{ArtifactName, ReleaseId};
 use crate::error::{Result, RipuhError};
 use crate::platform::{LogOptions, ServiceManager, ServiceStatus, SystemdServiceManager};
-use crate::util::command::{CommandRunner, CommandSpec};
-use std::path::PathBuf;
+use crate::util::command::{CommandInput, CommandOutput, CommandRunner, CommandSpec};
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
 
+/// Unprivileged facade over the fixed root-owned `ripuh-priv` binary.
+///
+/// Methods expose semantic operations only. Arbitrary systemd units, destination paths,
+/// and commands never cross the sudo boundary.
 pub struct PrivilegedClient<'a, R: CommandRunner> {
     runner: &'a R,
     privileged_binary: PathBuf,
@@ -12,12 +18,7 @@ pub struct PrivilegedClient<'a, R: CommandRunner> {
 
 impl<'a, R: CommandRunner> PrivilegedClient<'a, R> {
     pub fn production(runner: &'a R, paths: &RipuhPaths) -> Self {
-        // Production always targets the configured root-owned helper path. Never discover
-        // a sibling executable relative to the operator-owned `ripuh` binary.
-        Self {
-            runner,
-            privileged_binary: paths.privileged_binary.clone(),
-        }
+        Self { runner, privileged_binary: paths.privileged_binary.clone() }
     }
 
     pub fn with_binary(runner: &'a R, binary: impl Into<PathBuf>) -> Self {
@@ -26,11 +27,13 @@ impl<'a, R: CommandRunner> PrivilegedClient<'a, R> {
 
     pub fn install_app(&self, config: &RawAppConfig) -> Result<()> {
         let toml = toml::to_string_pretty(config)?;
-        self.run_privileged(["app", "install"], Some(toml.into_bytes()))
+        self.run_privileged(["app", "install"], Some(CommandInput::Bytes(toml.into_bytes())), true)?;
+        Ok(())
     }
 
     pub fn remove_app(&self, app: &str) -> Result<()> {
-        self.run_privileged(["app", "remove", app], None)
+        self.run_privileged(["app", "remove", app], None, true)?;
+        Ok(())
     }
 
     pub fn service_action(&self, action: &str, app: &str) -> Result<()> {
@@ -38,10 +41,47 @@ impl<'a, R: CommandRunner> PrivilegedClient<'a, R> {
             "start" | "stop" | "restart" | "enable" | "disable" => {}
             _ => return Err(RipuhError::Privilege(format!("unsupported service action '{action}'"))),
         }
-        self.run_privileged(["service", action, app], None)
+        self.run_privileged(["service", action, app], None, true)?;
+        Ok(())
     }
 
-    fn run_privileged<const N: usize>(&self, args: [&str; N], stdin: Option<Vec<u8>>) -> Result<()> {
+    pub fn deploy_artifact(&self, app: &str, artifact: &ArtifactName, checksum: &str, archive: &Path) -> Result<()> {
+        self.run_privileged(
+            [
+                OsString::from("deployment"), OsString::from("deploy"), OsString::from(app),
+                OsString::from(artifact.base()), OsString::from(checksum),
+            ],
+            Some(CommandInput::File(archive.to_path_buf())),
+            true,
+        )?;
+        Ok(())
+    }
+
+    pub fn rollback(&self, app: &str, release: Option<&ReleaseId>) -> Result<()> {
+        let mut args = vec![OsString::from("deployment"), OsString::from("rollback"), OsString::from(app)];
+        if let Some(release) = release { args.push(OsString::from(release.as_str())); }
+        self.run_privileged(args, None, true)?;
+        Ok(())
+    }
+
+    pub fn prune(&self, app: &str) -> Result<()> {
+        self.run_privileged(["deployment", "prune", app], None, true)?;
+        Ok(())
+    }
+
+    pub fn updater_process(&self) -> Result<()> {
+        self.run_privileged(["updater", "process"], None, true)?;
+        Ok(())
+    }
+
+    pub fn hook_operation<I, S>(&self, args: I, input: Option<Vec<u8>>, passthrough: bool) -> Result<CommandOutput>
+    where I: IntoIterator<Item = S>, S: Into<OsString> {
+        let args = std::iter::once(OsString::from("hook")).chain(args.into_iter().map(Into::into));
+        self.run_privileged(args, input.map(CommandInput::Bytes), passthrough)
+    }
+
+    fn run_privileged<I, S>(&self, args: I, input: Option<CommandInput>, passthrough: bool) -> Result<CommandOutput>
+    where I: IntoIterator<Item = S>, S: Into<OsString> {
         let root_spec = CommandSpec::new("id").arg("-u");
         let root_output = self.runner.run(&root_spec)?.ensure_success(&root_spec)?;
         let is_root = root_output.stdout_string() == "0";
@@ -52,11 +92,14 @@ impl<'a, R: CommandRunner> PrivilegedClient<'a, R> {
             CommandSpec::new("sudo").arg("--").arg(self.privileged_binary.as_os_str())
         };
         spec = spec.args(args);
-        if let Some(stdin) = stdin {
-            spec = spec.stdin_bytes(stdin);
+        if let Some(input) = input {
+            spec = match input {
+                CommandInput::Bytes(bytes) => spec.stdin_bytes(bytes),
+                CommandInput::File(path) => spec.stdin_file(path),
+            };
         }
-        self.runner.run_passthrough(&spec)?.ensure_success(&spec)?;
-        Ok(())
+        let output = if passthrough { self.runner.run_passthrough(&spec)? } else { self.runner.run(&spec)? };
+        output.ensure_success(&spec)
     }
 }
 
@@ -67,17 +110,11 @@ pub struct PrivilegedServiceManager<'a, R: CommandRunner> {
 
 impl<'a, R: CommandRunner> PrivilegedServiceManager<'a, R> {
     pub fn production(runner: &'a R, paths: &RipuhPaths) -> Self {
-        Self {
-            direct: SystemdServiceManager::new(runner),
-            privileged: PrivilegedClient::production(runner, paths),
-        }
+        Self { direct: SystemdServiceManager::new(runner), privileged: PrivilegedClient::production(runner, paths) }
     }
 
     pub fn with_privileged_binary(runner: &'a R, binary: impl Into<PathBuf>) -> Self {
-        Self {
-            direct: SystemdServiceManager::new(runner),
-            privileged: PrivilegedClient::with_binary(runner, binary),
-        }
+        Self { direct: SystemdServiceManager::new(runner), privileged: PrivilegedClient::with_binary(runner, binary) }
     }
 }
 

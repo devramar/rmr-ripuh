@@ -307,7 +307,7 @@ fn under_any_root(path: &Path, roots: &[PathBuf]) -> bool {
 
 fn validate_health(health: &HealthConfig, errors: &mut Vec<String>) {
     if health.kind != "http" {
-        errors.push(format!("health.type '{}' is unsupported in milestone 1; expected 'http'", health.kind));
+        errors.push(format!("health.type '{}' is unsupported; expected 'http'", health.kind));
     }
     if !is_loopback_http_url(&health.url) {
         errors.push("health.url must use HTTP loopback (127.0.0.1, localhost, or ::1)".to_owned());
