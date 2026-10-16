@@ -69,9 +69,14 @@ impl DeployKeyRegistry {
         let mut names=Vec::new(); for (index,line) in lines.iter().enumerate(){let name=if index==0{base.clone()}else{DeployIdentityName::parse(format!("{}-{}",base.as_str(),index+1))?};self.add_bytes(&name,line.as_bytes())?;names.push(name);} Ok(names)
     }
 
-    pub fn render(&self)->Result<()> {
+    pub fn rendered_authorized_keys(&self)->Result<String> {
         let mut rendered=String::from("# Managed by RIPUH. Use `ripuh deploy-keys` rather than editing this file.\n");
         for record in self.list()? { let path=self.key_path(&record.identity); let key=normalize_public_key(&fs::read(&path).map_err(|e|io_error(&path,e))?)?; rendered.push_str(&format!("restrict {key}\n")); }
+        Ok(rendered)
+    }
+
+    pub fn render(&self)->Result<()> {
+        let rendered=self.rendered_authorized_keys()?;
         write_atomic(&self.authorized_keys_path(),rendered.as_bytes(),0o644)
     }
 }

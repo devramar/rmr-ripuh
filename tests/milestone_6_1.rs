@@ -51,4 +51,18 @@ fn init_invokes_remote_install_with_explicit_identity(){
     let temp=tempdir().unwrap();let paths=DevPaths::isolated(temp.path().join("config"));let runner=RecordingCommandRunner::default();let dev=RipuhDev::new(&runner,paths.clone());let host=HostProfileName::parse("sportsfix-prod").unwrap();let id=DeployIdentityName::parse("devramar").unwrap();dev.add_host(&host,"10.0.0.5".to_owned(),22,&id).unwrap();install_fake_identity(&paths,&host,&id);let package=temp.path().join("ripuh_0.6.1_linux-x64.tar.gz");fs::write(&package,b"fake package bytes").unwrap();let admin=AdminAccess{user:Some("usr-ramar".to_owned()),..Default::default()};dev.init(&host,"10.0.0.5".to_owned(),22,&id,&admin,Some(&package),true).unwrap();let calls=runner.calls();assert!(calls.iter().any(|c|c.display().contains("sudo ./INSTALL --deploy-authorized-key ../deploy.pub --deploy-identity devramar --skip-system-upgrade")));
 }
 
+#[test]
+fn ssh_config_admin_alias_keeps_its_own_port_configuration(){
+    let temp=tempdir().unwrap();let paths=DevPaths::isolated(temp.path().join("config"));let runner=RecordingCommandRunner::default();let dev=RipuhDev::new(&runner,paths.clone());let host=HostProfileName::parse("sportsfix-prod").unwrap();let id=DeployIdentityName::parse("devramar").unwrap();dev.add_host(&host,"10.0.0.5".to_owned(),2222,&id).unwrap();install_fake_identity(&paths,&host,&id);
+    let admin=AdminAccess{ssh_host:Some("sportsfix-prod-admin".to_owned()),..Default::default()};dev.authorise(&host,None,&admin).unwrap();let calls=runner.calls();let first=calls.first().unwrap().display();assert!(first.starts_with("ssh sportsfix-prod-admin "));assert!(!first.contains("-p 2222"));
+}
+
+#[cfg(unix)]
+#[test]
+fn loose_private_key_permissions_are_rejected_before_connection(){
+    use std::os::unix::fs::PermissionsExt;
+    let temp=tempdir().unwrap();let paths=DevPaths::isolated(temp.path().join("config"));let runner=RecordingCommandRunner::default();let dev=RipuhDev::new(&runner,paths.clone());let host=HostProfileName::parse("sportsfix-prod").unwrap();let id=DeployIdentityName::parse("devramar").unwrap();dev.add_host(&host,"10.0.0.5".to_owned(),22,&id).unwrap();install_fake_identity(&paths,&host,&id);let private=paths.private_key(&host,&id);fs::set_permissions(&private,fs::Permissions::from_mode(0o644)).unwrap();let error=dev.test(&host,None).unwrap_err().to_string();assert!(error.contains("expected 0600"));assert!(runner.calls().is_empty());
+}
+
+
 fn install_fake_identity(paths:&DevPaths,host:&HostProfileName,id:&DeployIdentityName){let dir=paths.host_keys_dir(host);fs::create_dir_all(&dir).unwrap();let private=paths.private_key(host,id);let public=paths.public_key(host,id);fs::write(&private,b"fake-private-key").unwrap();fs::write(&public,KEY1.as_bytes()).unwrap();#[cfg(unix)]{use std::os::unix::fs::PermissionsExt;fs::set_permissions(&private,fs::Permissions::from_mode(0o600)).unwrap();}}

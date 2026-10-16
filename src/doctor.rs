@@ -32,11 +32,22 @@ pub fn run_doctor<R:CommandRunner>(runner:&R,paths:&RipuhPaths)->Result<DoctorRe
     let ssh_expected=ssh::render_sshd_dropin(paths);check_exact_file(&mut checks,&paths.sshd_dropin_file,&ssh_expected,"deploy SSH restriction drop-in");
     if paths.sudoers_file.is_file(){checks.push(ok(format!("RIPUH sudoers policy exists: {}",paths.sudoers_file.display())))}else{checks.push(warn(format!("RIPUH sudoers policy is missing: {}",paths.sudoers_file.display())))}
     let keyfile=paths.ssh_dir.join("deploy_authorized_keys");
-    match DeployKeyRegistry::new(paths.clone()).list(){
+    let deploy_keys=DeployKeyRegistry::new(paths.clone());
+    match deploy_keys.list(){
         Ok(keys) if keys.is_empty()=>checks.push(warn("deploy account has no authorised deployment identities")),
-        Ok(keys)=>{checks.push(ok(format!("{} deployment identity key(s) registered",keys.len())));if keyfile.is_file(){checks.push(ok("deploy authorized keys are rendered"))}else{checks.push(error("deployment key registry exists but rendered authorized_keys is missing"));}},
+        Ok(keys)=>{
+            checks.push(ok(format!("{} deployment identity key(s) registered",keys.len())));
+            match (fs::read_to_string(&keyfile),deploy_keys.rendered_authorized_keys()){
+                (Ok(actual),Ok(expected)) if actual==expected=>checks.push(ok("deploy authorized keys match the named registry")),
+                (Ok(_),Ok(_))=>checks.push(error("deploy authorized keys differ from the named registry")),
+                (Err(e),_) if e.kind()==std::io::ErrorKind::NotFound=>checks.push(error("deployment key registry exists but rendered authorized_keys is missing")),
+                (Err(e),_)=>checks.push(error(format!("failed reading deploy authorized keys: {e}"))),
+                (_,Err(e))=>checks.push(error(format!("failed rendering deployment key registry: {e}"))),
+            }
+        },
         Err(e)=>checks.push(error(format!("deployment key registry validation failed: {e}"))),
     }
+    if paths.deploy_keys_dir.exists(){checks.push(check_root_owned_not_writable(&paths.deploy_keys_dir,"deployment key registry directory"));}
 
     let registry=AppRegistry::new(paths.clone());match registry.list(){Ok(apps)=>{checks.push(ok(format!("{} registered application(s) validated",apps.len())));let units=SystemdUnitStore::new(runner,paths.systemd_unit_dir.clone());for app in apps{match units.matches(&app){Ok(true)=>checks.push(ok(format!("{} systemd unit matches generated config",app.name))),Ok(false)=>checks.push(warn(format!("{} systemd unit is missing or differs from generated config",app.name))),Err(e)=>checks.push(error(format!("{} systemd unit check failed: {e}",app.name)))}}},Err(e)=>checks.push(error(format!("application registry validation failed: {e}")))}
     match HookRegistry::new(paths.clone()).list(){Ok(hooks)=>checks.push(ok(format!("{} trusted hook(s) validated",hooks.len()))),Err(e)=>checks.push(error(format!("hook registry validation failed: {e}")))}

@@ -23,6 +23,8 @@ def main()->int:
     dev_binary=args.output/f'ripuhdev_{ver}_{runtime}'
     shutil.copy2(ROOT/'target/release/ripuhdev',dev_binary)
     dev_binary.chmod(0o755)
+    dev_digest=hashlib.sha256(dev_binary.read_bytes()).hexdigest()
+    (Path(str(dev_binary)+'.sha256')).write_text(f'{dev_digest}  {dev_binary.name}\n')
     manifest={'schema':1,'name':'ripuh','version':ver,'runtime':runtime}
     (stage/'manifest.json').write_text(json.dumps(manifest,indent=2)+'\n')
     archive=args.output/f'{name}.tar.gz'

@@ -56,7 +56,7 @@ impl<'a,R:CommandRunner>Installer<'a,R>{
         // Isolated tests do not replace /etc/os-release; production behavior intentionally
         // checks the actual host rather than trusting configuration supplied by the caller.
         let text=fs::read_to_string("/etc/os-release").map_err(|e|io_error("/etc/os-release",e))?;let id=os_release_value(&text,"ID").unwrap_or_default();
-        if id!="ubuntu"{return Err(RipuhError::UnsupportedPlatform(format!("RIPUH 0.6 installer supports Ubuntu only; detected '{id}'")));}Ok(())
+        if id!="ubuntu"{return Err(RipuhError::UnsupportedPlatform(format!("RIPUH installer supports Ubuntu only; detected '{id}'")));}Ok(())
     }
 
     fn install_binaries(&self)->Result<()> {
