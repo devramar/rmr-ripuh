@@ -4,7 +4,7 @@ use crate::error::{io_error, Result, RipuhError};
 use crate::hooks::{HookConfig, HookId, RawHookConfig};
 use crate::util::atomic_file::write_atomic;
 use std::fs;
-use std::path::{Path,PathBuf};
+use std::path::PathBuf;
 
 #[derive(Clone)]
 pub struct HookRegistry{paths:RipuhPaths}

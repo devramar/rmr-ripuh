@@ -1,7 +1,6 @@
 use crate::app::ServiceUser;
 use crate::error::{Result,RipuhError};
 use crate::util::command::{CommandRunner,CommandSpec};
-use std::path::Path;
 
 pub trait UserManager {
     fn exists(&self, user: &ServiceUser) -> Result<bool>;
