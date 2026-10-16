@@ -1,0 +1,7 @@
+# Milestone 1 reference only. The final installer owns production sudoers setup.
+# Do NOT grant access to arbitrary systemctl commands.
+#
+# Example target shape once /usr/lib/ripuh/ripuh-priv is root-owned and immutable:
+# %ripuh-admin ALL=(root) /usr/lib/ripuh/ripuh-priv *
+#
+# Milestone 6 will tighten and install the final policy.

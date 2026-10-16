@@ -1,0 +1,30 @@
+[package]
+name = "ripuh"
+version = "0.1.0"
+edition = "2024"
+description = "Ramar IP Update Handler - small-host application deployment and service management"
+license = "MIT"
+rust-version = "1.85"
+
+[lib]
+name = "ripuh"
+path = "src/lib.rs"
+
+[[bin]]
+name = "ripuh"
+path = "src/main.rs"
+
+[[bin]]
+name = "ripuh-priv"
+path = "src/bin/ripuh-priv.rs"
+
+[dependencies]
+clap = { version = "4.6.7", features = ["derive"] }
+serde = { version = "1.0.229", features = ["derive"] }
+toml = "1.1.8"
+thiserror = "2.0.21"
+tracing = "0.1.44"
+tracing-subscriber = "0.3.23"
+
+[dev-dependencies]
+tempfile = "3.27.0"

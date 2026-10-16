@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+cat >&2 <<'MSG'
+RIPUH bootstrap installation is intentionally not implemented in Milestones 0-1.
+
+This repository already contains the production CLI and constrained ripuh-priv helper,
+but clean-host bootstrap/user/sudoers installation is Milestone 6 of the 1.0 roadmap.
+
+For development, build both binaries with:
+  cargo build
+MSG
+exit 2
