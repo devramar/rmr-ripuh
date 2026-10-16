@@ -1,3 +1,5 @@
+//! Same-filesystem atomic replacement helper for trusted configuration/state files.
+
 use crate::error::{io_error, Result};
 use std::fs::{self, OpenOptions};
 use std::io::Write;

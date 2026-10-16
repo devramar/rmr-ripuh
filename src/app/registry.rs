@@ -1,3 +1,8 @@
+//! Root-owned application registry and cross-application path validation.
+//!
+//! The registry is the trusted source of application identity after registration; callers
+//! do not pass arbitrary service names or install roots across privileged boundaries.
+
 use crate::app::{AppConfig, AppName, RawAppConfig, ValidationPolicy};
 use crate::config::RipuhPaths;
 use crate::error::{io_error, Result, RipuhError};

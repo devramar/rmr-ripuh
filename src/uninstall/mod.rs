@@ -1,3 +1,9 @@
+//! Replacement-safe control-plane removal and explicit destructive purge.
+//!
+//! Plain uninstall preserves running application units and managed state so a new RIPUH version
+//! can reconstruct its control plane around them. `--purge` is the explicit ownership boundary
+//! for deleting RIPUH-managed workloads and data.
+
 use crate::app::{AppRegistry, SystemdUnitStore};
 use crate::config::RipuhPaths;
 use crate::edge::{module_is_installed, CERTBOT_SERVICE, CERTBOT_TIMER};
@@ -18,22 +24,46 @@ pub struct Uninstaller<'a, R: CommandRunner> {
 }
 
 impl<'a, R: CommandRunner> Uninstaller<'a, R> {
-    pub fn production(runner: &'a R) -> Self { Self { runner, paths: RipuhPaths::production() } }
-    pub fn new(runner: &'a R, paths: RipuhPaths) -> Self { Self { runner, paths } }
+    pub fn production(runner: &'a R) -> Self {
+        Self {
+            runner,
+            paths: RipuhPaths::production(),
+        }
+    }
+
+    pub fn new(runner: &'a R, paths: RipuhPaths) -> Self {
+        Self { runner, paths }
+    }
 
     pub fn uninstall(&self, options: UninstallOptions) -> Result<()> {
         self.ensure_root()?;
-        if options.purge { self.purge_managed_workloads()?; }
+        if options.purge {
+            self.purge_managed_workloads()?;
+        }
         self.remove_control_plane(options.purge)?;
-        if options.purge { self.purge_data()?; }
-        println!("RIPUH uninstalled{}", if options.purge { " and managed state purged" } else { "; app/config data preserved" });
+        if options.purge {
+            self.purge_data()?;
+        }
+
+        let result = if options.purge {
+            " and managed state purged"
+        } else {
+            "; app/config data preserved"
+        };
+        println!("RIPUH uninstalled{result}");
         Ok(())
     }
 
     fn ensure_root(&self) -> Result<()> {
         let spec = CommandSpec::new("id").arg("-u");
         let output = self.runner.run(&spec)?.ensure_success(&spec)?;
-        if output.stdout_string() == "0" { Ok(()) } else { Err(RipuhError::Privilege("uninstall must run as root; use `sudo ripuh uninstall`".to_owned())) }
+        if output.stdout_string() == "0" {
+            Ok(())
+        } else {
+            Err(RipuhError::Privilege(
+                "uninstall must run as root; use `sudo ripuh uninstall`".to_owned(),
+            ))
+        }
     }
 
     fn remove_control_plane(&self, purge: bool) -> Result<()> {
@@ -100,8 +130,15 @@ impl<'a, R: CommandRunner> Uninstaller<'a, R> {
     }
 
     fn purge_data(&self) -> Result<()> {
-        for path in [&self.paths.config_root, &self.paths.apps_root, &self.paths.state_root, &self.paths.ingress_root] {
-            if path.exists() { fs::remove_dir_all(path).map_err(|e| io_error(path, e))?; }
+        for path in [
+            &self.paths.config_root,
+            &self.paths.apps_root,
+            &self.paths.state_root,
+            &self.paths.ingress_root,
+        ] {
+            if path.exists() {
+                fs::remove_dir_all(path).map_err(|error| io_error(path, error))?;
+            }
         }
         for user in ["deploy", "updater"] {
             let del = CommandSpec::new("userdel").args(["--", user]);

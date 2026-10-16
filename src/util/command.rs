@@ -1,3 +1,9 @@
+//! Process execution boundary used by platform integrations and tests.
+//!
+//! RIPUH deliberately represents commands as argv vectors rather than shell strings. This keeps
+//! host mutations inspectable, avoids accidental shell interpretation, and gives tests a single
+//! fakeable seam for external process behavior.
+
 use crate::error::{io_error, Result, RipuhError};
 use std::collections::VecDeque;
 use std::ffi::{OsStr, OsString};
@@ -10,9 +16,8 @@ use std::sync::Mutex;
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum CommandInput {
     Bytes(Vec<u8>),
-    /// The parent process opens this file before spawning the command. This is useful for
-    /// streaming an operator-readable artifact into `sudo ripuh-priv` without asking the
-    /// privileged helper to trust an arbitrary source path.
+    /// The parent opens the file before spawning the child. This lets an operator-readable file
+    /// stream into `sudo ripuh-priv` without asking the privileged helper to trust its path.
     File(PathBuf),
 }
 
@@ -27,52 +32,132 @@ pub struct CommandSpec {
 
 impl CommandSpec {
     pub fn new(program: impl Into<OsString>) -> Self {
-        Self { program: program.into(), args: Vec::new(), current_dir: None, stdin: None, env: Vec::new() }
+        Self {
+            program: program.into(),
+            args: Vec::new(),
+            current_dir: None,
+            stdin: None,
+            env: Vec::new(),
+        }
     }
 
-    pub fn arg(mut self, arg: impl Into<OsString>) -> Self { self.args.push(arg.into()); self }
+    pub fn arg(mut self, arg: impl Into<OsString>) -> Self {
+        self.args.push(arg.into());
+        self
+    }
 
     pub fn args<I, S>(mut self, args: I) -> Self
-    where I: IntoIterator<Item = S>, S: Into<OsString> {
-        self.args.extend(args.into_iter().map(Into::into)); self
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<OsString>,
+    {
+        self.args.extend(args.into_iter().map(Into::into));
+        self
     }
 
-    pub fn current_dir(mut self, path: impl Into<PathBuf>) -> Self { self.current_dir = Some(path.into()); self }
-    pub fn stdin_bytes(mut self, bytes: impl Into<Vec<u8>>) -> Self { self.stdin = Some(CommandInput::Bytes(bytes.into())); self }
-    pub fn stdin_file(mut self, path: impl Into<PathBuf>) -> Self { self.stdin = Some(CommandInput::File(path.into())); self }
-    pub fn env(mut self, key: impl Into<OsString>, value: impl Into<OsString>) -> Self { self.env.push((key.into(), value.into())); self }
+    pub fn current_dir(mut self, path: impl Into<PathBuf>) -> Self {
+        self.current_dir = Some(path.into());
+        self
+    }
 
-    pub fn program(&self) -> &OsStr { &self.program }
-    pub fn args_ref(&self) -> &[OsString] { &self.args }
-    pub fn stdin_ref(&self) -> Option<&CommandInput> { self.stdin.as_ref() }
-    pub fn env_ref(&self) -> &[(OsString, OsString)] { &self.env }
+    pub fn stdin_bytes(mut self, bytes: impl Into<Vec<u8>>) -> Self {
+        self.stdin = Some(CommandInput::Bytes(bytes.into()));
+        self
+    }
+
+    pub fn stdin_file(mut self, path: impl Into<PathBuf>) -> Self {
+        self.stdin = Some(CommandInput::File(path.into()));
+        self
+    }
+
+    pub fn env(mut self, key: impl Into<OsString>, value: impl Into<OsString>) -> Self {
+        self.env.push((key.into(), value.into()));
+        self
+    }
+
+    pub fn program(&self) -> &OsStr {
+        &self.program
+    }
+
+    pub fn args_ref(&self) -> &[OsString] {
+        &self.args
+    }
+
+    pub fn stdin_ref(&self) -> Option<&CommandInput> {
+        self.stdin.as_ref()
+    }
+
+    pub fn env_ref(&self) -> &[(OsString, OsString)] {
+        &self.env
+    }
 
     pub fn display(&self) -> String {
         std::iter::once(self.program.to_string_lossy().into_owned())
-            .chain(self.args.iter().map(|a| shell_quote_for_display(a)))
+            .chain(self.args.iter().map(|arg| shell_quote_for_display(arg)))
             .collect::<Vec<_>>()
             .join(" ")
     }
 }
 
 fn shell_quote_for_display(value: &OsStr) -> String {
-    let s = value.to_string_lossy();
-    if s.chars().all(|c| c.is_ascii_alphanumeric() || "-._/:=@".contains(c)) { s.into_owned() } else { format!("{:?}", s) }
+    let value = value.to_string_lossy();
+    let is_simple = value
+        .chars()
+        .all(|character| character.is_ascii_alphanumeric() || "-._/:=@".contains(character));
+
+    if is_simple {
+        value.into_owned()
+    } else {
+        format!("{value:?}")
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct CommandOutput { pub code: Option<i32>, pub stdout: Vec<u8>, pub stderr: Vec<u8> }
+pub struct CommandOutput {
+    pub code: Option<i32>,
+    pub stdout: Vec<u8>,
+    pub stderr: Vec<u8>,
+}
 
 impl CommandOutput {
-    pub fn success(stdout: impl Into<Vec<u8>>) -> Self { Self { code: Some(0), stdout: stdout.into(), stderr: Vec::new() } }
-    pub fn failure(code: i32, stderr: impl Into<Vec<u8>>) -> Self { Self { code: Some(code), stdout: Vec::new(), stderr: stderr.into() } }
-    pub fn is_success(&self) -> bool { self.code == Some(0) }
-    pub fn stdout_string(&self) -> String { String::from_utf8_lossy(&self.stdout).trim().to_owned() }
-    pub fn stderr_string(&self) -> String { String::from_utf8_lossy(&self.stderr).trim().to_owned() }
-    pub fn ensure_success(self, spec: &CommandSpec) -> Result<Self> {
-        if self.is_success() { Ok(self) } else {
-            Err(RipuhError::CommandFailed { program: spec.display(), code: self.code, stderr: self.stderr_string() })
+    pub fn success(stdout: impl Into<Vec<u8>>) -> Self {
+        Self {
+            code: Some(0),
+            stdout: stdout.into(),
+            stderr: Vec::new(),
         }
+    }
+
+    pub fn failure(code: i32, stderr: impl Into<Vec<u8>>) -> Self {
+        Self {
+            code: Some(code),
+            stdout: Vec::new(),
+            stderr: stderr.into(),
+        }
+    }
+
+    pub fn is_success(&self) -> bool {
+        self.code == Some(0)
+    }
+
+    pub fn stdout_string(&self) -> String {
+        String::from_utf8_lossy(&self.stdout).trim().to_owned()
+    }
+
+    pub fn stderr_string(&self) -> String {
+        String::from_utf8_lossy(&self.stderr).trim().to_owned()
+    }
+
+    pub fn ensure_success(self, spec: &CommandSpec) -> Result<Self> {
+        if self.is_success() {
+            return Ok(self);
+        }
+
+        Err(RipuhError::CommandFailed {
+            program: spec.display(),
+            code: self.code,
+            stderr: self.stderr_string(),
+        })
     }
 }
 
@@ -88,23 +173,51 @@ impl ProcessCommandRunner {
     fn command(spec: &CommandSpec) -> Command {
         let mut command = Command::new(spec.program());
         command.args(spec.args_ref());
-        if let Some(dir) = &spec.current_dir { command.current_dir(dir); }
-        for (key, value) in spec.env_ref() { command.env(key, value); }
+
+        if let Some(directory) = &spec.current_dir {
+            command.current_dir(directory);
+        }
+        for (key, value) in spec.env_ref() {
+            command.env(key, value);
+        }
+
         command
     }
 
     fn configure_stdin(command: &mut Command, spec: &CommandSpec) -> Result<Option<Vec<u8>>> {
         match spec.stdin_ref() {
-            None => { command.stdin(Stdio::null()); Ok(None) }
-            Some(CommandInput::Bytes(bytes)) => { command.stdin(Stdio::piped()); Ok(Some(bytes.clone())) }
+            None => {
+                command.stdin(Stdio::null());
+                Ok(None)
+            }
+            Some(CommandInput::Bytes(bytes)) => {
+                command.stdin(Stdio::piped());
+                Ok(Some(bytes.clone()))
+            }
             Some(CommandInput::File(path)) => {
                 // Open before spawn/sudo. The privileged child therefore receives an already-open
                 // stream and never needs to dereference a caller-controlled path as root.
-                let file = File::open(path).map_err(|e| io_error(path, e))?;
+                let file = File::open(path).map_err(|error| io_error(path, error))?;
                 command.stdin(Stdio::from(file));
                 Ok(None)
             }
         }
+    }
+
+    fn write_pending_stdin(
+        child: &mut std::process::Child,
+        spec: &CommandSpec,
+        pending: Option<Vec<u8>>,
+    ) -> Result<()> {
+        let Some(input) = pending else {
+            return Ok(());
+        };
+
+        let mut stdin = child.stdin.take().ok_or_else(|| {
+            RipuhError::Message(format!("failed to open stdin for {}", spec.display()))
+        })?;
+        stdin.write_all(&input)?;
+        Ok(())
     }
 }
 
@@ -115,53 +228,95 @@ impl CommandRunner for ProcessCommandRunner {
         command.stdout(Stdio::piped()).stderr(Stdio::piped());
         let pending = Self::configure_stdin(&mut command, spec)?;
         let mut child = command.spawn()?;
-        if let Some(input) = pending {
-            let mut stdin = child.stdin.take().ok_or_else(|| RipuhError::Message(format!("failed to open stdin for {}", spec.display())))?;
-            stdin.write_all(&input)?;
-        }
+        Self::write_pending_stdin(&mut child, spec, pending)?;
         let output = child.wait_with_output()?;
-        Ok(CommandOutput { code: output.status.code(), stdout: output.stdout, stderr: output.stderr })
+
+        Ok(CommandOutput {
+            code: output.status.code(),
+            stdout: output.stdout,
+            stderr: output.stderr,
+        })
     }
 
     fn run_passthrough(&self, spec: &CommandSpec) -> Result<CommandOutput> {
         tracing::debug!(command = %spec.display(), "executing passthrough command");
         let mut command = Self::command(spec);
         command.stdout(Stdio::inherit()).stderr(Stdio::inherit());
+
         let pending = match spec.stdin_ref() {
-            None => { command.stdin(Stdio::inherit()); None }
-            Some(CommandInput::Bytes(bytes)) => { command.stdin(Stdio::piped()); Some(bytes.clone()) }
+            None => {
+                command.stdin(Stdio::inherit());
+                None
+            }
+            Some(CommandInput::Bytes(bytes)) => {
+                command.stdin(Stdio::piped());
+                Some(bytes.clone())
+            }
             Some(CommandInput::File(path)) => {
-                let file = File::open(path).map_err(|e| io_error(path, e))?;
-                command.stdin(Stdio::from(file)); None
+                let file = File::open(path).map_err(|error| io_error(path, error))?;
+                command.stdin(Stdio::from(file));
+                None
             }
         };
+
         let mut child = command.spawn()?;
-        if let Some(input) = pending {
-            let mut stdin = child.stdin.take().ok_or_else(|| RipuhError::Message(format!("failed to open stdin for {}", spec.display())))?;
-            stdin.write_all(&input)?;
-        }
+        Self::write_pending_stdin(&mut child, spec, pending)?;
         let status = child.wait()?;
-        Ok(CommandOutput { code: status.code(), stdout: Vec::new(), stderr: Vec::new() })
+        Ok(CommandOutput {
+            code: status.code(),
+            stdout: Vec::new(),
+            stderr: Vec::new(),
+        })
     }
 }
 
 /// Deterministic test runner. Every call is recorded and consumes one queued output.
 #[derive(Default)]
-pub struct RecordingCommandRunner { calls: Mutex<Vec<CommandSpec>>, outputs: Mutex<VecDeque<CommandOutput>> }
+pub struct RecordingCommandRunner {
+    calls: Mutex<Vec<CommandSpec>>,
+    outputs: Mutex<VecDeque<CommandOutput>>,
+}
 
 impl RecordingCommandRunner {
     pub fn with_outputs(outputs: impl IntoIterator<Item = CommandOutput>) -> Self {
-        Self { calls: Mutex::new(Vec::new()), outputs: Mutex::new(outputs.into_iter().collect()) }
+        Self {
+            calls: Mutex::new(Vec::new()),
+            outputs: Mutex::new(outputs.into_iter().collect()),
+        }
     }
-    pub fn push_output(&self, output: CommandOutput) { self.outputs.lock().expect("outputs mutex poisoned").push_back(output); }
-    pub fn calls(&self) -> Vec<CommandSpec> { self.calls.lock().expect("calls mutex poisoned").clone() }
+
+    pub fn push_output(&self, output: CommandOutput) {
+        self.outputs
+            .lock()
+            .expect("outputs mutex poisoned")
+            .push_back(output);
+    }
+
+    pub fn calls(&self) -> Vec<CommandSpec> {
+        self.calls.lock().expect("calls mutex poisoned").clone()
+    }
+
     fn execute(&self, spec: &CommandSpec) -> Result<CommandOutput> {
-        self.calls.lock().expect("calls mutex poisoned").push(spec.clone());
-        Ok(self.outputs.lock().expect("outputs mutex poisoned").pop_front().unwrap_or_else(|| CommandOutput::success(b"".to_vec())))
+        self.calls
+            .lock()
+            .expect("calls mutex poisoned")
+            .push(spec.clone());
+
+        Ok(self
+            .outputs
+            .lock()
+            .expect("outputs mutex poisoned")
+            .pop_front()
+            .unwrap_or_else(|| CommandOutput::success(b"".to_vec())))
     }
 }
 
 impl CommandRunner for RecordingCommandRunner {
-    fn run(&self, spec: &CommandSpec) -> Result<CommandOutput> { self.execute(spec) }
-    fn run_passthrough(&self, spec: &CommandSpec) -> Result<CommandOutput> { self.execute(spec) }
+    fn run(&self, spec: &CommandSpec) -> Result<CommandOutput> {
+        self.execute(spec)
+    }
+
+    fn run_passthrough(&self, spec: &CommandSpec) -> Result<CommandOutput> {
+        self.execute(spec)
+    }
 }

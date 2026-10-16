@@ -1,3 +1,8 @@
+//! Validated application identity and configuration types.
+//!
+//! Raw TOML is converted into these domain types before it can influence users, paths,
+//! systemd units, health checks, or release retention.
+
 use crate::config::RipuhPaths;
 use crate::error::{Result, RipuhError};
 use serde::{Deserialize, Serialize};
@@ -75,7 +80,8 @@ impl ServiceUser {
             });
         if !valid {
             return Err(RipuhError::Validation(format!(
-                "service user '{value}' must begin with 'ripuh-', be <= 32 chars, and use lowercase letters, digits, '_' or '-'"
+                "service user '{value}' must begin with 'ripuh-', be <= 32 chars, and use \
+                 lowercase letters, digits, '_' or '-'"
             )));
         }
         Ok(Self(value))
@@ -99,11 +105,21 @@ pub struct HealthConfig {
     pub delay_seconds: u32,
 }
 
-fn default_health_timeout() -> u32 { 5 }
-fn default_health_attempts() -> u32 { 10 }
-fn default_health_delay() -> u32 { 2 }
-fn default_schema() -> u32 { 1 }
-fn default_keep_releases() -> u32 { 5 }
+fn default_health_timeout() -> u32 {
+    5
+}
+fn default_health_attempts() -> u32 {
+    10
+}
+fn default_health_delay() -> u32 {
+    2
+}
+fn default_schema() -> u32 {
+    1
+}
+fn default_keep_releases() -> u32 {
+    5
+}
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct RawAppConfig {
@@ -243,13 +259,20 @@ impl ValidationPolicy {
             ));
         }
 
+        let name = name.ok_or_else(|| {
+            RipuhError::Message("application validation lost the parsed app name".to_owned())
+        })?;
+        let service_user = service_user.ok_or_else(|| {
+            RipuhError::Message("application validation lost the parsed service user".to_owned())
+        })?;
+
         Ok(AppConfig {
             schema: raw.schema,
-            name: name.expect("validated name missing"),
+            name,
             description: raw.description,
             install_root: raw.install_root,
             entrypoint: raw.entrypoint,
-            service_user: service_user.expect("validated service user missing"),
+            service_user,
             environment_file: raw.environment_file,
             keep_releases: raw.keep_releases,
             health: raw.health,

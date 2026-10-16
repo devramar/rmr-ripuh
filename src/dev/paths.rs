@@ -1,3 +1,5 @@
+//! Workstation-local RIPUH paths and private-key permission checks.
+
 use super::model::HostProfileName;
 use crate::deploy_keys::DeployIdentityName;
 use crate::error::{io_error, Result, RipuhError};
@@ -56,7 +58,11 @@ fn default_config_root() -> Result<PathBuf> {
     std::env::var_os("APPDATA")
         .map(PathBuf::from)
         .map(|p| p.join("ripuh"))
-        .ok_or_else(|| RipuhError::Message("APPDATA is not set; cannot determine ripuhdev configuration directory".to_owned()))
+        .ok_or_else(|| {
+            RipuhError::Message(
+                "APPDATA is not set; cannot determine ripuhdev configuration directory".to_owned(),
+            )
+        })
 }
 
 #[cfg(not(windows))]
@@ -67,7 +73,11 @@ fn default_config_root() -> Result<PathBuf> {
     std::env::var_os("HOME")
         .map(PathBuf::from)
         .map(|p| p.join(".config/ripuh"))
-        .ok_or_else(|| RipuhError::Message("HOME is not set; cannot determine ripuhdev configuration directory".to_owned()))
+        .ok_or_else(|| {
+            RipuhError::Message(
+                "HOME is not set; cannot determine ripuhdev configuration directory".to_owned(),
+            )
+        })
 }
 
 pub fn secure_dir(path: &Path) -> Result<()> {
@@ -82,7 +92,8 @@ pub fn secure_file(path: &Path) -> Result<()> {
 #[cfg(unix)]
 fn set_mode(path: &Path, mode: u32) -> Result<()> {
     use std::os::unix::fs::PermissionsExt;
-    fs::set_permissions(path, fs::Permissions::from_mode(mode)).map_err(|e| io_error(path, e))
+    fs::set_permissions(path, fs::Permissions::from_mode(mode))
+        .map_err(|error| io_error(path, error))
 }
 
 #[cfg(not(unix))]
@@ -92,7 +103,10 @@ fn set_mode(_path: &Path, _mode: u32) -> Result<()> {
 
 pub fn verify_private_key_permissions(path: &Path) -> Result<()> {
     if !path.is_file() {
-        return Err(RipuhError::Message(format!("deployment private key is missing: {}", path.display())));
+        return Err(RipuhError::Message(format!(
+            "deployment private key is missing: {}",
+            path.display()
+        )));
     }
     verify_platform_private_key_permissions(path)
 }
@@ -100,7 +114,11 @@ pub fn verify_private_key_permissions(path: &Path) -> Result<()> {
 #[cfg(unix)]
 fn verify_platform_private_key_permissions(path: &Path) -> Result<()> {
     use std::os::unix::fs::PermissionsExt;
-    let mode = fs::metadata(path).map_err(|e| io_error(path, e))?.permissions().mode() & 0o777;
+    let mode = fs::metadata(path)
+        .map_err(|error| io_error(path, error))?
+        .permissions()
+        .mode()
+        & 0o777;
     if mode & 0o077 != 0 {
         return Err(RipuhError::Validation(format!(
             "deployment private key {} is accessible by group/other users (mode {:o}); expected 0600",

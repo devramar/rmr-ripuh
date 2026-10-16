@@ -1,8 +1,17 @@
+//! Human-facing VM/operator CLI.
+//!
+//! This layer parses intent and delegates to validated domain services. It should stay
+//! deliberately boring: application, deployment, hook, updater, and edge algorithms live
+//! in their owning modules rather than accumulating inside command dispatch.
+
 use crate::app::{AppManager, AppName, AppRegistry, RawAppConfig, ValidationPolicy};
 use crate::config::RipuhPaths;
-use crate::doctor::{run_doctor, CheckLevel};
-use crate::deployment::{read_checksum_file, AppStateStore, ArtifactName, HealthChecker, HttpHealthChecker, ReleaseId, ReleaseStore};
 use crate::deploy_keys::{DeployIdentityName, DeployKeyRegistry};
+use crate::deployment::{
+    read_checksum_file, AppStateStore, ArtifactName, HealthChecker, HttpHealthChecker,
+    ReleaseId, ReleaseStore,
+};
+use crate::doctor::{run_doctor, CheckLevel};
 use crate::edge::{EdgeHost, EdgeManager, EdgeRouteRegistry, RawEdgeRoute, TlsMode};
 use crate::error::{Result, RipuhError};
 use crate::hooks::{HookId, HookRegistry};
@@ -10,11 +19,11 @@ use crate::install::{InstallOptions, Installer};
 use crate::platform::LogOptions;
 use crate::privilege::{PrivilegedClient, PrivilegedServiceManager};
 use crate::uninstall::{UninstallOptions, Uninstaller};
-use crate::util::command::ProcessCommandRunner;
+use crate::util::command::{CommandRunner, ProcessCommandRunner};
 use clap::{Args, Parser, Subcommand};
 use std::ffi::OsString;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[derive(Parser, Debug)]
 #[command(name = "ripuh", about = "Ramar IP Update Handler", version = crate::VERSION)]
@@ -47,7 +56,7 @@ enum Command {
     Updater(UpdaterArgs),
     /// Manage first-class Nginx edge routes and automatic TLS.
     Edge(EdgeArgs),
-    /// Application command in the form: ripuh <app> <command>
+    /// Application command in the form: ripuh <app> <command>.
     #[command(external_subcommand)]
     App(Vec<OsString>),
 }
@@ -56,22 +65,30 @@ enum Command {
 struct InstallArgs {
     /// Optional module-only install: nginx or auto-tls.
     module: Option<String>,
-    #[arg(long)] deploy_authorized_key: Option<PathBuf>,
-    #[arg(long)] deploy_identity: Option<String>,
-    #[arg(long)] skip_system_upgrade: bool,
-    #[arg(long)] non_interactive: bool,
+    #[arg(long)]
+    deploy_authorized_key: Option<PathBuf>,
+    #[arg(long)]
+    deploy_identity: Option<String>,
+    #[arg(long)]
+    skip_system_upgrade: bool,
+    #[arg(long)]
+    non_interactive: bool,
     /// Install the optional Nginx edge module during base bootstrap.
-    #[arg(long)] nginx: bool,
+    #[arg(long)]
+    nginx: bool,
     /// Install automatic TLS during base bootstrap (implies Nginx).
-    #[arg(long)] auto_tls: bool,
+    #[arg(long)]
+    auto_tls: bool,
     /// ACME account email for auto-tls.
-    #[arg(long, alias = "tls-email")] email: Option<String>,
+    #[arg(long, alias = "tls-email")]
+    email: Option<String>,
 }
 
 #[derive(Args, Debug)]
 struct UninstallArgs {
     /// Also stop/remove managed app units and delete RIPUH config, releases and state.
-    #[arg(long)] purge: bool,
+    #[arg(long)]
+    purge: bool,
 }
 
 #[derive(Args, Debug)]
@@ -94,24 +111,44 @@ struct AddArgs {
 }
 
 #[derive(Args, Debug)]
-struct RemoveArgs { app: String }
+struct RemoveArgs {
+    app: String,
+}
 
 #[derive(Args, Debug)]
-struct UpdaterArgs { #[command(subcommand)] command: UpdaterCommand }
+struct UpdaterArgs {
+    #[command(subcommand)]
+    command: UpdaterCommand,
+}
+
 #[derive(Subcommand, Debug)]
-enum UpdaterCommand { Status, Process }
+enum UpdaterCommand {
+    Status,
+    Process,
+}
 
 #[derive(Args, Debug)]
-struct EdgeArgs { #[command(subcommand)] command: EdgeCommand }
+struct EdgeArgs {
+    #[command(subcommand)]
+    command: EdgeCommand,
+}
+
 #[derive(Subcommand, Debug)]
 enum EdgeCommand {
     Status,
     Routes,
-    Route { #[command(subcommand)] command: EdgeRouteCommand },
+    Route {
+        #[command(subcommand)]
+        command: EdgeRouteCommand,
+    },
     Test,
     Reload,
-    Tls { #[command(subcommand)] command: EdgeTlsCommand },
+    Tls {
+        #[command(subcommand)]
+        command: EdgeTlsCommand,
+    },
 }
+
 #[derive(Subcommand, Debug)]
 enum EdgeRouteCommand {
     Add(EdgeRouteArgs),
@@ -119,38 +156,80 @@ enum EdgeRouteCommand {
     Show { host: String },
     Remove { host: String },
 }
+
 #[derive(Args, Debug)]
 struct EdgeRouteArgs {
     host: String,
-    #[arg(long)] app: String,
-    #[arg(long)] upstream: String,
-    #[arg(long, default_value = "none")] tls: String,
+    #[arg(long)]
+    app: String,
+    #[arg(long)]
+    upstream: String,
+    #[arg(long, default_value = "none")]
+    tls: String,
 }
-#[derive(Subcommand, Debug)]
-enum EdgeTlsCommand { Issue { host: String }, Renew { #[arg(long)] dry_run: bool } }
 
+#[derive(Subcommand, Debug)]
+enum EdgeTlsCommand {
+    Issue { host: String },
+    Renew {
+        #[arg(long)]
+        dry_run: bool,
+    },
+}
 
 #[derive(Args, Debug)]
-struct DeployKeysArgs { #[command(subcommand)] command: DeployKeysCommand }
+struct DeployKeysArgs {
+    #[command(subcommand)]
+    command: DeployKeysCommand,
+}
+
 #[derive(Subcommand, Debug)]
 enum DeployKeysCommand {
     List,
-    Add { identity: String, public_key: PathBuf },
-    Remove { identity: String },
+    Add {
+        identity: String,
+        public_key: PathBuf,
+    },
+    Remove {
+        identity: String,
+    },
 }
 
 #[derive(Args, Debug)]
-struct HooksArgs { #[command(subcommand)] command: HooksCommand }
+struct HooksArgs {
+    #[command(subcommand)]
+    command: HooksCommand,
+}
 
 #[derive(Subcommand, Debug)]
 enum HooksCommand {
     List,
-    Show { id: String },
-    Add { script: PathBuf, #[arg(long)] event: String, #[arg(long)] app: Option<String>, #[arg(long, default_value_t = 0)] order: i32, #[arg(long, default_value_t = 30)] timeout: u32 },
-    Remove { id: String },
-    Enable { id: String },
-    Disable { id: String },
-    Test { id: String },
+    Show {
+        id: String,
+    },
+    Add {
+        script: PathBuf,
+        #[arg(long)]
+        event: String,
+        #[arg(long)]
+        app: Option<String>,
+        #[arg(long, default_value_t = 0)]
+        order: i32,
+        #[arg(long, default_value_t = 30)]
+        timeout: u32,
+    },
+    Remove {
+        id: String,
+    },
+    Enable {
+        id: String,
+    },
+    Disable {
+        id: String,
+    },
+    Test {
+        id: String,
+    },
 }
 
 #[derive(Parser, Debug)]
@@ -180,7 +259,6 @@ enum AppCommand {
     /// Apply release-retention policy immediately.
     Prune,
 }
-
 
 #[derive(Args, Debug)]
 struct DeployArgs {
@@ -216,77 +294,13 @@ pub fn run() -> Result<()> {
 
     match cli.command {
         Command::Version => println!("ripuh {}", crate::VERSION),
-        Command::Install(args) => {
-            let installer = Installer::production(&runner);
-            match args.module.as_deref() {
-                None => installer.install(&InstallOptions {
-                    deploy_authorized_key: args.deploy_authorized_key,
-                    deploy_identity: args.deploy_identity,
-                    skip_system_upgrade: args.skip_system_upgrade,
-                    non_interactive: args.non_interactive,
-                    nginx: args.nginx || args.auto_tls,
-                    auto_tls: args.auto_tls,
-                    tls_email: args.email,
-                })?,
-                Some("nginx") => installer.install_nginx_module()?,
-                Some("auto-tls") => {
-                    let email = args.email.as_deref().ok_or_else(|| RipuhError::Validation("`ripuh install auto-tls` requires --email".to_owned()))?;
-                    installer.install_auto_tls_module(email)?;
-                }
-                Some(other) => return Err(RipuhError::Validation(format!("unknown install module '{other}'; expected nginx or auto-tls"))),
-            }
-        },
-        Command::Uninstall(args) => Uninstaller::production(&runner).uninstall(UninstallOptions { purge: args.purge })?,
-        Command::Doctor => {
-            let report = run_doctor(&runner, &paths)?;
-            for check in &report.checks {
-                let label = match check.level {
-                    CheckLevel::Ok => "OK",
-                    CheckLevel::Warn => "WARN",
-                    CheckLevel::Error => "ERROR",
-                };
-                println!("[{label}] {}", check.message);
-            }
-            println!();
-            if report.healthy() { println!("Result: healthy"); } else { println!("Result: errors detected"); }
+        Command::Install(args) => run_install(args, &runner)?,
+        Command::Uninstall(args) => {
+            Uninstaller::production(&runner).uninstall(UninstallOptions { purge: args.purge })?;
         }
+        Command::Doctor => run_doctor_command(&runner, &paths)?,
         Command::List => print_list(manager.list()?),
-        Command::Add(args) => {
-            let raw = build_add_config(&paths, args)?;
-            // Validate before asking for sudo. ripuh-priv repeats validation against trusted paths.
-            let validated = ValidationPolicy::production(&paths).validate(raw.clone())?;
-            if validated.name.as_str() != raw.name {
-                return Err(RipuhError::Validation("application name changed during validation".to_owned()));
-            }
-            privileged.install_app(&raw)?;
-            println!("registered {}", validated.name);
-        }
-        Command::Hooks(args) => run_hooks(args, &paths, &privileged)?,
-        Command::DeployKeys(args) => match args.command {
-            DeployKeysCommand::List => {
-                let keys=DeployKeyRegistry::new(paths.clone()).list()?;
-                if keys.is_empty(){println!("no deployment identities authorised");}
-                for key in keys { println!("{:<24} {}", key.identity, key.key_type); }
-            }
-            DeployKeysCommand::Add{identity,public_key} => {
-                let identity=DeployIdentityName::parse(identity)?;
-                let bytes=fs::read(&public_key).map_err(|e|crate::error::io_error(&public_key,e))?;
-                privileged.deploy_key_add(&identity,bytes)?;
-                println!("authorised deployment identity {identity}");
-            }
-            DeployKeysCommand::Remove{identity} => {
-                let identity=DeployIdentityName::parse(identity)?;
-                privileged.deploy_key_remove(&identity)?;
-                println!("removed deployment identity {identity}");
-            }
-        },
-        Command::Updater(args) => match args.command {
-            // Ingress directories stay private to deploy/updater; status crosses the same
-            // constrained helper boundary rather than weakening directory permissions.
-            UpdaterCommand::Status => privileged.updater_status()?,
-            UpdaterCommand::Process => privileged.updater_process()?,
-        },
-        Command::Edge(args) => run_edge(args, &paths, &runner, &privileged)?,
+        Command::Add(args) => run_add(args, &paths, &privileged)?,
         Command::Remove(args) => {
             let name = AppName::parse(args.app)?;
             // Fail early without prompting for sudo when the app does not exist.
@@ -294,12 +308,124 @@ pub fn run() -> Result<()> {
             privileged.remove_app(name.as_str())?;
             println!("removed {name}");
         }
+        Command::Hooks(args) => run_hooks(args, &paths, &privileged)?,
+        Command::DeployKeys(args) => run_deploy_keys(args, &paths, &privileged)?,
+        Command::Updater(args) => match args.command {
+            // Ingress directories remain private to deploy/updater. Status crosses the
+            // same constrained helper instead of weakening filesystem permissions.
+            UpdaterCommand::Status => privileged.updater_status()?,
+            UpdaterCommand::Process => privileged.updater_process()?,
+        },
+        Command::Edge(args) => run_edge(args, &paths, &runner, &privileged)?,
         Command::App(args) => run_app_command(args, &paths, &registry, &manager, &privileged)?,
     }
     Ok(())
 }
 
-fn run_edge<R: crate::util::command::CommandRunner>(
+fn run_install<R: CommandRunner>(args: InstallArgs, runner: &R) -> Result<()> {
+    let installer = Installer::production(runner);
+    match args.module.as_deref() {
+        None => installer.install(&InstallOptions {
+            deploy_authorized_key: args.deploy_authorized_key,
+            deploy_identity: args.deploy_identity,
+            skip_system_upgrade: args.skip_system_upgrade,
+            non_interactive: args.non_interactive,
+            nginx: args.nginx || args.auto_tls,
+            auto_tls: args.auto_tls,
+            tls_email: args.email,
+        }),
+        Some("nginx") => installer.install_nginx_module(),
+        Some("auto-tls") => {
+            let email = args.email.as_deref().ok_or_else(|| {
+                RipuhError::Validation("`ripuh install auto-tls` requires --email".to_owned())
+            })?;
+            installer.install_auto_tls_module(email)
+        }
+        Some(other) => Err(RipuhError::Validation(format!(
+            "unknown install module '{other}'; expected nginx or auto-tls"
+        ))),
+    }
+}
+
+fn run_doctor_command<R: CommandRunner>(runner: &R, paths: &RipuhPaths) -> Result<()> {
+    let report = run_doctor(runner, paths)?;
+    for check in &report.checks {
+        let label = match check.level {
+            CheckLevel::Ok => "OK",
+            CheckLevel::Warn => "WARN",
+            CheckLevel::Error => "ERROR",
+        };
+        println!("[{label}] {}", check.message);
+    }
+    println!();
+
+    if report.healthy() {
+        println!("Result: healthy");
+        Ok(())
+    } else {
+        println!("Result: errors detected");
+        Err(RipuhError::Message(
+            "ripuh doctor found host consistency errors".to_owned(),
+        ))
+    }
+}
+
+fn run_add<R: CommandRunner>(
+    args: AddArgs,
+    paths: &RipuhPaths,
+    privileged: &PrivilegedClient<R>,
+) -> Result<()> {
+    let raw = build_add_config(paths, args)?;
+
+    // Validate before asking for sudo. ripuh-priv repeats validation after crossing
+    // the privilege boundary and never trusts this preflight as authority.
+    let validated = ValidationPolicy::production(paths).validate(raw.clone())?;
+    if validated.name.as_str() != raw.name {
+        return Err(RipuhError::Validation(
+            "application name changed during validation".to_owned(),
+        ));
+    }
+
+    privileged.install_app(&raw)?;
+    println!("registered {}", validated.name);
+    Ok(())
+}
+
+fn run_deploy_keys<R: CommandRunner>(
+    args: DeployKeysArgs,
+    paths: &RipuhPaths,
+    privileged: &PrivilegedClient<R>,
+) -> Result<()> {
+    match args.command {
+        DeployKeysCommand::List => {
+            let keys = DeployKeyRegistry::new(paths.clone()).list()?;
+            if keys.is_empty() {
+                println!("no deployment identities authorised");
+            }
+            for key in keys {
+                println!("{:<24} {}", key.identity, key.key_type);
+            }
+        }
+        DeployKeysCommand::Add {
+            identity,
+            public_key,
+        } => {
+            let identity = DeployIdentityName::parse(identity)?;
+            let bytes = fs::read(&public_key)
+                .map_err(|error| crate::error::io_error(&public_key, error))?;
+            privileged.deploy_key_add(&identity, bytes)?;
+            println!("authorised deployment identity {identity}");
+        }
+        DeployKeysCommand::Remove { identity } => {
+            let identity = DeployIdentityName::parse(identity)?;
+            privileged.deploy_key_remove(&identity)?;
+            println!("removed deployment identity {identity}");
+        }
+    }
+    Ok(())
+}
+
+fn run_edge<R: CommandRunner>(
     args: EdgeArgs,
     paths: &RipuhPaths,
     runner: &R,
@@ -309,57 +435,104 @@ fn run_edge<R: crate::util::command::CommandRunner>(
     match args.command {
         EdgeCommand::Status => {
             let status = EdgeManager::new(runner, paths.clone()).status()?;
-            println!("Nginx module:    {}", if status.nginx_installed { "installed" } else { "not installed" });
-            println!("Nginx service:   {}", if status.nginx_active { "active" } else { "inactive" });
-            println!("Auto TLS module: {}", if status.auto_tls_installed { "installed" } else { "not installed" });
+            println!(
+                "Nginx module:    {}",
+                installed_label(status.nginx_installed)
+            );
+            println!(
+                "Nginx service:   {}",
+                if status.nginx_active {
+                    "active"
+                } else {
+                    "inactive"
+                }
+            );
+            println!(
+                "Auto TLS module: {}",
+                installed_label(status.auto_tls_installed)
+            );
             println!("Routes:          {}", status.routes);
         }
         EdgeCommand::Routes => {
             let routes = registry.list()?;
-            if routes.is_empty() { println!("no edge routes configured"); }
-            for route in routes { println!("{:<36} {:<20} {:<6} {}", route.host, route.app, route.tls, route.upstream); }
+            if routes.is_empty() {
+                println!("no edge routes configured");
+            }
+            for route in routes {
+                println!(
+                    "{:<36} {:<20} {:<6} {}",
+                    route.host, route.app, route.tls, route.upstream
+                );
+            }
         }
         EdgeCommand::Route { command } => match command {
-            EdgeRouteCommand::Add(a) => put_edge_route(a, false, privileged)?,
-            EdgeRouteCommand::Edit(a) => put_edge_route(a, true, privileged)?,
+            EdgeRouteCommand::Add(args) => put_edge_route(args, false, privileged)?,
+            EdgeRouteCommand::Edit(args) => put_edge_route(args, true, privileged)?,
             EdgeRouteCommand::Show { host } => {
                 let route = registry.load(&EdgeHost::parse(host)?)?;
                 print!("{}", toml::to_string_pretty(&route.to_raw())?);
             }
             EdgeRouteCommand::Remove { host } => {
-                let host = EdgeHost::parse(host)?; privileged.edge_route_remove(&host)?; println!("removed edge route {host}");
+                let host = EdgeHost::parse(host)?;
+                privileged.edge_route_remove(&host)?;
+                println!("removed edge route {host}");
             }
         },
         EdgeCommand::Test => privileged.edge_test()?,
         EdgeCommand::Reload => privileged.edge_reload()?,
         EdgeCommand::Tls { command } => match command {
-            EdgeTlsCommand::Issue { host } => { let host=EdgeHost::parse(host)?; privileged.edge_tls_issue(&host)?; println!("certificate ready for {host}"); }
+            EdgeTlsCommand::Issue { host } => {
+                let host = EdgeHost::parse(host)?;
+                privileged.edge_tls_issue(&host)?;
+                println!("certificate ready for {host}");
+            }
             EdgeTlsCommand::Renew { dry_run } => privileged.edge_tls_renew(dry_run)?,
         },
     }
     Ok(())
 }
 
-fn put_edge_route<R: crate::util::command::CommandRunner>(args: EdgeRouteArgs, replace: bool, privileged: &PrivilegedClient<R>) -> Result<()> {
+fn installed_label(installed: bool) -> &'static str {
+    if installed {
+        "installed"
+    } else {
+        "not installed"
+    }
+}
+
+fn put_edge_route<R: CommandRunner>(
+    args: EdgeRouteArgs,
+    replace: bool,
+    privileged: &PrivilegedClient<R>,
+) -> Result<()> {
     let host = EdgeHost::parse(args.host)?;
     let app = AppName::parse(args.app)?;
-    let route = RawEdgeRoute { schema: 1, host: host.to_string(), app: app.to_string(), upstream: args.upstream, tls: TlsMode::parse(&args.tls)? };
+    let route = RawEdgeRoute {
+        schema: 1,
+        host: host.to_string(),
+        app: app.to_string(),
+        upstream: args.upstream,
+        tls: TlsMode::parse(&args.tls)?,
+    };
     privileged.edge_route_put(&route, replace)?;
-    println!("{} edge route {host}", if replace { "updated" } else { "added" });
+    println!(
+        "{} edge route {host}",
+        if replace { "updated" } else { "added" }
+    );
     Ok(())
 }
 
-fn run_app_command<S: crate::platform::ServiceManager, R: crate::util::command::CommandRunner>(
+fn run_app_command<S: crate::platform::ServiceManager, R: CommandRunner>(
     args: Vec<OsString>,
-    _paths: &RipuhPaths,
+    paths: &RipuhPaths,
     registry: &AppRegistry,
     manager: &AppManager<S>,
     privileged: &PrivilegedClient<R>,
 ) -> Result<()> {
     let invocation = AppInvocation::try_parse_from(
-        std::iter::once(OsString::from("ripuh-app")).chain(args.into_iter()),
+        std::iter::once(OsString::from("ripuh-app")).chain(args),
     )
-    .map_err(|e| RipuhError::Message(e.to_string()))?;
+    .map_err(|error| RipuhError::Message(error.to_string()))?;
     let name = AppName::parse(invocation.app)?;
 
     match invocation.command {
@@ -368,35 +541,44 @@ fn run_app_command<S: crate::platform::ServiceManager, R: crate::util::command::
             let config = registry.load(&name)?;
             println!("{}: valid", config.name);
         }
-        AppCommand::Status => print_status(manager.status(&name)?, AppStateStore::new(_paths.clone()).load(&name)?),
-        AppCommand::Start => { manager.start(&name)?; println!("started {name}"); }
-        AppCommand::Stop => { manager.stop(&name)?; println!("stopped {name}"); }
-        AppCommand::Restart => { manager.restart(&name)?; println!("restarted {name}"); }
-        AppCommand::Logs(args) => manager.logs(&name, &LogOptions {
-            follow: args.follow, since: args.since, lines: args.lines,
-        })?,
-        AppCommand::Health => {
-            let app = registry.load(&name)?;
-            let result = HttpHealthChecker.check(&app)?;
-            println!("{}: {}", if result.healthy { "healthy" } else { "unhealthy" }, result.message);
-            if !result.healthy { return Err(RipuhError::Message(format!("{} health check failed", name))); }
+        AppCommand::Status => {
+            let runtime = AppStateStore::new(paths.clone()).load(&name)?;
+            print_status(manager.status(&name)?, runtime);
         }
-        AppCommand::Deploy(args) => {
-            let artifact = ArtifactName::from_archive_path(&args.artifact)?;
-            if artifact.app != name {
-                return Err(RipuhError::Validation(format!("artifact belongs to '{}' not '{}'", artifact.app, name)));
-            }
-            let checksum_path = args.checksum.unwrap_or_else(|| checksum_path_for(&args.artifact));
-            let checksum = read_checksum_file(&checksum_path)?;
-            privileged.deploy_artifact(name.as_str(), &artifact, &checksum, &args.artifact)?;
-            println!("deployed {}", artifact.release);
+        AppCommand::Start => {
+            manager.start(&name)?;
+            println!("started {name}");
         }
+        AppCommand::Stop => {
+            manager.stop(&name)?;
+            println!("stopped {name}");
+        }
+        AppCommand::Restart => {
+            manager.restart(&name)?;
+            println!("restarted {name}");
+        }
+        AppCommand::Logs(args) => manager.logs(
+            &name,
+            &LogOptions {
+                follow: args.follow,
+                since: args.since,
+                lines: args.lines,
+            },
+        )?,
+        AppCommand::Health => run_health(&name, registry)?,
+        AppCommand::Deploy(args) => run_manual_deploy(&name, args, privileged)?,
         AppCommand::Releases => {
             let app = registry.load(&name)?;
             let releases = ReleaseStore::list(&app)?;
-            if releases.is_empty() { println!("no releases installed"); }
+            if releases.is_empty() {
+                println!("no releases installed");
+            }
             for release in releases {
-                println!("{}{}", if release.current { "* " } else { "  " }, release.id);
+                println!(
+                    "{}{}",
+                    if release.current { "* " } else { "  " },
+                    release.id
+                );
             }
         }
         AppCommand::Rollback(args) => {
@@ -409,6 +591,49 @@ fn run_app_command<S: crate::platform::ServiceManager, R: crate::util::command::
             println!("pruned releases for {name}");
         }
     }
+    Ok(())
+}
+
+fn run_health(name: &AppName, registry: &AppRegistry) -> Result<()> {
+    let app = registry.load(name)?;
+    let result = HttpHealthChecker.check(&app)?;
+    println!(
+        "{}: {}",
+        if result.healthy {
+            "healthy"
+        } else {
+            "unhealthy"
+        },
+        result.message
+    );
+    if result.healthy {
+        Ok(())
+    } else {
+        Err(RipuhError::Message(format!(
+            "{name} health check failed"
+        )))
+    }
+}
+
+fn run_manual_deploy<R: CommandRunner>(
+    name: &AppName,
+    args: DeployArgs,
+    privileged: &PrivilegedClient<R>,
+) -> Result<()> {
+    let artifact = ArtifactName::from_archive_path(&args.artifact)?;
+    if artifact.app != *name {
+        return Err(RipuhError::Validation(format!(
+            "artifact belongs to '{}' not '{}'",
+            artifact.app, name
+        )));
+    }
+
+    let checksum_path = args
+        .checksum
+        .unwrap_or_else(|| checksum_path_for(&args.artifact));
+    let checksum = read_checksum_file(&checksum_path)?;
+    privileged.deploy_artifact(name.as_str(), &artifact, &checksum, &args.artifact)?;
+    println!("deployed {}", artifact.release);
     Ok(())
 }
 
@@ -425,7 +650,9 @@ fn build_add_config(paths: &RipuhPaths, args: AddArgs) -> Result<RawAppConfig> {
                 "--from cannot be combined with explicit application fields".to_owned(),
             ));
         }
-        let text = fs::read_to_string(&from).map_err(|e| crate::error::io_error(&from, e))?;
+
+        let text = fs::read_to_string(&from)
+            .map_err(|error| crate::error::io_error(&from, error))?;
         let raw: RawAppConfig = toml::from_str(&text)?;
         if raw.name != name.as_str() {
             return Err(RipuhError::Validation(format!(
@@ -444,72 +671,165 @@ fn build_add_config(paths: &RipuhPaths, args: AddArgs) -> Result<RawAppConfig> {
         schema: 1,
         name: name.to_string(),
         description: args.description.unwrap_or_default(),
-        install_root: args.install_root.unwrap_or_else(|| paths.apps_root.join(name.as_str())),
+        install_root: args
+            .install_root
+            .unwrap_or_else(|| paths.apps_root.join(name.as_str())),
         entrypoint,
         service_user,
-        environment_file: args.environment_file.unwrap_or_else(|| paths.env_dir.join(format!("{name}.env"))),
+        environment_file: args
+            .environment_file
+            .unwrap_or_else(|| paths.env_dir.join(format!("{name}.env"))),
         keep_releases: args.keep_releases.unwrap_or(5),
         health: None,
     })
 }
 
 fn print_list(statuses: Vec<crate::app::AppStatus>) {
-    println!("{:<24} {:<12} {:<12} {}", "APP", "STATE", "ENABLED", "SERVICE");
+    println!(
+        "{:<24} {:<12} {:<12} {}",
+        "APP", "STATE", "ENABLED", "SERVICE"
+    );
     for status in statuses {
+        let enabled = if status.service.unit_file_state.is_empty() {
+            "unknown"
+        } else {
+            &status.service.unit_file_state
+        };
         println!(
             "{:<24} {:<12} {:<12} {}",
             status.config.name,
             status.service.display_state(),
-            if status.service.unit_file_state.is_empty() { "unknown" } else { &status.service.unit_file_state },
+            enabled,
             status.config.service_name(),
         );
     }
 }
 
 fn print_status(status: crate::app::AppStatus, runtime: crate::deployment::AppRuntimeState) {
+    let sub_state = if status.service.sub_state.is_empty() {
+        "-"
+    } else {
+        &status.service.sub_state
+    };
+    let enabled = if status.service.unit_file_state.is_empty() {
+        "unknown"
+    } else {
+        &status.service.unit_file_state
+    };
+    let pid = status
+        .service
+        .main_pid
+        .map(|value| value.to_string())
+        .unwrap_or_else(|| "-".to_owned());
+
     println!("Application:    {}", status.config.name);
     println!("Service:        {}", status.config.service_name());
     println!("State:          {}", status.service.display_state());
-    println!("Sub-state:      {}", if status.service.sub_state.is_empty() { "-" } else { &status.service.sub_state });
-    println!("Enabled:        {}", if status.service.unit_file_state.is_empty() { "unknown" } else { &status.service.unit_file_state });
-    println!("PID:            {}", status.service.main_pid.map(|v| v.to_string()).unwrap_or_else(|| "-".to_owned()));
+    println!("Sub-state:      {sub_state}");
+    println!("Enabled:        {enabled}");
+    println!("PID:            {pid}");
     println!("Install root:   {}", status.config.install_root.display());
     println!("Working dir:    {}", status.config.working_directory().display());
     println!("Entrypoint:     {}", status.config.entrypoint.display());
-    println!("Current:        {}", runtime.current_release.as_deref().unwrap_or("-"));
-    println!("Previous:       {}", runtime.previous_release.as_deref().unwrap_or("-"));
-    println!("Last deploy:    {}", runtime.last_deployment_status.as_deref().unwrap_or("-"));
-    println!("Degraded:       {}", if runtime.degraded { "YES" } else { "no" });
-    if let Some(message) = runtime.message { println!("Deploy message: {message}"); }
+    println!(
+        "Current:        {}",
+        runtime.current_release.as_deref().unwrap_or("-")
+    );
+    println!(
+        "Previous:       {}",
+        runtime.previous_release.as_deref().unwrap_or("-")
+    );
+    println!(
+        "Last deploy:    {}",
+        runtime.last_deployment_status.as_deref().unwrap_or("-")
+    );
+    println!(
+        "Degraded:       {}",
+        if runtime.degraded { "YES" } else { "no" }
+    );
+    if let Some(message) = runtime.message {
+        println!("Deploy message: {message}");
+    }
 }
 
-
-fn checksum_path_for(artifact: &std::path::Path) -> PathBuf {
+fn checksum_path_for(artifact: &Path) -> PathBuf {
     let mut value = artifact.as_os_str().to_os_string();
     value.push(".sha256");
     PathBuf::from(value)
 }
 
-
-fn run_hooks<R: crate::util::command::CommandRunner>(args: HooksArgs, paths: &RipuhPaths, privileged: &PrivilegedClient<R>) -> Result<()> {
-    let registry=HookRegistry::new(paths.clone());
+fn run_hooks<R: CommandRunner>(
+    args: HooksArgs,
+    paths: &RipuhPaths,
+    privileged: &PrivilegedClient<R>,
+) -> Result<()> {
+    let registry = HookRegistry::new(paths.clone());
     match args.command {
         HooksCommand::List => {
-            println!("{:<38} {:<24} {:<18} {:<7} {}", "ID","EVENT","APP","ORDER","ENABLED");
-            for hook in registry.list()? { println!("{:<38} {:<24} {:<18} {:<7} {}",hook.id,hook.event,hook.app.as_ref().map(ToString::to_string).unwrap_or_else(||"*".to_owned()),hook.order,hook.enabled); }
+            println!(
+                "{:<38} {:<24} {:<18} {:<7} {}",
+                "ID", "EVENT", "APP", "ORDER", "ENABLED"
+            );
+            for hook in registry.list()? {
+                let app = hook
+                    .app
+                    .as_ref()
+                    .map(ToString::to_string)
+                    .unwrap_or_else(|| "*".to_owned());
+                println!(
+                    "{:<38} {:<24} {:<18} {:<7} {}",
+                    hook.id, hook.event, app, hook.order, hook.enabled
+                );
+            }
         }
-        HooksCommand::Show{id} => { let hook=registry.load(&HookId::parse(id)?)?; print!("{}",toml::to_string_pretty(&hook.to_raw())?); }
-        HooksCommand::Add{script,event,app,order,timeout} => {
-            let metadata=fs::metadata(&script).map_err(|e|crate::error::io_error(&script,e))?; if !metadata.is_file(){return Err(RipuhError::Validation("hook source must be a regular file".to_owned()));}
-            let bytes=fs::read(&script).map_err(|e|crate::error::io_error(&script,e))?; let app=app.map(AppName::parse).transpose()?;
-            let mut argv=vec![OsString::from("add"),OsString::from(event),OsString::from("--order"),OsString::from(order.to_string()),OsString::from("--timeout"),OsString::from(timeout.to_string())];
-            if let Some(app)=app{argv.push(OsString::from("--app"));argv.push(OsString::from(app.as_str()));}
-            let output=privileged.hook_operation(argv,Some(bytes),false)?; println!("{}",output.stdout_string());
+        HooksCommand::Show { id } => {
+            let hook = registry.load(&HookId::parse(id)?)?;
+            print!("{}", toml::to_string_pretty(&hook.to_raw())?);
         }
-        HooksCommand::Remove{id} => { privileged.hook_operation(["remove",id.as_str()],None,true)?; }
-        HooksCommand::Enable{id} => { privileged.hook_operation(["enable",id.as_str()],None,true)?; }
-        HooksCommand::Disable{id} => { privileged.hook_operation(["disable",id.as_str()],None,true)?; }
-        HooksCommand::Test{id} => { privileged.hook_operation(["test",id.as_str()],None,true)?; }
+        HooksCommand::Add {
+            script,
+            event,
+            app,
+            order,
+            timeout,
+        } => {
+            let metadata = fs::metadata(&script)
+                .map_err(|error| crate::error::io_error(&script, error))?;
+            if !metadata.is_file() {
+                return Err(RipuhError::Validation(
+                    "hook source must be a regular file".to_owned(),
+                ));
+            }
+            let bytes =
+                fs::read(&script).map_err(|error| crate::error::io_error(&script, error))?;
+            let app = app.map(AppName::parse).transpose()?;
+            let mut argv = vec![
+                OsString::from("add"),
+                OsString::from(event),
+                OsString::from("--order"),
+                OsString::from(order.to_string()),
+                OsString::from("--timeout"),
+                OsString::from(timeout.to_string()),
+            ];
+            if let Some(app) = app {
+                argv.push(OsString::from("--app"));
+                argv.push(OsString::from(app.as_str()));
+            }
+            let output = privileged.hook_operation(argv, Some(bytes), false)?;
+            println!("{}", output.stdout_string());
+        }
+        HooksCommand::Remove { id } => {
+            privileged.hook_operation(["remove", id.as_str()], None, true)?;
+        }
+        HooksCommand::Enable { id } => {
+            privileged.hook_operation(["enable", id.as_str()], None, true)?;
+        }
+        HooksCommand::Disable { id } => {
+            privileged.hook_operation(["disable", id.as_str()], None, true)?;
+        }
+        HooksCommand::Test { id } => {
+            privileged.hook_operation(["test", id.as_str()], None, true)?;
+        }
     }
     Ok(())
 }

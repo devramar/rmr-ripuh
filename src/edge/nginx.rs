@@ -1,23 +1,39 @@
+//! Nginx configuration renderer for validated RIPUH edge routes.
+//!
+//! This module is intentionally pure: it renders desired configuration but never invokes
+//! Nginx. Transactional file installation/testing/reload belongs to the edge manager.
+
 use super::{EdgeRoute, TlsMode};
 use crate::config::RipuhPaths;
+use std::path::PathBuf;
 
 pub fn certificate_exists(paths: &RipuhPaths, route: &EdgeRoute) -> bool {
-    certificate_paths(paths, route).0.is_file() && certificate_paths(paths, route).1.is_file()
+    let (fullchain, private_key) = certificate_paths(paths, route);
+    fullchain.is_file() && private_key.is_file()
 }
 
-pub fn certificate_paths(paths: &RipuhPaths, route: &EdgeRoute) -> (std::path::PathBuf, std::path::PathBuf) {
+pub fn certificate_paths(paths: &RipuhPaths, route: &EdgeRoute) -> (PathBuf, PathBuf) {
     let base = paths.certbot_root.join("live").join(route.host.as_str());
     (base.join("fullchain.pem"), base.join("privkey.pem"))
 }
 
 pub fn render(paths: &RipuhPaths, routes: &[EdgeRoute]) -> String {
-    let mut out = String::from("# Managed by RIPUH. Manual edits will be replaced.\n\nmap $http_upgrade $ripuh_connection_upgrade {\n    default upgrade;\n    '' close;\n}\n\n");
+    let mut output = String::from(
+        "# Managed by RIPUH. Manual edits will be replaced.\n\n\
+         map $http_upgrade $ripuh_connection_upgrade {\n\
+         \x20   default upgrade;\n\
+         \x20   '' close;\n\
+         }\n\n",
+    );
+
     for route in routes {
-        let has_cert = route.tls == TlsMode::Auto && certificate_exists(paths, route);
-        out.push_str(&render_http(paths, route, has_cert));
-        if has_cert { out.push_str(&render_https(paths, route)); }
+        let has_certificate = route.tls == TlsMode::Auto && certificate_exists(paths, route);
+        output.push_str(&render_http(paths, route, has_certificate));
+        if has_certificate {
+            output.push_str(&render_https(paths, route));
+        }
     }
-    out
+    output
 }
 
 fn render_http(paths: &RipuhPaths, route: &EdgeRoute, redirect: bool) -> String {
@@ -26,27 +42,58 @@ fn render_http(paths: &RipuhPaths, route: &EdgeRoute, redirect: bool) -> String 
     } else {
         proxy_block(route)
     };
+
     format!(
-        "server {{\n    listen 80;\n    listen [::]:80;\n    server_name {host};\n\n    location ^~ /.well-known/acme-challenge/ {{\n        root {webroot};\n        default_type text/plain;\n        try_files $uri =404;\n    }}\n\n    location / {{\n{action}    }}\n}}\n\n",
+        "server {{\n\
+         \x20   listen 80;\n\
+         \x20   listen [::]:80;\n\
+         \x20   server_name {host};\n\n\
+         \x20   location ^~ /.well-known/acme-challenge/ {{\n\
+         \x20       root {webroot};\n\
+         \x20       default_type text/plain;\n\
+         \x20       try_files $uri =404;\n\
+         \x20   }}\n\n\
+         \x20   location / {{\n\
+         {action}\
+         \x20   }}\n\
+         }}\n\n",
         host = route.host,
         webroot = paths.acme_webroot.display(),
     )
 }
 
 fn render_https(paths: &RipuhPaths, route: &EdgeRoute) -> String {
-    let (fullchain, private) = certificate_paths(paths, route);
+    let (fullchain, private_key) = certificate_paths(paths, route);
     format!(
-        "server {{\n    listen 443 ssl;\n    listen [::]:443 ssl;\n    server_name {host};\n\n    ssl_certificate {fullchain};\n    ssl_certificate_key {private};\n\n    location / {{\n{proxy}    }}\n}}\n\n",
+        "server {{\n\
+         \x20   listen 443 ssl;\n\
+         \x20   listen [::]:443 ssl;\n\
+         \x20   server_name {host};\n\n\
+         \x20   ssl_certificate {fullchain};\n\
+         \x20   ssl_certificate_key {private_key};\n\n\
+         \x20   location / {{\n\
+         {proxy}\
+         \x20   }}\n\
+         }}\n\n",
         host = route.host,
         fullchain = fullchain.display(),
-        private = private.display(),
+        private_key = private_key.display(),
         proxy = proxy_block(route),
     )
 }
 
 fn proxy_block(route: &EdgeRoute) -> String {
     format!(
-        "        # RIPUH app: {app}\n        proxy_pass {upstream};\n        proxy_http_version 1.1;\n        proxy_set_header Host $host;\n        proxy_set_header X-Real-IP $remote_addr;\n        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n        proxy_set_header X-Forwarded-Proto $scheme;\n        proxy_set_header Upgrade $http_upgrade;\n        proxy_set_header Connection $ripuh_connection_upgrade;\n        proxy_buffering off;\n",
+        "        # RIPUH app: {app}\n\
+         \x20       proxy_pass {upstream};\n\
+         \x20       proxy_http_version 1.1;\n\
+         \x20       proxy_set_header Host $host;\n\
+         \x20       proxy_set_header X-Real-IP $remote_addr;\n\
+         \x20       proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n\
+         \x20       proxy_set_header X-Forwarded-Proto $scheme;\n\
+         \x20       proxy_set_header Upgrade $http_upgrade;\n\
+         \x20       proxy_set_header Connection $ripuh_connection_upgrade;\n\
+         \x20       proxy_buffering off;\n",
         app = route.app,
         upstream = route.upstream,
     )

@@ -1,115 +1,226 @@
 //! Idempotent Ubuntu host bootstrap.
+//!
+//! `INSTALL` is intentionally only a shell entrypoint. Host mutation lives here so the
+//! same validated, testable implementation is used by local installs and `ripuhdev init`.
+
 mod system_files;
 
 use crate::config::RipuhPaths;
-use crate::doctor::run_doctor;
 use crate::deploy_keys::{DeployIdentityName, DeployKeyRegistry};
+use crate::doctor::{run_doctor, CheckLevel};
 use crate::edge::EdgeModuleInstaller;
-use crate::error::{io_error,Result,RipuhError};
-use crate::platform::{AptPackageManager,PackageManager,UbuntuUserManager};
-use crate::updater::{ssh,systemd};
+use crate::error::{io_error, Result, RipuhError};
+use crate::platform::{AptPackageManager, PackageManager, UbuntuUserManager};
+use crate::updater::{ssh, systemd};
 use crate::util::atomic_file::write_atomic;
-use crate::util::command::{CommandRunner,CommandSpec};
+use crate::util::command::{CommandRunner, CommandSpec};
 use std::fs;
-use std::path::{Path,PathBuf};
+use std::path::{Path, PathBuf};
 
-#[derive(Clone,Debug,Default)]
-pub struct InstallOptions{
-    pub deploy_authorized_key:Option<PathBuf>,
-    pub deploy_identity:Option<String>,
-    pub skip_system_upgrade:bool,
-    pub non_interactive:bool,
-    pub nginx:bool,
-    pub auto_tls:bool,
-    pub tls_email:Option<String>,
+#[derive(Clone, Debug, Default)]
+pub struct InstallOptions {
+    pub deploy_authorized_key: Option<PathBuf>,
+    pub deploy_identity: Option<String>,
+    pub skip_system_upgrade: bool,
+    pub non_interactive: bool,
+    pub nginx: bool,
+    pub auto_tls: bool,
+    pub tls_email: Option<String>,
 }
 
-pub struct Installer<'a,R:CommandRunner>{runner:&'a R,paths:RipuhPaths}
-impl<'a,R:CommandRunner>Installer<'a,R>{
-    pub fn production(runner:&'a R)->Self{Self{runner,paths:RipuhPaths::production()}}
-    pub fn new(runner:&'a R,paths:RipuhPaths)->Self{Self{runner,paths}}
+pub struct Installer<'a, R: CommandRunner> {
+    runner: &'a R,
+    paths: RipuhPaths,
+}
 
-    pub fn install(&self,options:&InstallOptions)->Result<()> {
-        self.ensure_root()?; self.validate_ubuntu()?;
-        let packages=AptPackageManager::new(self.runner);packages.update()?;if !options.skip_system_upgrade{packages.upgrade()?;}
-        packages.install(&["ca-certificates","openssh-server","sudo","coreutils","util-linux"])?;
+impl<'a, R: CommandRunner> Installer<'a, R> {
+    pub fn production(runner: &'a R) -> Self {
+        Self {
+            runner,
+            paths: RipuhPaths::production(),
+        }
+    }
+
+    pub fn new(runner: &'a R, paths: RipuhPaths) -> Self {
+        Self { runner, paths }
+    }
+
+    pub fn install(&self, options: &InstallOptions) -> Result<()> {
+        self.ensure_root()?;
+        self.validate_ubuntu()?;
+
+        let packages = AptPackageManager::new(self.runner);
+        packages.update()?;
+        if !options.skip_system_upgrade {
+            packages.upgrade()?;
+        }
+        packages.install(&[
+            "ca-certificates",
+            "openssh-server",
+            "sudo",
+            "coreutils",
+            "util-linux",
+        ])?;
 
         self.install_binaries()?;
-        let users=UbuntuUserManager::new(self.runner);users.ensure_named_system_user(ssh::DEPLOY_USER,"/usr/sbin/nologin")?;users.ensure_named_system_user(ssh::UPDATER_USER,"/usr/sbin/nologin")?;
+        let users = UbuntuUserManager::new(self.runner);
+        users.ensure_named_system_user(ssh::DEPLOY_USER, "/usr/sbin/nologin")?;
+        users.ensure_named_system_user(ssh::UPDATER_USER, "/usr/sbin/nologin")?;
         self.initialize_filesystem()?;
-        if let Some(key)=&options.deploy_authorized_key{
-            let identity=DeployIdentityName::parse(options.deploy_identity.clone().unwrap_or_else(||"initial".to_owned()))?;
-            DeployKeyRegistry::new(self.paths.clone()).import_file(&identity,key)?;
+
+        if let Some(key) = &options.deploy_authorized_key {
+            let identity = DeployIdentityName::parse(
+                options
+                    .deploy_identity
+                    .clone()
+                    .unwrap_or_else(|| "initial".to_owned()),
+            )?;
+            DeployKeyRegistry::new(self.paths.clone()).import_file(&identity, key)?;
         } else {
             self.migrate_legacy_deploy_keys()?;
         }
+
         self.install_sshd_policy()?;
         self.install_sudoers()?;
         self.install_updater_units()?;
+
         if options.nginx || options.auto_tls {
             EdgeModuleInstaller::new(self.runner, self.paths.clone()).install_nginx()?;
         }
         if options.auto_tls {
-            let email = options.tls_email.as_deref().ok_or_else(|| RipuhError::Validation("--tls-email is required when --auto-tls is enabled".to_owned()))?;
+            let email = options.tls_email.as_deref().ok_or_else(|| {
+                RipuhError::Validation(
+                    "--tls-email is required when --auto-tls is enabled".to_owned(),
+                )
+            })?;
             EdgeModuleInstaller::new(self.runner, self.paths.clone()).install_auto_tls(email)?;
         }
 
-        let report=run_doctor(self.runner,&self.paths)?;
-        for check in &report.checks{let level=match check.level{crate::doctor::CheckLevel::Ok=>"OK",crate::doctor::CheckLevel::Warn=>"WARN",crate::doctor::CheckLevel::Error=>"ERROR"};println!("[{level}] {}",check.message);}
-        if !report.healthy(){return Err(RipuhError::Message("installation completed but `ripuh doctor` found errors".to_owned()));}
-        if Path::new("/var/run/reboot-required").exists(){println!("[WARN] Ubuntu reports that a reboot is required; RIPUH will never reboot automatically");}
+        self.print_doctor_report()?;
+        if Path::new("/var/run/reboot-required").exists() {
+            println!(
+                "[WARN] Ubuntu reports that a reboot is required; RIPUH will never reboot automatically"
+            );
+        }
         Ok(())
     }
 
-    pub fn install_nginx_module(&self)->Result<()> {
+    pub fn install_nginx_module(&self) -> Result<()> {
         self.ensure_root()?;
         self.validate_ubuntu()?;
         EdgeModuleInstaller::new(self.runner, self.paths.clone()).install_nginx()
     }
 
-    pub fn install_auto_tls_module(&self,email:&str)->Result<()> {
+    pub fn install_auto_tls_module(&self, email: &str) -> Result<()> {
         self.ensure_root()?;
         self.validate_ubuntu()?;
         EdgeModuleInstaller::new(self.runner, self.paths.clone()).install_auto_tls(email)
     }
 
-    fn ensure_root(&self)->Result<()> {let spec=CommandSpec::new("id").arg("-u");let output=self.runner.run(&spec)?.ensure_success(&spec)?;if output.stdout_string()=="0"{Ok(())}else{Err(RipuhError::Privilege("host installation must run as root; use ./INSTALL or sudo ripuh install".to_owned()))}}
-
-    fn validate_ubuntu(&self)->Result<()> {
-        // Isolated tests do not replace /etc/os-release; production behavior intentionally
-        // checks the actual host rather than trusting configuration supplied by the caller.
-        let text=fs::read_to_string("/etc/os-release").map_err(|e|io_error("/etc/os-release",e))?;let id=os_release_value(&text,"ID").unwrap_or_default();
-        if id!="ubuntu"{return Err(RipuhError::UnsupportedPlatform(format!("RIPUH installer supports Ubuntu only; detected '{id}'")));}Ok(())
+    fn ensure_root(&self) -> Result<()> {
+        let spec = CommandSpec::new("id").arg("-u");
+        let output = self.runner.run(&spec)?.ensure_success(&spec)?;
+        if output.stdout_string() == "0" {
+            Ok(())
+        } else {
+            Err(RipuhError::Privilege(
+                "host installation must run as root; use ./INSTALL or sudo ripuh install"
+                    .to_owned(),
+            ))
+        }
     }
 
-    fn install_binaries(&self)->Result<()> {
-        let current=std::env::current_exe()?;let helper=locate_companion_helper(&current,&self.paths)?;
-        install_binary(&current,&self.paths.operator_binary)?;install_binary(&helper,&self.paths.privileged_binary)?;Ok(())
-    }
-
-    fn initialize_filesystem(&self)->Result<()> {
-        for(path,owner,group,mode)in[
-            (&self.paths.config_root,"root","root","0755"),(&self.paths.apps_dir,"root","root","0755"),(&self.paths.env_dir,"root","root","0750"),(&self.paths.hooks_dir,"root","root","0755"),(&self.paths.ssh_dir,"root","root","0755"),(&self.paths.deploy_keys_dir,"root","root","0755"),(&self.paths.modules_dir,"root","root","0755"),(&self.paths.edge_dir,"root","root","0755"),(&self.paths.edge_routes_dir,"root","root","0755"),
-            (&self.paths.apps_root,"root","root","0755"),(&self.paths.state_root,"root","root","0755"),(&self.paths.state_dir,"root","root","0755"),(&self.paths.acme_webroot,"root","root","0755"),(&self.paths.staging_dir,"root","root","0700"),(&self.paths.history_dir,"root","root","0755"),(&self.paths.locks_dir,"root","root","0755"),
-            (&self.paths.ingress_root,"root","root","0755"),(&self.paths.incoming_dir,"root","root","0755"),(&self.paths.incoming_payloads_dir,"deploy","deploy","0750"),(&self.paths.incoming_ready_dir,"deploy","deploy","0750"),(&self.paths.quarantine_dir,"root","updater","0750"),
-        ]{self.install_dir(path,owner,group,mode)?;}
+    fn validate_ubuntu(&self) -> Result<()> {
+        // Production behavior intentionally checks the real host rather than trusting a
+        // caller-supplied platform override. Test constructors isolate filesystem state but
+        // do not pretend a non-Ubuntu machine is a supported installation target.
+        let text = fs::read_to_string("/etc/os-release")
+            .map_err(|err| io_error("/etc/os-release", err))?;
+        let id = os_release_value(&text, "ID").unwrap_or_default();
+        if id != "ubuntu" {
+            return Err(RipuhError::UnsupportedPlatform(format!(
+                "RIPUH installer supports Ubuntu only; detected '{id}'"
+            )));
+        }
         Ok(())
     }
 
-    fn install_dir(&self,path:&Path,owner:&str,group:&str,mode:&str)->Result<()> {let spec=CommandSpec::new("install").args(["-d","-o",owner,"-g",group,"-m",mode]).arg(path.as_os_str());self.runner.run(&spec)?.ensure_success(&spec)?;Ok(())}
+    fn install_binaries(&self) -> Result<()> {
+        let current = std::env::current_exe()?;
+        let helper = locate_companion_helper(&current, &self.paths)?;
+        install_binary(&current, &self.paths.operator_binary)?;
+        install_binary(&helper, &self.paths.privileged_binary)
+    }
 
-
-    fn migrate_legacy_deploy_keys(&self)->Result<()> {
-        let registry=DeployKeyRegistry::new(self.paths.clone());
-        if !registry.list()?.is_empty(){return Ok(());}
-        let legacy=self.paths.ssh_dir.join("deploy_authorized_keys");
-        let text=match fs::read_to_string(&legacy){Ok(v)=>v,Err(e) if e.kind()==std::io::ErrorKind::NotFound=>return Ok(()),Err(e)=>return Err(io_error(&legacy,e))};
-        let keys:Vec<String>=text.lines().map(str::trim).filter(|l|!l.is_empty()&&!l.starts_with('#')).map(|l|l.strip_prefix("restrict ").unwrap_or(l).to_owned()).collect();
-        for(index,key)in keys.into_iter().enumerate(){let name=if index==0{"legacy".to_owned()}else{format!("legacy-{}",index+1)};registry.add_bytes(&DeployIdentityName::parse(name)?,key.as_bytes())?;}
+    fn initialize_filesystem(&self) -> Result<()> {
+        let directories = [
+            (&self.paths.config_root, "root", "root", "0755"),
+            (&self.paths.apps_dir, "root", "root", "0755"),
+            (&self.paths.env_dir, "root", "root", "0750"),
+            (&self.paths.hooks_dir, "root", "root", "0755"),
+            (&self.paths.ssh_dir, "root", "root", "0755"),
+            (&self.paths.deploy_keys_dir, "root", "root", "0755"),
+            (&self.paths.modules_dir, "root", "root", "0755"),
+            (&self.paths.edge_dir, "root", "root", "0755"),
+            (&self.paths.edge_routes_dir, "root", "root", "0755"),
+            (&self.paths.apps_root, "root", "root", "0755"),
+            (&self.paths.state_root, "root", "root", "0755"),
+            (&self.paths.state_dir, "root", "root", "0755"),
+            (&self.paths.acme_webroot, "root", "root", "0755"),
+            (&self.paths.staging_dir, "root", "root", "0700"),
+            (&self.paths.history_dir, "root", "root", "0755"),
+            (&self.paths.locks_dir, "root", "root", "0755"),
+            (&self.paths.ingress_root, "root", "root", "0755"),
+            (&self.paths.incoming_dir, "root", "root", "0755"),
+            (&self.paths.incoming_payloads_dir, "deploy", "deploy", "0750"),
+            (&self.paths.incoming_ready_dir, "deploy", "deploy", "0750"),
+            (&self.paths.quarantine_dir, "root", "updater", "0750"),
+        ];
+        for (path, owner, group, mode) in directories {
+            self.install_dir(path, owner, group, mode)?;
+        }
         Ok(())
     }
 
-    fn install_sshd_policy(&self)->Result<()> {
+    fn install_dir(&self, path: &Path, owner: &str, group: &str, mode: &str) -> Result<()> {
+        let spec = CommandSpec::new("install")
+            .args(["-d", "-o", owner, "-g", group, "-m", mode])
+            .arg(path.as_os_str());
+        self.runner.run(&spec)?.ensure_success(&spec)?;
+        Ok(())
+    }
+
+    fn migrate_legacy_deploy_keys(&self) -> Result<()> {
+        let registry = DeployKeyRegistry::new(self.paths.clone());
+        if !registry.list()?.is_empty() {
+            return Ok(());
+        }
+
+        let legacy = self.paths.ssh_dir.join("deploy_authorized_keys");
+        let text = match fs::read_to_string(&legacy) {
+            Ok(text) => text,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(err) => return Err(io_error(&legacy, err)),
+        };
+        let keys: Vec<String> = text
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty() && !line.starts_with('#'))
+            .map(|line| line.strip_prefix("restrict ").unwrap_or(line).to_owned())
+            .collect();
+
+        for (index, key) in keys.into_iter().enumerate() {
+            let name = if index == 0 {
+                "legacy".to_owned()
+            } else {
+                format!("legacy-{}", index + 1)
+            };
+            registry.add_bytes(&DeployIdentityName::parse(name)?, key.as_bytes())?;
+        }
+        Ok(())
+    }
+
+    fn install_sshd_policy(&self) -> Result<()> {
         let desired = ssh::render_sshd_dropin(&self.paths);
         let previous = fs::read(&self.paths.sshd_dropin_file).ok();
         install_with_validation(
@@ -121,39 +232,86 @@ impl<'a,R:CommandRunner>Installer<'a,R>{
         )?;
 
         let reload = CommandSpec::new("systemctl").args(["reload", "ssh"]);
-        let reload_result = self.runner.run(&reload).and_then(|output| output.ensure_success(&reload).map(|_| ()));
+        let reload_result = self
+            .runner
+            .run(&reload)
+            .and_then(|output| output.ensure_success(&reload).map(|_| ()));
         if let Err(error) = reload_result {
-            restore_optional_file(&self.paths.sshd_dropin_file, previous.as_deref(), 0o644);
+            restore_optional_file(
+                &self.paths.sshd_dropin_file,
+                previous.as_deref(),
+                0o644,
+            );
             let validate = CommandSpec::new("sshd").arg("-t");
-            let _ = self.runner.run(&validate).and_then(|output| output.ensure_success(&validate).map(|_| ()));
-            let _ = self.runner.run(&reload).and_then(|output| output.ensure_success(&reload).map(|_| ()));
+            let _ = self
+                .runner
+                .run(&validate)
+                .and_then(|output| output.ensure_success(&validate).map(|_| ()));
+            let _ = self
+                .runner
+                .run(&reload)
+                .and_then(|output| output.ensure_success(&reload).map(|_| ()));
             return Err(error);
         }
         Ok(())
     }
 
-    fn install_sudoers(&self)->Result<()> {
-        let desired=system_files::render_sudoers(&self.paths);let parent=self.paths.sudoers_file.parent().ok_or_else(||RipuhError::Message("sudoers path has no parent".to_owned()))?;fs::create_dir_all(parent).map_err(|e|io_error(parent,e))?;
-        let candidate=parent.join(".ripuh.candidate");
-        write_atomic(&candidate,desired.as_bytes(),0o440)?;
-        let spec=CommandSpec::new("visudo").args(["-cf"]).arg(candidate.as_os_str());
-        let check=self.runner.run(&spec).and_then(|output|output.ensure_success(&spec).map(|_|()));
-        if let Err(error)=check{let _=fs::remove_file(&candidate);return Err(error);}
-        fs::rename(&candidate,&self.paths.sudoers_file).map_err(|e|io_error(&self.paths.sudoers_file,e))?;Ok(())
+    fn install_sudoers(&self) -> Result<()> {
+        let desired = system_files::render_sudoers(&self.paths);
+        let parent = self.paths.sudoers_file.parent().ok_or_else(|| {
+            RipuhError::Message("sudoers path has no parent".to_owned())
+        })?;
+        fs::create_dir_all(parent).map_err(|err| io_error(parent, err))?;
+
+        let candidate = parent.join(".ripuh.candidate");
+        write_atomic(&candidate, desired.as_bytes(), 0o440)?;
+        let spec = CommandSpec::new("visudo")
+            .args(["-cf"])
+            .arg(candidate.as_os_str());
+        let check = self
+            .runner
+            .run(&spec)
+            .and_then(|output| output.ensure_success(&spec).map(|_| ()));
+        if let Err(error) = check {
+            let _ = fs::remove_file(&candidate);
+            return Err(error);
+        }
+        fs::rename(&candidate, &self.paths.sudoers_file)
+            .map_err(|err| io_error(&self.paths.sudoers_file, err))?;
+        Ok(())
     }
 
-    fn install_updater_units(&self)->Result<()> {
+    /// Replace both updater units as one recoverable operation.
+    ///
+    /// If daemon reload/activation fails, the previous files are restored before returning
+    /// the error. This keeps an interrupted upgrade from stranding a half-new control plane.
+    fn install_updater_units(&self) -> Result<()> {
         let path_unit = self.paths.systemd_unit_dir.join(systemd::UPDATER_PATH_UNIT);
-        let service_unit = self.paths.systemd_unit_dir.join(systemd::UPDATER_SERVICE_UNIT);
+        let service_unit = self
+            .paths
+            .systemd_unit_dir
+            .join(systemd::UPDATER_SERVICE_UNIT);
         let previous_path = fs::read(&path_unit).ok();
         let previous_service = fs::read(&service_unit).ok();
 
         let install_result = (|| -> Result<()> {
-            write_atomic(&path_unit, systemd::render_path_unit(&self.paths).as_bytes(), 0o644)?;
-            write_atomic(&service_unit, systemd::render_service_unit(&self.paths).as_bytes(), 0o644)?;
+            write_atomic(
+                &path_unit,
+                systemd::render_path_unit(&self.paths).as_bytes(),
+                0o644,
+            )?;
+            write_atomic(
+                &service_unit,
+                systemd::render_service_unit(&self.paths).as_bytes(),
+                0o644,
+            )?;
             let reload = CommandSpec::new("systemctl").arg("daemon-reload");
             self.runner.run(&reload)?.ensure_success(&reload)?;
-            let enable = CommandSpec::new("systemctl").args(["enable", "--now", systemd::UPDATER_PATH_UNIT]);
+            let enable = CommandSpec::new("systemctl").args([
+                "enable",
+                "--now",
+                systemd::UPDATER_PATH_UNIT,
+            ]);
             self.runner.run(&enable)?.ensure_success(&enable)?;
             Ok(())
         })();
@@ -162,45 +320,115 @@ impl<'a,R:CommandRunner>Installer<'a,R>{
             restore_optional_file(&path_unit, previous_path.as_deref(), 0o644);
             restore_optional_file(&service_unit, previous_service.as_deref(), 0o644);
             let reload = CommandSpec::new("systemctl").arg("daemon-reload");
-            let _ = self.runner.run(&reload).and_then(|output| output.ensure_success(&reload).map(|_| ()));
+            let _ = self
+                .runner
+                .run(&reload)
+                .and_then(|output| output.ensure_success(&reload).map(|_| ()));
             if previous_path.is_none() {
-                let disable = CommandSpec::new("systemctl").args(["disable", "--now", systemd::UPDATER_PATH_UNIT]);
-                let _ = self.runner.run(&disable).and_then(|output| output.ensure_success(&disable).map(|_| ()));
+                let disable = CommandSpec::new("systemctl").args([
+                    "disable",
+                    "--now",
+                    systemd::UPDATER_PATH_UNIT,
+                ]);
+                let _ = self
+                    .runner
+                    .run(&disable)
+                    .and_then(|output| output.ensure_success(&disable).map(|_| ()));
             }
             return Err(error);
         }
         Ok(())
     }
-}
 
-fn restore_optional_file(path:&Path, previous:Option<&[u8]>, mode:u32) {
-    match previous {
-        Some(bytes) => { let _ = write_atomic(path, bytes, mode); }
-        None => { let _ = fs::remove_file(path); }
+    fn print_doctor_report(&self) -> Result<()> {
+        let report = run_doctor(self.runner, &self.paths)?;
+        for check in &report.checks {
+            let level = match check.level {
+                CheckLevel::Ok => "OK",
+                CheckLevel::Warn => "WARN",
+                CheckLevel::Error => "ERROR",
+            };
+            println!("[{level}] {}", check.message);
+        }
+        if !report.healthy() {
+            return Err(RipuhError::Message(
+                "installation completed but `ripuh doctor` found errors".to_owned(),
+            ));
+        }
+        Ok(())
     }
 }
 
-fn install_binary(source:&Path,target:&Path)->Result<()> {
-    if source==target{return Ok(());}if let(Some(a),Some(b))=(source.canonicalize().ok(),target.canonicalize().ok()){if a==b{return Ok(());}}
-    let parent=target.parent().ok_or_else(||RipuhError::Message(format!("binary target has no parent: {}",target.display())))?;fs::create_dir_all(parent).map_err(|e|io_error(parent,e))?;
-    let bytes=fs::read(source).map_err(|e|io_error(source,e))?;write_atomic(target,&bytes,0o755)
+fn restore_optional_file(path: &Path, previous: Option<&[u8]>, mode: u32) {
+    match previous {
+        Some(bytes) => {
+            let _ = write_atomic(path, bytes, mode);
+        }
+        None => {
+            let _ = fs::remove_file(path);
+        }
+    }
 }
 
-fn locate_companion_helper(current:&Path,paths:&RipuhPaths)->Result<PathBuf>{
-    let sibling=current.parent().map(|p|p.join("ripuh-priv"));if let Some(path)=sibling{if path.is_file(){return Ok(path);}}
-    if paths.privileged_binary.is_file(){return Ok(paths.privileged_binary.clone());}
-    Err(RipuhError::Message(format!("could not locate companion ripuh-priv next to '{}' or at '{}'",current.display(),paths.privileged_binary.display())))
+fn install_binary(source: &Path, target: &Path) -> Result<()> {
+    if source == target {
+        return Ok(());
+    }
+    if let (Some(source), Some(target)) = (source.canonicalize().ok(), target.canonicalize().ok()) {
+        if source == target {
+            return Ok(());
+        }
+    }
+
+    let parent = target.parent().ok_or_else(|| {
+        RipuhError::Message(format!(
+            "binary target has no parent: {}",
+            target.display()
+        ))
+    })?;
+    fs::create_dir_all(parent).map_err(|err| io_error(parent, err))?;
+    let bytes = fs::read(source).map_err(|err| io_error(source, err))?;
+    write_atomic(target, &bytes, 0o755)
 }
 
-fn install_with_validation<R:CommandRunner>(runner:&R,path:&Path,bytes:&[u8],mode:u32,validation:CommandSpec)->Result<()> {
-    let previous=fs::read(path).ok();
-    write_atomic(path,bytes,mode)?;
-    let validation_result=runner.run(&validation).and_then(|output|output.ensure_success(&validation).map(|_|()));
-    if let Err(error)=validation_result{
-        match previous{Some(bytes)=>{let _=write_atomic(path,&bytes,mode);},None=>{let _=fs::remove_file(path);}}
+fn locate_companion_helper(current: &Path, paths: &RipuhPaths) -> Result<PathBuf> {
+    if let Some(sibling) = current.parent().map(|parent| parent.join("ripuh-priv")) {
+        if sibling.is_file() {
+            return Ok(sibling);
+        }
+    }
+    if paths.privileged_binary.is_file() {
+        return Ok(paths.privileged_binary.clone());
+    }
+    Err(RipuhError::Message(format!(
+        "could not locate companion ripuh-priv next to '{}' or at '{}'",
+        current.display(),
+        paths.privileged_binary.display()
+    )))
+}
+
+fn install_with_validation<R: CommandRunner>(
+    runner: &R,
+    path: &Path,
+    bytes: &[u8],
+    mode: u32,
+    validation: CommandSpec,
+) -> Result<()> {
+    let previous = fs::read(path).ok();
+    write_atomic(path, bytes, mode)?;
+    let validation_result = runner
+        .run(&validation)
+        .and_then(|output| output.ensure_success(&validation).map(|_| ()));
+    if let Err(error) = validation_result {
+        restore_optional_file(path, previous.as_deref(), mode);
         return Err(error);
     }
     Ok(())
 }
 
-fn os_release_value<'a>(text:&'a str,key:&str)->Option<&'a str>{text.lines().find_map(|line|{let(k,v)=line.split_once('=')?;(k==key).then(||v.trim_matches('"'))})}
+fn os_release_value<'a>(text: &'a str, key: &str) -> Option<&'a str> {
+    text.lines().find_map(|line| {
+        let (candidate, value) = line.split_once('=')?;
+        (candidate == key).then(|| value.trim_matches('"'))
+    })
+}

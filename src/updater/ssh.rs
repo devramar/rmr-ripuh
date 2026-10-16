@@ -1,11 +1,26 @@
+//! OpenSSH policy for the upload-only deployment account.
+
 use crate::config::RipuhPaths;
 
-pub const DEPLOY_USER:&str="deploy";
-pub const UPDATER_USER:&str="updater";
+pub const DEPLOY_USER: &str = "deploy";
 
-/// OpenSSH drop-in for an upload-only SFTP account. The user is chrooted at `/srv/ripuh`
-/// and can only reach the writable `/incoming` subtree exposed by the installer.
-pub fn render_sshd_dropin(paths:&RipuhPaths)->String{
-    let keys=paths.ssh_dir.join("deploy_authorized_keys");
-    format!("Match User {DEPLOY_USER}\n    PasswordAuthentication no\n    KbdInteractiveAuthentication no\n    PubkeyAuthentication yes\n    AuthorizedKeysFile {}\n    ChrootDirectory {}\n    ForceCommand internal-sftp -d /incoming\n    AllowTcpForwarding no\n    AllowAgentForwarding no\n    AllowStreamLocalForwarding no\n    X11Forwarding no\n    PermitTTY no\n    PermitTunnel no\nMatch all\n",keys.display(),paths.ingress_root.display())
+pub fn render_sshd_dropin(paths: &RipuhPaths, keys: &std::path::Path) -> String {
+    format!(
+        "Match User {DEPLOY_USER}\n\
+         \x20   PasswordAuthentication no\n\
+         \x20   KbdInteractiveAuthentication no\n\
+         \x20   PubkeyAuthentication yes\n\
+         \x20   AuthorizedKeysFile {}\n\
+         \x20   ChrootDirectory {}\n\
+         \x20   ForceCommand internal-sftp -d /incoming\n\
+         \x20   AllowTcpForwarding no\n\
+         \x20   AllowAgentForwarding no\n\
+         \x20   AllowStreamLocalForwarding no\n\
+         \x20   X11Forwarding no\n\
+         \x20   PermitTTY no\n\
+         \x20   PermitTunnel no\n\
+         Match all\n",
+        keys.display(),
+        paths.ingress_root.display(),
+    )
 }

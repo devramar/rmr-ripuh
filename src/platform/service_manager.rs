@@ -1,3 +1,8 @@
+//! Service-control seam used by the host CLI, deployment engine, and tests.
+//!
+//! The 1.0 implementation intentionally shells out to stable `systemctl`/`journalctl`
+//! interfaces through `CommandRunner` rather than hiding systemd behind a larger framework.
+
 use crate::app::AppConfig;
 use crate::error::Result;
 use crate::util::command::{CommandRunner, CommandSpec};
@@ -12,7 +17,11 @@ pub struct ServiceStatus {
 
 impl ServiceStatus {
     pub fn display_state(&self) -> &str {
-        if self.active_state.is_empty() { "unknown" } else { &self.active_state }
+        if self.active_state.is_empty() {
+            "unknown"
+        } else {
+            &self.active_state
+        }
     }
 }
 
@@ -71,6 +80,7 @@ impl<R: CommandRunner> ServiceManager for SystemdServiceManager<'_, R> {
                 main_pid: None,
             });
         }
+
         let mut status = ServiceStatus {
             active_state: String::new(),
             sub_state: String::new(),
@@ -78,7 +88,9 @@ impl<R: CommandRunner> ServiceManager for SystemdServiceManager<'_, R> {
             main_pid: None,
         };
         for line in output.stdout_string().lines() {
-            let Some((key, value)) = line.split_once('=') else { continue; };
+            let Some((key, value)) = line.split_once('=') else {
+                continue;
+            };
             match key {
                 "ActiveState" => status.active_state = value.to_owned(),
                 "SubState" => status.sub_state = value.to_owned(),
@@ -90,11 +102,25 @@ impl<R: CommandRunner> ServiceManager for SystemdServiceManager<'_, R> {
         Ok(status)
     }
 
-    fn start(&self, app: &AppConfig) -> Result<()> { self.mutate("start", app) }
-    fn stop(&self, app: &AppConfig) -> Result<()> { self.mutate("stop", app) }
-    fn restart(&self, app: &AppConfig) -> Result<()> { self.mutate("restart", app) }
-    fn enable(&self, app: &AppConfig) -> Result<()> { self.mutate("enable", app) }
-    fn disable(&self, app: &AppConfig) -> Result<()> { self.mutate("disable", app) }
+    fn start(&self, app: &AppConfig) -> Result<()> {
+        self.mutate("start", app)
+    }
+
+    fn stop(&self, app: &AppConfig) -> Result<()> {
+        self.mutate("stop", app)
+    }
+
+    fn restart(&self, app: &AppConfig) -> Result<()> {
+        self.mutate("restart", app)
+    }
+
+    fn enable(&self, app: &AppConfig) -> Result<()> {
+        self.mutate("enable", app)
+    }
+
+    fn disable(&self, app: &AppConfig) -> Result<()> {
+        self.mutate("disable", app)
+    }
 
     fn logs(&self, app: &AppConfig, options: &LogOptions) -> Result<()> {
         let service = app.service_name();

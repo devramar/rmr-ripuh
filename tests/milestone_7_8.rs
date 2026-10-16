@@ -1,6 +1,8 @@
 use ripuh::app::{AppName, AppRegistry, RawAppConfig};
 use ripuh::config::RipuhPaths;
-use ripuh::edge::{nginx, EdgeHost, EdgeManager, EdgeModuleInstaller, EdgeRouteRegistry, RawEdgeRoute, TlsMode};
+use ripuh::edge::{
+    nginx, EdgeHost, EdgeManager, EdgeModuleInstaller, EdgeRouteRegistry, RawEdgeRoute, TlsMode,
+};
 use ripuh::util::command::{CommandOutput, RecordingCommandRunner};
 use std::fs;
 use std::path::PathBuf;
@@ -29,16 +31,18 @@ fn nginx_module_and_route_render_transactionally() {
     EdgeModuleInstaller::new(&runner, paths.clone()).install_nginx().unwrap();
     AppRegistry::new(paths.clone()).register(raw_app(&paths)).unwrap();
 
-    let route = EdgeManager::new(&runner, paths.clone()).put(
-        RawEdgeRoute {
-            schema: 1,
-            host: "api.example.test".to_owned(),
-            app: "test-api".to_owned(),
-            upstream: "http://127.0.0.1:7248".to_owned(),
-            tls: TlsMode::None,
-        },
-        false,
-    ).unwrap();
+    let route = EdgeManager::new(&runner, paths.clone())
+        .put(
+            RawEdgeRoute {
+                schema: 1,
+                host: "api.example.test".to_owned(),
+                app: "test-api".to_owned(),
+                upstream: "http://127.0.0.1:7248".to_owned(),
+                tls: TlsMode::None,
+            },
+            false,
+        )
+        .unwrap();
     assert_eq!(route.host.as_str(), "api.example.test");
     let rendered = fs::read_to_string(&paths.nginx_config_file).unwrap();
     assert!(rendered.contains("server_name api.example.test;"));
@@ -59,18 +63,35 @@ fn failed_nginx_validation_restores_route_registry() {
         CommandOutput::success(Vec::new()),
     ]);
     let result = EdgeManager::new(&runner, paths.clone()).put(
-        RawEdgeRoute { schema: 1, host: "bad.example.test".to_owned(), app: "test-api".to_owned(), upstream: "http://127.0.0.1:7248".to_owned(), tls: TlsMode::None },
+        RawEdgeRoute {
+            schema: 1,
+            host: "bad.example.test".to_owned(),
+            app: "test-api".to_owned(),
+            upstream: "http://127.0.0.1:7248".to_owned(),
+            tls: TlsMode::None,
+        },
         false,
     );
     assert!(result.is_err());
-    assert!(EdgeRouteRegistry::new(paths).load(&EdgeHost::parse("bad.example.test").unwrap()).is_err());
+    assert!(
+        EdgeRouteRegistry::new(paths)
+            .load(&EdgeHost::parse("bad.example.test").unwrap())
+            .is_err()
+    );
 }
 
 #[test]
 fn auto_tls_render_uses_certbot_stable_paths() {
     let temp = tempdir().unwrap();
     let paths = RipuhPaths::isolated(temp.path());
-    let route = ripuh::edge::EdgeRoute::validate(RawEdgeRoute { schema: 1, host: "api.example.test".to_owned(), app: "test-api".to_owned(), upstream: "http://127.0.0.1:7248".to_owned(), tls: TlsMode::Auto }).unwrap();
+    let route = ripuh::edge::EdgeRoute::validate(RawEdgeRoute {
+        schema: 1,
+        host: "api.example.test".to_owned(),
+        app: "test-api".to_owned(),
+        upstream: "http://127.0.0.1:7248".to_owned(),
+        tls: TlsMode::Auto,
+    })
+    .unwrap();
     let base = paths.certbot_root.join("live/api.example.test");
     fs::create_dir_all(&base).unwrap();
     fs::write(base.join("fullchain.pem"), b"cert").unwrap();
@@ -97,7 +118,13 @@ fn auto_tls_install_creates_owned_renewal_units() {
 
 #[test]
 fn edge_upstream_cannot_escape_loopback() {
-    let bad = RawEdgeRoute { schema: 1, host: "api.example.test".to_owned(), app: "test-api".to_owned(), upstream: "http://10.0.0.4:7248".to_owned(), tls: TlsMode::None };
+    let bad = RawEdgeRoute {
+        schema: 1,
+        host: "api.example.test".to_owned(),
+        app: "test-api".to_owned(),
+        upstream: "http://10.0.0.4:7248".to_owned(),
+        tls: TlsMode::None,
+    };
     assert!(ripuh::edge::EdgeRoute::validate(bad).is_err());
 }
 
@@ -127,7 +154,10 @@ fn plain_uninstall_preserves_managed_data_for_replacement() {
 
     assert!(paths.apps_dir.join("kept.toml").is_file());
     assert!(paths.config_root.is_dir());
-    assert!(paths.sshd_dropin_file.is_file(), "replacement uninstall must keep deploy SSH restrictions active");
+    assert!(
+        paths.sshd_dropin_file.is_file(),
+        "replacement uninstall must keep deploy SSH restrictions active"
+    );
     assert!(!paths.operator_binary.exists());
     assert!(!paths.privileged_binary.exists());
 }
@@ -161,5 +191,10 @@ fn purge_removes_ripuh_edge_state_but_not_certbot_ca_storage_or_packages() {
     assert!(!paths.config_root.exists());
     assert!(!paths.nginx_config_file.exists());
     assert!(paths.certbot_root.join("account-state").is_file());
-    assert!(runner.calls().iter().all(|call| call.program().to_string_lossy() != "apt-get"));
+    assert!(
+        runner
+            .calls()
+            .iter()
+            .all(|call| call.program().to_string_lossy() != "apt-get")
+    );
 }

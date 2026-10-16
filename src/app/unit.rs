@@ -1,3 +1,10 @@
+//! Generated systemd application units and guarded unit-file ownership.
+//!
+//! Application units are deterministic output from validated `AppConfig`. RIPUH refuses to
+//! overwrite or remove a unit whose bytes no longer match that generated definition. The default
+//! sandbox is deliberately compatible with ordinary web/background services; JIT-sensitive
+//! restrictions such as `MemoryDenyWriteExecute` are not enabled globally.
+
 use crate::app::{AppConfig, AppName};
 use crate::error::{io_error, Result, RipuhError};
 use crate::util::atomic_file::write_atomic;
@@ -18,7 +25,10 @@ impl SystemdUnitRenderer {
             "[Unit]\nDescription=RIPUH application: {description}\nAfter=network.target\n\n\
              [Service]\nType=simple\nUser={user}\nGroup={user}\nWorkingDirectory={working}\n\
              ExecStart={executable}\nEnvironmentFile={env}\nRestart=always\nRestartSec=5\n\
-             NoNewPrivileges=true\nPrivateTmp=true\n\n[Install]\nWantedBy=multi-user.target\n",
+             NoNewPrivileges=true\nPrivateTmp=true\nPrivateDevices=true\nProtectSystem=full\nProtectHome=true\n\
+             ProtectKernelTunables=true\nProtectKernelModules=true\nProtectKernelLogs=true\n\
+             ProtectControlGroups=true\nProtectClock=true\nLockPersonality=true\nRestrictSUIDSGID=true\n\
+             RestrictRealtime=true\nRemoveIPC=true\nUMask=0077\n\n[Install]\nWantedBy=multi-user.target\n",
             user = config.service_user.as_str(),
             working = config.working_directory().display(),
             executable = config.executable_path().display(),

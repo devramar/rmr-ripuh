@@ -27,7 +27,14 @@ impl HealthChecker for HttpHealthChecker {
         for attempt in 1..=config.attempts {
             match client.get(&config.url).send() {
                 Ok(response) if response.status().is_success() => {
-                    return Ok(HealthResult { healthy: true, message: format!("HTTP {} on attempt {attempt}/{}", response.status(), config.attempts) });
+                    return Ok(HealthResult {
+                        healthy: true,
+                        message: format!(
+                            "HTTP {} on attempt {attempt}/{}",
+                            response.status(),
+                            config.attempts
+                        ),
+                    });
                 }
                 Ok(response) => {
                     last = format!("HTTP {} on attempt {attempt}/{}", response.status(), config.attempts);

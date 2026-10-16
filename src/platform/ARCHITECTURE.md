@@ -2,7 +2,7 @@
 
 ARCH_NODE:Platform Integration
 
-Platform Integration is the intentionally small seam between RIPUH domain logic and operating-system facilities. RIPUH 0.6 implements Ubuntu/systemd behavior while keeping the domain model independent of command execution details.
+Platform Integration is the intentionally small seam between RIPUH domain logic and operating-system facilities. RIPUH 1.0 implements Ubuntu/systemd behavior while keeping the domain model independent of command execution details.
 
 ## Boundary
 

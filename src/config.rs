@@ -1,3 +1,8 @@
+//! Trusted filesystem layout for RIPUH-managed host state.
+//!
+//! Production paths are fixed here. Tests inject an isolated root explicitly rather than
+//! teaching elevated code to trust environment-variable path overrides.
+
 use std::path::{Path, PathBuf};
 
 /// Trusted filesystem layout used by RIPUH.
