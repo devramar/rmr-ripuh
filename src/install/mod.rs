@@ -1,0 +1,115 @@
+//! Idempotent Ubuntu host bootstrap.
+mod system_files;
+
+use crate::config::RipuhPaths;
+use crate::doctor::run_doctor;
+use crate::error::{io_error,Result,RipuhError};
+use crate::platform::{AptPackageManager,PackageManager,UbuntuUserManager};
+use crate::updater::{ssh,systemd};
+use crate::util::atomic_file::write_atomic;
+use crate::util::command::{CommandRunner,CommandSpec};
+use std::fs;
+use std::path::{Path,PathBuf};
+
+#[derive(Clone,Debug,Default)]
+pub struct InstallOptions{
+    pub deploy_authorized_key:Option<PathBuf>,
+    pub skip_system_upgrade:bool,
+    pub non_interactive:bool,
+}
+
+pub struct Installer<'a,R:CommandRunner>{runner:&'a R,paths:RipuhPaths}
+impl<'a,R:CommandRunner>Installer<'a,R>{
+    pub fn production(runner:&'a R)->Self{Self{runner,paths:RipuhPaths::production()}}
+    pub fn new(runner:&'a R,paths:RipuhPaths)->Self{Self{runner,paths}}
+
+    pub fn install(&self,options:&InstallOptions)->Result<()> {
+        self.ensure_root()?; self.validate_ubuntu()?;
+        let packages=AptPackageManager::new(self.runner);packages.update()?;if !options.skip_system_upgrade{packages.upgrade()?;}
+        packages.install(&["ca-certificates","openssh-server","sudo","coreutils","util-linux"])?;
+
+        self.install_binaries()?;
+        let users=UbuntuUserManager::new(self.runner);users.ensure_named_system_user(ssh::DEPLOY_USER,"/usr/sbin/nologin")?;users.ensure_named_system_user(ssh::UPDATER_USER,"/usr/sbin/nologin")?;
+        self.initialize_filesystem()?;
+        if let Some(key)=&options.deploy_authorized_key{self.install_authorized_keys(key)?;}
+        self.install_sshd_policy()?;
+        self.install_sudoers()?;
+        self.install_updater_units()?;
+
+        let report=run_doctor(self.runner,&self.paths)?;
+        for check in report.checks{let level=match check.level{crate::doctor::CheckLevel::Ok=>"OK",crate::doctor::CheckLevel::Warn=>"WARN",crate::doctor::CheckLevel::Error=>"ERROR"};println!("[{level}] {}",check.message);}
+        if !report.healthy(){return Err(RipuhError::Message("installation completed but `ripuh doctor` found errors".to_owned()));}
+        if Path::new("/var/run/reboot-required").exists(){println!("[WARN] Ubuntu reports that a reboot is required; RIPUH will never reboot automatically");}
+        Ok(())
+    }
+
+    fn ensure_root(&self)->Result<()> {let spec=CommandSpec::new("id").arg("-u");let output=self.runner.run(&spec)?.ensure_success(&spec)?;if output.stdout_string()=="0"{Ok(())}else{Err(RipuhError::Privilege("host installation must run as root; use ./INSTALL or sudo ripuh install".to_owned()))}}
+
+    fn validate_ubuntu(&self)->Result<()> {
+        // Isolated tests do not replace /etc/os-release; production behavior intentionally
+        // checks the actual host rather than trusting configuration supplied by the caller.
+        let text=fs::read_to_string("/etc/os-release").map_err(|e|io_error("/etc/os-release",e))?;let id=os_release_value(&text,"ID").unwrap_or_default();
+        if id!="ubuntu"{return Err(RipuhError::UnsupportedPlatform(format!("RIPUH 0.6 installer supports Ubuntu only; detected '{id}'")));}Ok(())
+    }
+
+    fn install_binaries(&self)->Result<()> {
+        let current=std::env::current_exe()?;let helper=locate_companion_helper(&current,&self.paths)?;
+        install_binary(&current,&self.paths.operator_binary)?;install_binary(&helper,&self.paths.privileged_binary)?;Ok(())
+    }
+
+    fn initialize_filesystem(&self)->Result<()> {
+        for(path,owner,group,mode)in[
+            (&self.paths.config_root,"root","root","0755"),(&self.paths.apps_dir,"root","root","0755"),(&self.paths.env_dir,"root","root","0750"),(&self.paths.hooks_dir,"root","root","0755"),(&self.paths.ssh_dir,"root","root","0755"),
+            (&self.paths.apps_root,"root","root","0755"),(&self.paths.state_root,"root","root","0755"),(&self.paths.state_dir,"root","root","0755"),(&self.paths.staging_dir,"root","root","0700"),(&self.paths.history_dir,"root","root","0755"),(&self.paths.locks_dir,"root","root","0755"),
+            (&self.paths.ingress_root,"root","root","0755"),(&self.paths.incoming_dir,"root","root","0755"),(&self.paths.incoming_payloads_dir,"deploy","deploy","0750"),(&self.paths.incoming_ready_dir,"deploy","deploy","0750"),(&self.paths.quarantine_dir,"root","updater","0750"),
+        ]{self.install_dir(path,owner,group,mode)?;}
+        Ok(())
+    }
+
+    fn install_dir(&self,path:&Path,owner:&str,group:&str,mode:&str)->Result<()> {let spec=CommandSpec::new("install").args(["-d","-o",owner,"-g",group,"-m",mode]).arg(path.as_os_str());self.runner.run(&spec)?.ensure_success(&spec)?;Ok(())}
+
+    fn install_authorized_keys(&self,source:&Path)->Result<()> {
+        let text=fs::read_to_string(source).map_err(|e|io_error(source,e))?;validate_authorized_keys(&text)?;write_atomic(&self.paths.ssh_dir.join("deploy_authorized_keys"),text.as_bytes(),0o644)
+    }
+
+    fn install_sshd_policy(&self)->Result<()> {
+        let desired=ssh::render_sshd_dropin(&self.paths);install_with_validation(self.runner,&self.paths.sshd_dropin_file,desired.as_bytes(),0o644,CommandSpec::new("sshd").arg("-t"))?;
+        let reload=CommandSpec::new("systemctl").args(["reload","ssh"]);self.runner.run(&reload)?.ensure_success(&reload)?;Ok(())
+    }
+
+    fn install_sudoers(&self)->Result<()> {
+        let desired=system_files::render_sudoers(&self.paths);let parent=self.paths.sudoers_file.parent().ok_or_else(||RipuhError::Message("sudoers path has no parent".to_owned()))?;fs::create_dir_all(parent).map_err(|e|io_error(parent,e))?;
+        let candidate=parent.join(".ripuh.candidate");write_atomic(&candidate,desired.as_bytes(),0o440)?;let spec=CommandSpec::new("visudo").args(["-cf"]).arg(candidate.as_os_str());let check=self.runner.run(&spec)?.ensure_success(&spec);if check.is_err(){let _=fs::remove_file(&candidate);return check.map(|_|());}fs::rename(&candidate,&self.paths.sudoers_file).map_err(|e|io_error(&self.paths.sudoers_file,e))?;Ok(())
+    }
+
+    fn install_updater_units(&self)->Result<()> {
+        let path_unit=self.paths.systemd_unit_dir.join(systemd::UPDATER_PATH_UNIT);let service_unit=self.paths.systemd_unit_dir.join(systemd::UPDATER_SERVICE_UNIT);
+        write_atomic(&path_unit,systemd::render_path_unit(&self.paths).as_bytes(),0o644)?;write_atomic(&service_unit,systemd::render_service_unit(&self.paths).as_bytes(),0o644)?;
+        let reload=CommandSpec::new("systemctl").arg("daemon-reload");self.runner.run(&reload)?.ensure_success(&reload)?;
+        let enable=CommandSpec::new("systemctl").args(["enable","--now",systemd::UPDATER_PATH_UNIT]);self.runner.run(&enable)?.ensure_success(&enable)?;Ok(())
+    }
+}
+
+fn install_binary(source:&Path,target:&Path)->Result<()> {
+    if source==target{return Ok(());}if let(Some(a),Some(b))=(source.canonicalize().ok(),target.canonicalize().ok()){if a==b{return Ok(());}}
+    let parent=target.parent().ok_or_else(||RipuhError::Message(format!("binary target has no parent: {}",target.display())))?;fs::create_dir_all(parent).map_err(|e|io_error(parent,e))?;
+    let bytes=fs::read(source).map_err(|e|io_error(source,e))?;write_atomic(target,&bytes,0o755)
+}
+
+fn locate_companion_helper(current:&Path,paths:&RipuhPaths)->Result<PathBuf>{
+    let sibling=current.parent().map(|p|p.join("ripuh-priv"));if let Some(path)=sibling{if path.is_file(){return Ok(path);}}
+    if paths.privileged_binary.is_file(){return Ok(paths.privileged_binary.clone());}
+    Err(RipuhError::Message(format!("could not locate companion ripuh-priv next to '{}' or at '{}'",current.display(),paths.privileged_binary.display())))
+}
+
+fn install_with_validation<R:CommandRunner>(runner:&R,path:&Path,bytes:&[u8],mode:u32,validation:CommandSpec)->Result<()> {
+    let previous=fs::read(path).ok();write_atomic(path,bytes,mode)?;
+    if let Err(error)=runner.run(&validation)?.ensure_success(&validation){match previous{Some(bytes)=>{let _=write_atomic(path,&bytes,mode);},None=>{let _=fs::remove_file(path);}}return Err(error);}Ok(())
+}
+
+fn validate_authorized_keys(text:&str)->Result<()> {
+    let mut count=0;for line in text.lines(){let line=line.trim();if line.is_empty()||line.starts_with('#'){continue;}count+=1;let kind=line.split_whitespace().next().unwrap_or_default();if !matches!(kind,"ssh-ed25519"|"ssh-rsa"|"ecdsa-sha2-nistp256"|"ecdsa-sha2-nistp384"|"ecdsa-sha2-nistp521"|"sk-ssh-ed25519@openssh.com"|"sk-ecdsa-sha2-nistp256@openssh.com"){return Err(RipuhError::Validation(format!("unsupported/invalid SSH public key type '{kind}'")));}if line.chars().any(|c|c.is_control()){return Err(RipuhError::Validation("authorized key contains control characters".to_owned()));}}
+    if count==0{Err(RipuhError::Validation("authorized-key file does not contain a supported public key".to_owned()))}else{Ok(())}
+}
+
+fn os_release_value<'a>(text:&'a str,key:&str)->Option<&'a str>{text.lines().find_map(|line|{let(k,v)=line.split_once('=')?;(k==key).then(||v.trim_matches('"'))})}

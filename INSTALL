@@ -1,13 +1,33 @@
 #!/usr/bin/env bash
-set -euo pipefail
+set -Eeuo pipefail
+
+# RIPUH source archives and release distributions use the same entrypoint. A packaged
+# distribution has ./ripuh + ./ripuh-priv; a development checkout can use target/release.
+ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" >/dev/null 2>&1 && pwd)"
+
+for candidate in \
+    "$ROOT/ripuh" \
+    "$ROOT/target/release/ripuh" \
+    "$ROOT/target/debug/ripuh"
+do
+    if [[ -x "$candidate" ]]; then
+        companion="$(dirname -- "$candidate")/ripuh-priv"
+        if [[ ! -x "$companion" ]]; then
+            echo "error: found $candidate but companion ripuh-priv is missing beside it" >&2
+            exit 2
+        fi
+        exec sudo -- "$candidate" install "$@"
+    fi
+done
 
 cat >&2 <<'MSG'
-RIPUH bootstrap installation is intentionally not implemented in Milestones 0-1.
+error: no RIPUH binary was found.
 
-This repository already contains the production CLI and constrained ripuh-priv helper,
-but clean-host bootstrap/user/sudoers installation is Milestone 6 of the 1.0 roadmap.
+For a release distribution, keep INSTALL, ripuh and ripuh-priv in the same directory.
+For a development checkout, build first with:
 
-For development, build both binaries with:
-  cargo build
+  cargo build --release --all-targets
+
+then run ./INSTALL again.
 MSG
 exit 2

@@ -1,6 +1,6 @@
 [package]
 name = "ripuh"
-version = "0.1.0"
+version = "0.6.0"
 edition = "2024"
 description = "Ramar IP Update Handler - small-host application deployment and service management"
 license = "MIT"

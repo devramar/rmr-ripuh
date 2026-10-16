@@ -4,6 +4,7 @@ use crate::doctor::{run_doctor, CheckLevel};
 use crate::deployment::{read_checksum_file, AppStateStore, ArtifactName, HealthChecker, HttpHealthChecker, ReleaseId, ReleaseStore};
 use crate::error::{Result, RipuhError};
 use crate::hooks::{HookId, HookRegistry};
+use crate::install::{InstallOptions, Installer};
 use crate::platform::LogOptions;
 use crate::privilege::{PrivilegedClient, PrivilegedServiceManager};
 use crate::util::command::ProcessCommandRunner;
@@ -23,6 +24,8 @@ pub struct Cli {
 enum Command {
     /// Print the RIPUH version.
     Version,
+    /// Bootstrap or repair a supported Ubuntu host.
+    Install(InstallArgs),
     /// Inspect the host and RIPUH configuration without changing it.
     Doctor,
     /// List registered applications and systemd state.
@@ -38,6 +41,13 @@ enum Command {
     /// Application command in the form: ripuh <app> <command>
     #[command(external_subcommand)]
     App(Vec<OsString>),
+}
+
+#[derive(Args, Debug)]
+struct InstallArgs {
+    #[arg(long)] deploy_authorized_key: Option<PathBuf>,
+    #[arg(long)] skip_system_upgrade: bool,
+    #[arg(long)] non_interactive: bool,
 }
 
 #[derive(Args, Debug)]
@@ -144,6 +154,9 @@ pub fn run() -> Result<()> {
 
     match cli.command {
         Command::Version => println!("ripuh {}", crate::VERSION),
+        Command::Install(args) => {
+            Installer::production(&runner).install(&InstallOptions { deploy_authorized_key: args.deploy_authorized_key, skip_system_upgrade: args.skip_system_upgrade, non_interactive: args.non_interactive })?;
+        },
         Command::Doctor => {
             let report = run_doctor(&runner, &paths)?;
             for check in &report.checks {

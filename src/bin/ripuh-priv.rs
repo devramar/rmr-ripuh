@@ -8,12 +8,8 @@ use std::io::Read;
 
 #[derive(Parser, Debug)]
 #[command(name="ripuh-priv",about="RIPUH constrained privileged helper",version=ripuh::VERSION)]
-struct Cli{
-    /// Propagated semantic recursion context. Normal callers never need to set this.
-    #[arg(long,hide=true,default_value_t=0)] hook_depth:u32,
-    #[command(subcommand)] command:Command,
-}
-#[derive(Subcommand,Debug)] enum Command{Service{#[command(subcommand)]command:ServiceCommand},App{#[command(subcommand)]command:AppCommand},Deployment{#[command(subcommand)]command:DeploymentCommand},Updater{#[command(subcommand)]command:UpdaterCommand},Hook{#[command(subcommand)]command:HookCommand},Install{#[command(flatten)]args:InstallArgs}}
+struct Cli{ #[command(subcommand)] command:Command }
+#[derive(Subcommand,Debug)] enum Command{Service{#[command(subcommand)]command:ServiceCommand},App{#[command(subcommand)]command:AppCommand},Deployment{#[command(subcommand)]command:DeploymentCommand},Updater{#[command(subcommand)]command:UpdaterCommand},Hook{#[command(subcommand)]command:HookCommand}}
 #[derive(Subcommand,Debug)] enum ServiceCommand{Start{app:String},Stop{app:String},Restart{app:String},Enable{app:String},Disable{app:String}}
 #[derive(Subcommand,Debug)] enum AppCommand{Install,Remove{app:String}}
 #[derive(Subcommand,Debug)] enum DeploymentCommand{Deploy{app:String,artifact:String,checksum:String},Rollback{app:String,release:Option<String>},Prune{app:String}}
@@ -22,11 +18,10 @@ struct Cli{
     Add{event:String,#[arg(long)]app:Option<String>,#[arg(long,default_value_t=0)]order:i32,#[arg(long,default_value_t=30)]timeout:u32},
     Remove{id:String},Enable{id:String},Disable{id:String},Test{id:String},
 }
-#[derive(clap::Args,Debug)] struct InstallArgs{#[arg(long)]deploy_authorized_key:Option<std::path::PathBuf>,#[arg(long)]skip_system_upgrade:bool,#[arg(long)]non_interactive:bool}
 
 fn main(){tracing_subscriber::fmt().with_target(false).with_max_level(tracing::Level::WARN).init();if let Err(e)=run(){eprintln!("error: {e}");std::process::exit(1)}}
 fn run()->ripuh::Result<()> {
-    let cli=Cli::parse();let runner=ProcessCommandRunner;ensure_running_as_root(&runner)?;let operations=PrivilegedOperations::production(&runner,cli.hook_depth);
+    let cli=Cli::parse();let runner=ProcessCommandRunner;ensure_running_as_root(&runner)?;let hook_depth=std::env::var("RIPUH_HOOK_DEPTH").ok().and_then(|v|v.parse::<u32>().ok()).unwrap_or(0).min(32);let operations=PrivilegedOperations::production(&runner,hook_depth);
     match cli.command{
         Command::Service{command}=>{let(action,app)=match command{ServiceCommand::Start{app}=>("start",app),ServiceCommand::Stop{app}=>("stop",app),ServiceCommand::Restart{app}=>("restart",app),ServiceCommand::Enable{app}=>("enable",app),ServiceCommand::Disable{app}=>("disable",app)};operations.service_action(&AppName::parse(app)?,action)}
         Command::App{command}=>match command{AppCommand::Install=>{let mut input=String::new();std::io::stdin().read_to_string(&mut input)?;operations.install_app(toml::from_str::<RawAppConfig>(&input)?)},AppCommand::Remove{app}=>operations.remove_app(&AppName::parse(app)?)},
@@ -36,6 +31,5 @@ fn run()->ripuh::Result<()> {
             HookCommand::Remove{id}=>operations.hook_remove(&HookId::parse(id)?),HookCommand::Enable{id}=>operations.hook_set_enabled(&HookId::parse(id)?,true),HookCommand::Disable{id}=>operations.hook_set_enabled(&HookId::parse(id)?,false),HookCommand::Test{id}=>operations.hook_test(&HookId::parse(id)?),
         },
         Command::Updater{command:UpdaterCommand::Process}=>{let count=operations.process_updater()?;println!("processed {count} artifact(s)");Ok(())},
-        Command::Install{..}=>Err(ripuh::RipuhError::Message("host installation is introduced in milestone 6".to_owned())),
     }
 }
