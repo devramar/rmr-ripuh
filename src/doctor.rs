@@ -134,7 +134,7 @@ fn check_directories(checks: &mut Vec<DoctorCheck>, paths: &RipuhPaths) {
 }
 
 fn check_system_accounts<R: CommandRunner>(checks: &mut Vec<DoctorCheck>, runner: &R) {
-    for user in [ssh::DEPLOY_USER, ssh::UPDATER_USER] {
+    for user in [ssh::DEPLOY_USER, systemd::UPDATER_USER] {
         let spec = CommandSpec::new("id").args(["-u", user]);
         if runner.run(&spec).map(|output| output.is_success()).unwrap_or(false) {
             checks.push(ok(format!("system account '{user}' exists")));
@@ -195,10 +195,11 @@ fn check_control_plane<R: CommandRunner>(
         checks.push(warn("updater path unit is not active"));
     }
 
+    let authorized_keys = DeployKeyRegistry::new(paths.clone()).authorized_keys_path();
     check_exact_file(
         checks,
         &paths.sshd_dropin_file,
-        &ssh::render_sshd_dropin(paths),
+        &ssh::render_sshd_dropin(paths, &authorized_keys),
         "deploy SSH restriction drop-in",
     );
 

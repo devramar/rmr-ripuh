@@ -1,4 +1,5 @@
 use ripuh::config::RipuhPaths;
+use ripuh::deploy_keys::DeployKeyRegistry;
 use ripuh::platform::UbuntuUserManager;
 use ripuh::util::command::{CommandOutput, RecordingCommandRunner};
 
@@ -9,7 +10,8 @@ fn updater_service_and_ssh_policy_are_locked_to_fixed_paths() {
     assert!(service.contains("User=updater"));
     assert!(service.contains("/usr/local/bin/ripuh updater process"));
 
-    let ssh = ripuh::updater::ssh::render_sshd_dropin(&paths);
+    let authorized_keys = DeployKeyRegistry::new(paths.clone()).authorized_keys_path();
+    let ssh = ripuh::updater::ssh::render_sshd_dropin(&paths, &authorized_keys);
     assert!(ssh.contains("Match User deploy"));
     assert!(ssh.contains("ChrootDirectory /srv/ripuh"));
     assert!(ssh.contains("ForceCommand internal-sftp -d /incoming"));

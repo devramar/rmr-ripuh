@@ -8,6 +8,7 @@ use crate::app::{AppRegistry, SystemdUnitStore};
 use crate::config::RipuhPaths;
 use crate::edge::{module_is_installed, CERTBOT_SERVICE, CERTBOT_TIMER};
 use crate::error::{io_error, Result, RipuhError};
+use crate::updater::{ssh, systemd};
 use crate::util::command::{CommandRunner, CommandSpec};
 use std::fs;
 use std::path::Path;
@@ -140,7 +141,7 @@ impl<'a, R: CommandRunner> Uninstaller<'a, R> {
                 fs::remove_dir_all(path).map_err(|error| io_error(path, error))?;
             }
         }
-        for user in ["deploy", "updater"] {
+        for user in [ssh::DEPLOY_USER, systemd::UPDATER_USER] {
             let del = CommandSpec::new("userdel").args(["--", user]);
             let _ = self.runner.run(&del);
         }

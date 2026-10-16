@@ -2,6 +2,7 @@
 
 use crate::config::RipuhPaths;
 
+pub const UPDATER_USER: &str = "updater";
 pub const UPDATER_PATH_UNIT: &str = "ripuh-updater.path";
 pub const UPDATER_SERVICE_UNIT: &str = "ripuh-updater.service";
 
@@ -29,8 +30,8 @@ pub fn render_service_unit(paths: &RipuhPaths) -> String {
          After=network.target\n\n\
          [Service]\n\
          Type=oneshot\n\
-         User=updater\n\
-         Group=updater\n\
+         User={UPDATER_USER}\n\
+         Group={UPDATER_USER}\n\
          ExecStart={} updater process\n\
          PrivateTmp=true\n\
          PrivateDevices=true\n\

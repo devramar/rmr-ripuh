@@ -65,7 +65,7 @@ impl<'a, R: CommandRunner> Installer<'a, R> {
         self.install_binaries()?;
         let users = UbuntuUserManager::new(self.runner);
         users.ensure_named_system_user(ssh::DEPLOY_USER, "/usr/sbin/nologin")?;
-        users.ensure_named_system_user(ssh::UPDATER_USER, "/usr/sbin/nologin")?;
+        users.ensure_named_system_user(systemd::UPDATER_USER, "/usr/sbin/nologin")?;
         self.initialize_filesystem()?;
 
         if let Some(key) = &options.deploy_authorized_key {
@@ -172,9 +172,9 @@ impl<'a, R: CommandRunner> Installer<'a, R> {
             (&self.paths.locks_dir, "root", "root", "0755"),
             (&self.paths.ingress_root, "root", "root", "0755"),
             (&self.paths.incoming_dir, "root", "root", "0755"),
-            (&self.paths.incoming_payloads_dir, "deploy", "deploy", "0750"),
-            (&self.paths.incoming_ready_dir, "deploy", "deploy", "0750"),
-            (&self.paths.quarantine_dir, "root", "updater", "0750"),
+            (&self.paths.incoming_payloads_dir, ssh::DEPLOY_USER, ssh::DEPLOY_USER, "0750"),
+            (&self.paths.incoming_ready_dir, ssh::DEPLOY_USER, ssh::DEPLOY_USER, "0750"),
+            (&self.paths.quarantine_dir, "root", systemd::UPDATER_USER, "0750"),
         ];
         for (path, owner, group, mode) in directories {
             self.install_dir(path, owner, group, mode)?;
@@ -221,7 +221,8 @@ impl<'a, R: CommandRunner> Installer<'a, R> {
     }
 
     fn install_sshd_policy(&self) -> Result<()> {
-        let desired = ssh::render_sshd_dropin(&self.paths);
+        let authorized_keys = DeployKeyRegistry::new(self.paths.clone()).authorized_keys_path();
+        let desired = ssh::render_sshd_dropin(&self.paths, &authorized_keys);
         let previous = fs::read(&self.paths.sshd_dropin_file).ok();
         install_with_validation(
             self.runner,
