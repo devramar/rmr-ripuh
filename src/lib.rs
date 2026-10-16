@@ -8,6 +8,7 @@ pub mod hooks;
 pub mod platform;
 pub mod privilege;
 pub mod util;
+pub mod updater;
 
 pub use error::{Result, RipuhError};
 

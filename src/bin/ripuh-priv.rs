@@ -35,7 +35,7 @@ fn run()->ripuh::Result<()> {
             HookCommand::Add{event,app,order,timeout}=>{let mut bytes=Vec::new();std::io::stdin().read_to_end(&mut bytes)?;let app=app.map(AppName::parse).transpose()?;println!("{}",operations.hook_add(event,app,order,timeout,&bytes)?);Ok(())},
             HookCommand::Remove{id}=>operations.hook_remove(&HookId::parse(id)?),HookCommand::Enable{id}=>operations.hook_set_enabled(&HookId::parse(id)?,true),HookCommand::Disable{id}=>operations.hook_set_enabled(&HookId::parse(id)?,false),HookCommand::Test{id}=>operations.hook_test(&HookId::parse(id)?),
         },
-        Command::Updater{command:UpdaterCommand::Process}=>Err(ripuh::RipuhError::Message("updater processing is introduced in milestone 5".to_owned())),
+        Command::Updater{command:UpdaterCommand::Process}=>{let count=operations.process_updater()?;println!("processed {count} artifact(s)");Ok(())},
         Command::Install{..}=>Err(ripuh::RipuhError::Message("host installation is introduced in milestone 6".to_owned())),
     }
 }

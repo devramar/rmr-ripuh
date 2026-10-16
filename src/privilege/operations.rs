@@ -23,6 +23,9 @@ impl<'a, R: CommandRunner> PrivilegedOperations<'a, R> {
     pub fn production(runner: &'a R,hook_depth:u32) -> Self { Self { runner, paths: RipuhPaths::production(),hook_depth } }
     pub fn new(runner: &'a R, paths: RipuhPaths) -> Self { Self { runner, paths,hook_depth:0 } }
     pub fn with_hook_depth(runner:&'a R,paths:RipuhPaths,hook_depth:u32)->Self{Self{runner,paths,hook_depth}}
+    pub(crate) fn paths(&self)->&RipuhPaths{&self.paths}
+    pub(crate) fn runner(&self)->&R{self.runner}
+    pub(crate) fn hook_depth(&self)->u32{self.hook_depth}
 
     pub fn install_app(&self, raw: RawAppConfig) -> Result<()> {
         let registry = AppRegistry::new(self.paths.clone()); let config = registry.validate_raw(raw.clone())?;

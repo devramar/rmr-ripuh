@@ -33,6 +33,8 @@ enum Command {
     Remove(RemoveArgs),
     /// Manage trusted host-side lifecycle hooks.
     Hooks(HooksArgs),
+    /// Inspect or run the automatic artifact updater.
+    Updater(UpdaterArgs),
     /// Application command in the form: ripuh <app> <command>
     #[command(external_subcommand)]
     App(Vec<OsString>),
@@ -59,6 +61,11 @@ struct AddArgs {
 
 #[derive(Args, Debug)]
 struct RemoveArgs { app: String }
+
+#[derive(Args, Debug)]
+struct UpdaterArgs { #[command(subcommand)] command: UpdaterCommand }
+#[derive(Subcommand, Debug)]
+enum UpdaterCommand { Status, Process }
 
 #[derive(Args, Debug)]
 struct HooksArgs { #[command(subcommand)] command: HooksCommand }
@@ -162,6 +169,10 @@ pub fn run() -> Result<()> {
             println!("registered {}", validated.name);
         }
         Command::Hooks(args) => run_hooks(args, &paths, &privileged)?,
+        Command::Updater(args) => match args.command {
+            UpdaterCommand::Status => { let status=crate::updater::status(&paths)?; println!("Ready:       {}",status.ready);println!("Payloads:    {}",status.payloads);println!("Quarantined: {}",status.quarantined); },
+            UpdaterCommand::Process => privileged.updater_process()?,
+        },
         Command::Remove(args) => {
             let name = AppName::parse(args.app)?;
             // Fail early without prompting for sudo when the app does not exist.
