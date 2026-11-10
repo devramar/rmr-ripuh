@@ -118,6 +118,12 @@ enum HostCommand {
     Show {
         profile: String,
     },
+    /// Detect and cache the remote host platform using one-time administrator SSH access.
+    Probe {
+        profile: String,
+        #[command(flatten)]
+        admin: AdminArgs,
+    },
     Remove {
         profile: String,
         #[arg(long)]
@@ -281,6 +287,18 @@ fn run_host_command<R: ripuh::util::command::CommandRunner>(
             println!("Host:             {}:{}", profile.host, profile.port);
             println!("Deploy user:      {}", profile.deploy_user);
             println!("Default identity: {}", profile.default_identity);
+            println!(
+                "Platform:         {}",
+                profile
+                    .platform
+                    .map(|value| value.to_string())
+                    .unwrap_or_else(|| "unknown".to_owned())
+            );
+        }
+        HostCommand::Probe { profile, admin } => {
+            let name = HostProfileName::parse(profile)?;
+            let platform = dev.probe_platform(&name, &admin.access())?;
+            println!("{name}: {platform}");
         }
         HostCommand::Remove {
             profile,

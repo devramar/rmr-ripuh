@@ -4,13 +4,14 @@
 //! same validated, testable implementation is used by local installs and `ripuhdev init`.
 
 mod system_files;
+mod windows;
 
 use crate::config::RipuhPaths;
 use crate::deploy_keys::{DeployIdentityName, DeployKeyRegistry};
 use crate::doctor::{run_doctor, CheckLevel};
 use crate::edge::EdgeModuleInstaller;
 use crate::error::{io_error, Result, RipuhError};
-use crate::platform::{AptPackageManager, PackageManager, UbuntuUserManager};
+use crate::platform::{AptPackageManager, HostPlatform, PackageManager, UbuntuUserManager};
 use crate::updater::{ssh, systemd};
 use crate::util::atomic_file::write_atomic;
 use crate::util::command::{CommandRunner, CommandSpec};
@@ -46,6 +47,13 @@ impl<'a, R: CommandRunner> Installer<'a, R> {
     }
 
     pub fn install(&self, options: &InstallOptions) -> Result<()> {
+        if self.paths.platform == HostPlatform::Windows {
+            return windows::WindowsInstaller::new(self.runner, self.paths.clone()).install(options);
+        }
+        self.install_linux(options)
+    }
+
+    fn install_linux(&self, options: &InstallOptions) -> Result<()> {
         self.ensure_root()?;
         self.validate_ubuntu()?;
 
@@ -106,12 +114,22 @@ impl<'a, R: CommandRunner> Installer<'a, R> {
     }
 
     pub fn install_nginx_module(&self) -> Result<()> {
+        if self.paths.platform == HostPlatform::Windows {
+            return Err(RipuhError::UnsupportedPlatform(
+                "Windows edge installation is scheduled for W8".to_owned(),
+            ));
+        }
         self.ensure_root()?;
         self.validate_ubuntu()?;
         EdgeModuleInstaller::new(self.runner, self.paths.clone()).install_nginx()
     }
 
     pub fn install_auto_tls_module(&self, email: &str) -> Result<()> {
+        if self.paths.platform == HostPlatform::Windows {
+            return Err(RipuhError::UnsupportedPlatform(
+                "Windows automatic TLS installation is scheduled for W8".to_owned(),
+            ));
+        }
         self.ensure_root()?;
         self.validate_ubuntu()?;
         EdgeModuleInstaller::new(self.runner, self.paths.clone()).install_auto_tls(email)
@@ -371,7 +389,7 @@ fn restore_optional_file(path: &Path, previous: Option<&[u8]>, mode: u32) {
     }
 }
 
-fn install_binary(source: &Path, target: &Path) -> Result<()> {
+pub(super) fn install_binary(source: &Path, target: &Path) -> Result<()> {
     if source == target {
         return Ok(());
     }

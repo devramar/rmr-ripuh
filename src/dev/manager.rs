@@ -9,6 +9,7 @@ use super::registry::HostRegistry;
 use crate::deploy_keys::DeployIdentityName;
 use crate::deployment::{read_checksum_file, ArtifactName};
 use crate::error::{io_error, Result, RipuhError};
+use crate::platform::HostPlatform;
 use crate::util::command::{CommandRunner, CommandSpec};
 use sha2::{Digest, Sha256};
 use std::fs;
@@ -102,6 +103,37 @@ impl<'a, R: CommandRunner> RipuhDev<'a, R> {
 
     pub fn host(&self, name: &HostProfileName) -> Result<HostProfile> {
         self.registry.load(name)
+    }
+
+    /// Probe the remote administrator SSH endpoint and cache the discovered host platform.
+    ///
+    /// Linux is tested first because `uname` is side-effect free. A failed Linux probe is
+    /// followed by Windows `ver`; callers get an explicit platform result rather than making
+    /// operating-system guesses elsewhere in the workstation workflow.
+    pub fn probe_platform(
+        &self,
+        name: &HostProfileName,
+        admin: &AdminAccess,
+    ) -> Result<HostPlatform> {
+        let mut profile = self.registry.load(name)?;
+
+        let linux = self.admin_output(&profile, admin, "uname -s")?;
+        let platform = if linux.is_success() {
+            HostPlatform::parse_probe(&linux.stdout_string())?
+        } else {
+            let windows = self.admin_output(&profile, admin, "cmd.exe /d /c ver")?;
+            if !windows.is_success() {
+                return Err(RipuhError::UnsupportedPlatform(format!(
+                    "remote host '{}' answered neither the Linux nor Windows platform probe",
+                    profile.host
+                )));
+            }
+            HostPlatform::parse_probe(&windows.stdout_string())?
+        };
+
+        profile.platform = Some(platform);
+        self.registry.save(&profile)?;
+        Ok(platform)
     }
 
     pub fn add_host(
@@ -588,6 +620,23 @@ impl<'a, R: CommandRunner> RipuhDev<'a, R> {
 
     fn admin_mkdir(&self, profile: &HostProfile, admin: &AdminAccess, path: &str) -> Result<()> {
         self.admin_command(profile, admin, &format!("mkdir -m 700 {path}"), false)
+    }
+
+    fn admin_output(
+        &self,
+        profile: &HostProfile,
+        admin: &AdminAccess,
+        remote: &str,
+    ) -> Result<crate::util::command::CommandOutput> {
+        let mut spec = CommandSpec::new("ssh");
+        if let Some(port) = admin.port_override(profile) {
+            spec = spec.arg("-p").arg(port.to_string());
+        }
+        if let Some(key) = &admin.identity {
+            spec = spec.arg("-i").arg(key.as_os_str());
+        }
+        spec = spec.arg(admin.target(profile)?).arg(remote);
+        self.runner.run(&spec)
     }
 
     fn admin_command(

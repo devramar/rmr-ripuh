@@ -12,6 +12,7 @@ use crate::edge::{
 };
 use crate::error::Result;
 use crate::hooks::HookRegistry;
+use crate::platform::HostPlatform;
 use crate::updater::{ssh, systemd};
 use crate::util::command::{CommandRunner, CommandSpec};
 use crate::util::executable::find_on_path;
@@ -46,6 +47,10 @@ impl DoctorReport {
 }
 
 pub fn run_doctor<R: CommandRunner>(runner: &R, paths: &RipuhPaths) -> Result<DoctorReport> {
+    if paths.platform == HostPlatform::Windows {
+        return run_windows_doctor(runner, paths);
+    }
+
     let mut checks = Vec::new();
 
     check_platform(&mut checks);
@@ -60,6 +65,135 @@ pub fn run_doctor<R: CommandRunner>(runner: &R, paths: &RipuhPaths) -> Result<Do
     check_operational_residue(&mut checks, paths);
 
     Ok(DoctorReport { checks })
+}
+
+
+fn run_windows_doctor<R: CommandRunner>(runner: &R, paths: &RipuhPaths) -> Result<DoctorReport> {
+    let mut checks = Vec::new();
+
+    check_windows_platform(&mut checks, runner);
+    check_windows_commands(&mut checks, runner);
+    check_directories(&mut checks, paths);
+    check_windows_control_plane(&mut checks, runner, paths);
+    check_windows_registries(&mut checks, paths);
+    check_operational_residue(&mut checks, paths);
+
+    Ok(DoctorReport { checks })
+}
+
+fn check_windows_platform<R: CommandRunner>(checks: &mut Vec<DoctorCheck>, runner: &R) {
+    let spec = CommandSpec::new("powershell.exe").args([
+        "-NoLogo",
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        "[Environment]::OSVersion.Version.Build",
+    ]);
+    match runner.run(&spec) {
+        Ok(output) if output.is_success() => match output.stdout_string().parse::<u32>() {
+            Ok(build) if build >= 19044 => checks.push(ok(format!(
+                "Windows host build {build} meets the initial compatibility floor"
+            ))),
+            Ok(build) => checks.push(error(format!(
+                "Windows build {build} is below the required 19044 compatibility floor"
+            ))),
+            Err(_) => checks.push(error("Windows build number could not be parsed")),
+        },
+        Ok(_) => checks.push(error("unable to query Windows build number")),
+        Err(err) => checks.push(error(format!("unable to query Windows build number: {err}"))),
+    }
+}
+
+fn check_windows_commands<R: CommandRunner>(checks: &mut Vec<DoctorCheck>, runner: &R) {
+    for command in ["powershell.exe", "sc.exe", "icacls.exe", "ssh.exe", "sshd.exe"] {
+        let spec = CommandSpec::new("where.exe").arg(command);
+        if runner.run(&spec).map(|output| output.is_success()).unwrap_or(false) {
+            checks.push(ok(format!("required Windows command '{command}' is available")));
+        } else {
+            checks.push(error(format!(
+                "required Windows command '{command}' was not found on PATH"
+            )));
+        }
+    }
+}
+
+fn check_windows_control_plane<R: CommandRunner>(
+    checks: &mut Vec<DoctorCheck>,
+    runner: &R,
+    paths: &RipuhPaths,
+) {
+    if paths.operator_binary.is_file() {
+        checks.push(ok(format!(
+            "operator binary exists: {}",
+            paths.operator_binary.display()
+        )));
+    } else {
+        checks.push(warn(format!(
+            "operator binary is missing: {}",
+            paths.operator_binary.display()
+        )));
+    }
+
+    let sshd = CommandSpec::new("sc.exe").args(["query", "sshd"]);
+    match runner.run(&sshd) {
+        Ok(output) if output.is_success() => {
+            let text = String::from_utf8_lossy(&output.stdout);
+            if text.contains("RUNNING") {
+                checks.push(ok("Windows OpenSSH Server service is installed and running"));
+            } else if text.contains("STATE") {
+                checks.push(warn(
+                    "Windows OpenSSH Server service is installed but is not running",
+                ));
+            } else {
+                checks.push(warn("Windows OpenSSH Server service exists but state is unclear"));
+            }
+        }
+        Ok(_) => checks.push(error("Windows OpenSSH Server service is not installed")),
+        Err(err) => checks.push(error(format!(
+            "failed querying Windows OpenSSH Server service: {err}"
+        ))),
+    }
+
+    // Ripuh.Host and application SCM services intentionally arrive in W2/W3. W1 doctor
+    // reports that boundary without claiming a partially implemented service layer is broken.
+    checks.push(warn(
+        "Windows Ripuh.Host privileged broker is not installed yet (planned W3)",
+    ));
+}
+
+fn check_windows_registries(checks: &mut Vec<DoctorCheck>, paths: &RipuhPaths) {
+    match AppRegistry::new(paths.clone()).list() {
+        Ok(apps) if apps.is_empty() => checks.push(ok("application registry is readable and empty")),
+        Ok(apps) => checks.push(warn(format!(
+            "{} application config(s) validate, but Windows SCM lifecycle arrives in W2",
+            apps.len()
+        ))),
+        Err(err) => checks.push(error(format!(
+            "application registry validation failed: {err}"
+        ))),
+    }
+
+    match HookRegistry::new(paths.clone()).list() {
+        Ok(hooks) if hooks.is_empty() => checks.push(ok("trusted hook registry is readable and empty")),
+        Ok(hooks) => checks.push(warn(format!(
+            "{} trusted hook(s) validate, but Windows hook execution arrives in W7",
+            hooks.len()
+        ))),
+        Err(err) => checks.push(error(format!("hook registry validation failed: {err}"))),
+    }
+
+    match DeployKeyRegistry::new(paths.clone()).list() {
+        Ok(keys) if keys.is_empty() => checks.push(warn(
+            "no Windows deployment identities are authorised yet (planned W6)",
+        )),
+        Ok(keys) => checks.push(warn(format!(
+            "{} deployment key(s) exist; Windows OpenSSH rendering arrives in W6",
+            keys.len()
+        ))),
+        Err(err) => checks.push(error(format!(
+            "deployment key registry validation failed: {err}"
+        ))),
+    }
 }
 
 fn check_platform(checks: &mut Vec<DoctorCheck>) {
@@ -391,7 +525,7 @@ fn check_operational_residue(checks: &mut Vec<DoctorCheck>, paths: &RipuhPaths) 
         )));
     }
 
-    if Path::new("/var/run/reboot-required").exists() {
+    if paths.platform == HostPlatform::Linux && Path::new("/var/run/reboot-required").exists() {
         checks.push(warn("Ubuntu reports that a reboot is required"));
     }
 }

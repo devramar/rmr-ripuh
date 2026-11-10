@@ -11,6 +11,7 @@ import subprocess
 import tarfile
 import tempfile
 import tomllib
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -43,7 +44,9 @@ def runtime_name() -> str:
         return f"linux-{arch}"
     if system == "Darwin":
         return f"macos-{arch}"
-    raise SystemExit(f"unsupported packaging host: {system}; Windows packaging is not implemented yet")
+    if system == "Windows":
+        return f"windows-{arch}"
+    raise SystemExit(f"unsupported packaging host: {system}")
 
 
 def clean_directory(path: Path) -> None:
@@ -60,9 +63,16 @@ def cargo_version() -> str:
     return str(manifest["package"]["version"])
 
 
+def built_binary(name: str) -> Path:
+    suffix = ".exe" if platform.system() == "Windows" else ""
+    return ROOT / "target" / "release" / f"{name}{suffix}"
+
+
 def build_server(output: Path, version: str, runtime: str) -> dict[str, str]:
+    if runtime.startswith("windows-"):
+        return build_windows_server(output, version, runtime)
     if not runtime.startswith("linux-"):
-        raise SystemExit("the RIPUH VM/server product is currently packageable only on Linux")
+        raise SystemExit("the RIPUH server product is packageable on Linux or Windows only")
 
     server_dir = output / "ripuh" / version / runtime
     latest_dir = output / "ripuh" / "latest" / runtime
@@ -74,8 +84,8 @@ def build_server(output: Path, version: str, runtime: str) -> dict[str, str]:
         stage = Path(temp) / f"ripuh_{version}_{runtime}"
         stage.mkdir()
         for filename, source in [
-            ("ripuh", ROOT / "target/release/ripuh"),
-            ("ripuh-priv", ROOT / "target/release/ripuh-priv"),
+            ("ripuh", built_binary("ripuh")),
+            ("ripuh-priv", built_binary("ripuh-priv")),
             ("INSTALL", ROOT / "INSTALL"),
             ("ACCEPTANCE_UBUNTU", ROOT / "scripts/acceptance_ubuntu.sh"),
             ("README.md", ROOT / "README.md"),
@@ -115,6 +125,57 @@ def build_server(output: Path, version: str, runtime: str) -> dict[str, str]:
     }
 
 
+def build_windows_server(output: Path, version: str, runtime: str) -> dict[str, str]:
+    server_dir = output / "ripuh" / version / runtime
+    latest_dir = output / "ripuh" / "latest" / runtime
+    clean_directory(server_dir)
+    clean_directory(latest_dir)
+
+    archive_name = f"ripuh_{version}_{runtime}.zip"
+    with tempfile.TemporaryDirectory(prefix="ripuh-package-") as temp:
+        stage = Path(temp) / f"ripuh_{version}_{runtime}"
+        stage.mkdir()
+        for filename, source in [
+            ("ripuh.exe", built_binary("ripuh")),
+            ("INSTALL.ps1", ROOT / "INSTALL.ps1"),
+            ("UNINSTALL.ps1", ROOT / "UNINSTALL.ps1"),
+            ("README.md", ROOT / "README.md"),
+            ("CHANGELOG.md", ROOT / "CHANGELOG.md"),
+            ("LICENSE", ROOT / "LICENSE"),
+        ]:
+            shutil.copy2(source, stage / filename)
+        (stage / "manifest.json").write_text(
+            json.dumps(
+                {"schema": 1, "name": "ripuh", "version": version, "runtime": runtime},
+                indent=2,
+            )
+            + "\n"
+        )
+        archive = server_dir / archive_name
+        with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+            for path in stage.rglob("*"):
+                if path.is_file():
+                    zf.write(path, path.relative_to(stage.parent))
+    write_checksum(archive)
+
+    latest_archive = latest_dir / f"ripuh_latest_{runtime}.zip"
+    shutil.copy2(archive, latest_archive)
+    write_checksum(latest_archive)
+    latest_manifest = {
+        "schema": 1,
+        "name": "ripuh",
+        "version": version,
+        "runtime": runtime,
+        "artifact": f"latest/{runtime}/{latest_archive.name}",
+    }
+    (output / "ripuh" / "latest.json").write_text(json.dumps(latest_manifest, indent=2) + "\n")
+    return {
+        "version": version,
+        "runtime": runtime,
+        "artifact": str(latest_archive.relative_to(output)),
+    }
+
+
 def build_dev(output: Path, version: str, runtime: str) -> dict[str, str]:
     dev_dir = output / "ripuhdev" / version / runtime
     latest_dir = output / "ripuhdev" / "latest" / runtime
@@ -122,7 +183,7 @@ def build_dev(output: Path, version: str, runtime: str) -> dict[str, str]:
     clean_directory(latest_dir)
 
     binary = dev_dir / "ripuhdev"
-    shutil.copy2(ROOT / "target/release/ripuhdev", binary)
+    shutil.copy2(built_binary("ripuhdev"), binary)
     binary.chmod(0o755)
     write_checksum(binary)
     for script in ["install", "update", "uninstall"]:
@@ -165,14 +226,18 @@ def main() -> int:
     args = parser.parse_args()
 
     runtime = runtime_name()
-    if args.product in {"all", "ripuh"} and not runtime.startswith("linux-"):
-        raise SystemExit("--product ripuh/all currently requires a Linux packaging host; use --product ripuhdev on this platform")
-
+    if runtime.startswith("windows-") and args.product in {"all", "ripuhdev"}:
+        raise SystemExit(
+            "W1 packages the Windows RIPUH host product only; use --product ripuh. "
+            "Windows ripuhdev distribution lifecycle is not claimed yet."
+        )
     if not args.skip_build:
         if args.product == "ripuhdev":
             command = ["cargo", "build", "--release", "--bin", "ripuhdev"]
         elif args.product == "ripuh":
-            command = ["cargo", "build", "--release", "--bin", "ripuh", "--bin", "ripuh-priv"]
+            command = ["cargo", "build", "--release", "--bin", "ripuh"]
+            if runtime.startswith("linux-"):
+                command.extend(["--bin", "ripuh-priv"])
         else:
             command = ["cargo", "build", "--release", "--all-targets"]
         subprocess.run(command, cwd=ROOT, check=True)

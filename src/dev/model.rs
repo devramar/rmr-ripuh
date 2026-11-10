@@ -2,6 +2,7 @@
 
 use crate::deploy_keys::DeployIdentityName;
 use crate::error::{Result, RipuhError};
+use crate::platform::HostPlatform;
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
@@ -48,6 +49,8 @@ pub struct HostProfile {
     #[serde(default = "default_deploy_user")]
     pub deploy_user: String,
     pub default_identity: String,
+    #[serde(default)]
+    pub platform: Option<HostPlatform>,
 }
 
 fn default_port() -> u16 {
@@ -72,6 +75,7 @@ impl HostProfile {
             port,
             deploy_user: default_deploy_user(),
             default_identity: identity.as_str().to_owned(),
+            platform: None,
         };
         profile.validate()?;
         Ok(profile)

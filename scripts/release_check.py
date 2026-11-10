@@ -186,15 +186,16 @@ def main() -> int:
         python_env["PYTHONPYCACHEPREFIX"] = str(ROOT / "target/release-check-pycache")
         run([sys.executable, "-m", "py_compile", *python_scripts], env=python_env)
 
-    shell_scripts = [
-        ROOT / "INSTALL",
-        ROOT / "scripts/install",
-        ROOT / "scripts/update",
-        ROOT / "scripts/uninstall",
-        ROOT / "scripts/acceptance_ubuntu.sh",
-    ]
-    for script in shell_scripts:
-        run(["bash", "-n", str(script.relative_to(ROOT))])
+    if platform.system() != "Windows":
+        shell_scripts = [
+            ROOT / "INSTALL",
+            ROOT / "scripts/install",
+            ROOT / "scripts/update",
+            ROOT / "scripts/uninstall",
+            ROOT / "scripts/acceptance_ubuntu.sh",
+        ]
+        for script in shell_scripts:
+            run(["bash", "-n", str(script.relative_to(ROOT))])
 
     check_version_alignment(version)
 

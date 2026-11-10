@@ -4,10 +4,13 @@
 //! can reconstruct its control plane around them. `--purge` is the explicit ownership boundary
 //! for deleting RIPUH-managed workloads and data.
 
+mod windows;
+
 use crate::app::{AppRegistry, SystemdUnitStore};
 use crate::config::RipuhPaths;
 use crate::edge::{module_is_installed, CERTBOT_SERVICE, CERTBOT_TIMER};
 use crate::error::{io_error, Result, RipuhError};
+use crate::platform::HostPlatform;
 use crate::updater::{ssh, systemd};
 use crate::util::command::{CommandRunner, CommandSpec};
 use std::fs;
@@ -37,6 +40,9 @@ impl<'a, R: CommandRunner> Uninstaller<'a, R> {
     }
 
     pub fn uninstall(&self, options: UninstallOptions) -> Result<()> {
+        if self.paths.platform == HostPlatform::Windows {
+            return windows::uninstall(self.runner, &self.paths, options);
+        }
         self.ensure_root()?;
         if options.purge {
             self.purge_managed_workloads()?;
