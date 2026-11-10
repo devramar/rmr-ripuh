@@ -56,6 +56,7 @@ pub fn run_doctor<R: CommandRunner>(runner: &R, paths: &RipuhPaths) -> Result<Do
     check_platform(&mut checks);
     check_required_commands(&mut checks);
     check_directories(&mut checks, paths);
+    check_linux_directory_permissions(&mut checks, paths);
     check_system_accounts(&mut checks, runner);
     check_control_plane(&mut checks, runner, paths);
     check_deploy_keys(&mut checks, paths);
@@ -254,7 +255,9 @@ fn check_directories(checks: &mut Vec<DoctorCheck>, paths: &RipuhPaths) {
             checks.push(warn(format!("{label} does not exist: {}", path.display())));
         }
     }
+}
 
+fn check_linux_directory_permissions(checks: &mut Vec<DoctorCheck>, paths: &RipuhPaths) {
     for (path, label) in [
         (&paths.config_root, "configuration root"),
         (&paths.apps_dir, "application registry"),

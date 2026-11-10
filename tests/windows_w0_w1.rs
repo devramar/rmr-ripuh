@@ -5,6 +5,7 @@ use ripuh::doctor::{run_doctor, CheckLevel};
 use ripuh::install::{InstallOptions, Installer};
 use ripuh::platform::HostPlatform;
 use ripuh::util::command::{CommandOutput, RecordingCommandRunner};
+use std::path::Path;
 
 #[test]
 fn platform_probe_parser_distinguishes_linux_and_windows() {
@@ -22,21 +23,25 @@ fn windows_production_paths_use_program_files_and_program_data() {
 
     assert_eq!(paths.platform, HostPlatform::Windows);
     assert_eq!(
-        paths.operator_binary.to_string_lossy(),
+        windows_style(&paths.operator_binary),
         r"C:\Program Files\Ripuh\ripuh.exe"
     );
     assert_eq!(
-        paths.config_root.to_string_lossy(),
+        windows_style(&paths.config_root),
         r"C:\ProgramData\Ripuh\config"
     );
     assert_eq!(
-        paths.apps_root.to_string_lossy(),
+        windows_style(&paths.apps_root),
         r"C:\ProgramData\Ripuh\apps"
     );
     assert_eq!(
-        paths.windows_sshd_config_file.to_string_lossy(),
+        windows_style(&paths.windows_sshd_config_file),
         r"C:\ProgramData\ssh\sshd_config"
     );
+}
+
+fn windows_style(path: &Path) -> String {
+    path.to_string_lossy().replace('/', "\\")
 }
 
 #[test]
@@ -79,8 +84,14 @@ fn ripuhdev_remote_probe_is_explicit_and_cached() {
     assert_eq!(platform, HostPlatform::Windows);
     assert_eq!(dev.host(&host).unwrap().platform, Some(HostPlatform::Windows));
     let calls = runner.calls();
-    assert!(calls[0].display().ends_with("uname -s"));
-    assert!(calls[1].display().ends_with("\"cmd.exe /d /c ver\""));
+    assert_eq!(
+        calls[0].args_ref().last().unwrap().to_string_lossy(),
+        "uname -s"
+    );
+    assert_eq!(
+        calls[1].args_ref().last().unwrap().to_string_lossy(),
+        "cmd.exe /d /c ver"
+    );
 }
 
 #[test]
