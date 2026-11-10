@@ -15,16 +15,16 @@ This is a newcomer index, not a second copy of the Rust source. Start here to fi
 - `src/hooks/` — trusted copied lifecycle scripts and gate/observer dispatch.
 - `src/updater/` — restricted upload ingress, `.ready` processing, quarantine and systemd path activation.
 - `src/deploy_keys/` — named deployment public keys and generated restricted OpenSSH authorization state.
-- `src/install/` — idempotent Ubuntu host/bootstrap repair.
-- `src/edge/` — optional Nginx routing and Certbot HTTP-01 integration.
+- `src/install/` — platform-dispatched host bootstrap: full Ubuntu setup plus the Windows W1 foundation.
+- `src/edge/` — optional Linux Nginx routing and Certbot HTTP-01 integration; Windows Caddy arrives in W8.
 - `src/uninstall/` — replacement-safe control-plane removal and explicit purge.
 - `src/doctor.rs` — read-only host consistency diagnostics.
 
 ## Host integration
 
-- `src/platform/` — small `ServiceManager`, `PackageManager` and `UserManager` seams over the current Linux implementation.
+- `src/platform/` — explicit host-platform identity plus small service/package/user seams. Linux is complete; Windows is filled in milestone-by-milestone rather than hidden behind fake universal APIs.
 - `src/util/command.rs` — the shared structured `CommandSpec` / `CommandRunner` boundary. External commands are arguments, not shell strings.
-- `src/config.rs` — fixed production filesystem layout plus isolated test roots.
+- `src/config.rs` — fixed Linux/Windows production filesystem layouts plus explicit isolated platform roots for tests.
 
 ## Distribution and release gates
 

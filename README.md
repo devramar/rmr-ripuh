@@ -72,7 +72,7 @@ python3 scripts/package_release.py --product ripuh
 python3 scripts/package_release.py --product ripuhdev
 ```
 
-The VM/server product currently requires a Linux packaging host; the workstation-only `ripuhdev` product can also be packaged on macOS.
+The server product can now be packaged natively on Linux or Windows. Windows W1 emits a `windows-x64` ZIP containing `ripuh.exe`, `INSTALL.ps1`, and `UNINSTALL.ps1`; application SCM lifecycle starts in W2. The workstation-only `ripuhdev` product can also be packaged on macOS.
 
 The output is intentionally split:
 
@@ -101,6 +101,21 @@ dist/
 ```
 
 `latest/` contains copied files rather than symlinks so it works cleanly from ZIPs, object storage, or a simple static web server.
+
+
+## Windows platform status
+
+Native Windows support is being implemented against Windows 10 Enterprise LTSC 2021 x64 (build 19044) as the compatibility floor. W0/W1 are the current foundation: platform-aware paths, Windows installer/doctor, OpenSSH Server capability setup, remote platform probing, and Windows host packaging.
+
+From a Windows server distribution, run an elevated PowerShell session or simply invoke:
+
+```powershell
+.\INSTALL.ps1
+```
+
+The script elevates through UAC when necessary and delegates host mutation to `ripuh.exe install`. At W1, application SCM services, automatic ingress and Caddy are intentionally not claimed yet. See [`docs/windows-support.md`](docs/windows-support.md).
+
+`ripuhdev host probe <profile> ...` can already detect and cache whether a configured administrator SSH endpoint is Linux or Windows; fully platform-blind Windows `ripuhdev init` arrives with the restricted OpenSSH deployment flow in W6.
 
 ## Install `ripuhdev` from source
 

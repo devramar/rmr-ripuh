@@ -62,3 +62,17 @@ Then run the packaged `ACCEPTANCE_UBUNTU` script on a disposable Ubuntu VM with 
 ## Next roadmap boundary — 1.1
 
 Cryptographically signed deployments. SSH deployment identities remain transport authentication; release signing will independently authorise exact artifact bytes and release metadata.
+
+## Windows platform workstream — W0/W1
+
+Implemented on `feature/2026/11/windows-w0-w1`:
+
+- explicit Linux/Windows host-platform identity and isolated platform path fixtures;
+- Windows production paths under Program Files/ProgramData;
+- Windows Administrator/build-floor/OpenSSH bootstrap foundation;
+- Windows-aware read-only doctor with later milestones represented as warnings;
+- `ripuhdev host probe` remote platform discovery cached in host profiles;
+- native PowerShell install/uninstall wrappers and `windows-x64` server ZIP packaging;
+- Unix-only `libc` dependency gating so shared code is cleaner for Windows target checks.
+
+W2 is the next Windows boundary: SCM application lifecycle and the service-host adapter.

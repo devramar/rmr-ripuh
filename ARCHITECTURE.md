@@ -6,7 +6,7 @@ RIPUH is a small-host deployment supervisor. It owns application registration, i
 
 ## Boundary
 
-RIPUH deliberately does not become an init system, shell automation framework, container runtime, secrets manager, DNS provider, certificate authority, or workstation credential broker. Privileged host mutation is constrained through `ripuh-priv`; process lifecycle remains owned by systemd; public HTTP/TLS is delegated to Nginx; ACME certificate state is delegated to Certbot.
+RIPUH deliberately does not become an init system, shell automation framework, container runtime, secrets manager, DNS provider, certificate authority, or workstation credential broker. Host primitives remain platform-native: Linux uses systemd, `ripuh-priv`, Nginx and Certbot; the Windows roadmap maps the same product concepts to SCM, a `Ripuh.Host` broker, and Caddy rather than emulating Linux.
 
 The product is split into server-side (`ripuh`, `ripuh-priv`) and workstation-side (`ripuhdev`) components. This keeps private developer deployment keys off managed VMs and keeps administrator SSH credentials out of persistent workstation profiles.
 
@@ -24,15 +24,15 @@ RIPUH stores named deployment public keys and renders restricted OpenSSH authori
 
 ARCH_REFERENCE:Application Management
 
-RIPUH registers applications and presents lifecycle/release state through a validated domain model and per-app Unix identity.
+RIPUH registers applications and presents lifecycle/release state through a validated domain model. Linux uses per-app Unix identities; Windows will use SCM service identities/service SIDs in W2.
 
 ARCH_REFERENCE:Privileged Boundary
 
-Root-only host mutation crosses a semantic helper boundary that re-derives trusted service/path identity rather than accepting arbitrary commands from callers.
+Privileged host mutation crosses a semantic boundary that re-derives trusted service/path identity rather than accepting arbitrary commands. Linux uses `ripuh-priv`; Windows introduces the local `Ripuh.Host` broker in W3.
 
 ARCH_REFERENCE:Platform Integration
 
-Ubuntu/systemd integrations remain explicit behind small capability seams so future platform work can replace host behavior without rewriting deployment domain logic.
+Linux and Windows integrations remain explicit behind small capability seams so platform-native behavior can evolve without rewriting deployment domain logic. W0/W1 establish Windows identity, paths, bootstrap, doctor and packaging before SCM lifecycle begins in W2.
 
 ARCH_REFERENCE:Deployment Engine
 

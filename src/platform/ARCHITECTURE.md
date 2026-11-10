@@ -2,12 +2,34 @@
 
 ARCH_NODE:Platform Integration
 
-Platform Integration is the intentionally small seam between RIPUH domain logic and operating-system facilities. RIPUH 1.0 implements Ubuntu/systemd behavior while keeping the domain model independent of command execution details.
+Platform Integration is the boundary between RIPUH's shared deployment domain and native host facilities. Linux and Windows deliberately use different primitives beneath the same operator concepts; RIPUH does not model a fictional universal operating system.
 
-## Boundary
+## Shared contract
 
-The project does not attempt to model a hypothetical universal operating system. Today, Linux-specific commands such as `systemctl`, `journalctl`, `apt-get`, and `useradd` remain explicit. Natural capability seams (`CommandRunner`, `PackageManager`, `UserManager`, `ServiceManager`) are the extension points for future platforms such as Windows.
+The domain owns application configuration, artifacts, releases, health, rollback, hooks, route intent and workstation host profiles. `CommandRunner` remains the lowest-level fakeable process seam.
 
 ARCH_REFERENCE:RIPUH
 
-Domain services depend on platform capabilities rather than embedding process-spawn logic throughout the codebase.
+Platform selection is explicit through `HostPlatform` and trusted `RipuhPaths`. Tests can construct isolated Linux or Windows layouts without environment-variable path overrides.
+
+## Linux mapping
+
+- systemd / journald
+- Unix users and permissions
+- `ripuh-priv` + sudo
+- apt
+- OpenSSH SFTP
+- Nginx + Certbot
+
+## Windows mapping
+
+Windows support is being introduced by the W0–W10 parity roadmap.
+
+- W0/W1: platform identity, Program Files/ProgramData paths, Windows bootstrap/doctor, OpenSSH foundation and Windows packaging
+- W2: SCM application lifecycle
+- W3: `Ripuh.Host` privileged broker
+- W4–W7: NTFS release isolation, ingress, deployment identities, hooks and logs
+- W8: Caddy edge + automatic HTTPS
+- W9/W10: distribution parity and Windows LTSC acceptance
+
+The Windows compatibility floor is Windows 10 Enterprise LTSC 2021 x64, build 19044.
