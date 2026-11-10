@@ -192,6 +192,8 @@ def main() -> int:
             ROOT / "scripts/install",
             ROOT / "scripts/update",
             ROOT / "scripts/uninstall",
+            ROOT / "scripts/build",
+            ROOT / "scripts/check",
             ROOT / "scripts/acceptance_ubuntu.sh",
         ]
         for script in shell_scripts:

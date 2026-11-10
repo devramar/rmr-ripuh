@@ -76,3 +76,12 @@ Implemented on `feature/2026/11/windows-w0-w1`:
 - Unix-only `libc` dependency gating so shared code is cleaner for Windows target checks.
 
 W2 is the next Windows boundary: SCM application lifecycle and the service-host adapter.
+
+## Developer verification tooling
+
+The source workflow now has two canonical developer entrypoints:
+
+- `scripts/build [platform]` builds the current host by default and cross-builds `windows` x64/MSVC through `cargo-xwin` from Linux/macOS;
+- `scripts/check` cleans and short-circuits through formatting, native check/Clippy/build/tests, script syntax, Windows `cargo xwin check`, and a linked Windows cross-build.
+
+The Windows cross-target path is part of the default check on non-Windows developer hosts so target-specific warnings and platform leaks are caught before Windows milestones advance.
