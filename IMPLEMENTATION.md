@@ -28,6 +28,8 @@ This is a newcomer index, not a second copy of the Rust source. Start here to fi
 
 ## Distribution and release gates
 
+- `scripts/build` — platform-aware source build wrapper; Windows cross-builds use `cargo-xwin`.
+- `scripts/check` — short-circuiting developer gate across native quality/tests and the Windows MSVC target.
 - `scripts/package_release.py` — independent `dist/ripuh` and `dist/ripuhdev` products.
 - `scripts/install`, `update`, `uninstall` — user-local `ripuhdev` lifecycle.
 - `scripts/release_check.py` — 1.0 source/build/package release gate.

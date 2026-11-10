@@ -1,0 +1,146 @@
+#!/usr/bin/env bash
+set -uo pipefail
+
+ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." >/dev/null 2>&1 && pwd)"
+WINDOWS_TARGET="x86_64-pc-windows-msvc"
+SKIP_WINDOWS=false
+
+usage() {
+    cat <<'USAGE'
+Usage: scripts/check [--skip-windows]
+
+Runs the full local RIPUH development gate and stops on the first failure.
+On Linux/macOS, Windows target checking and linking are included by default and
+require cargo-xwin.
+
+Options:
+  --skip-windows   Skip Windows cross-target verification.
+  -h, --help       Show this help.
+USAGE
+}
+
+while (($#)); do
+    case "$1" in
+        --skip-windows)
+            SKIP_WINDOWS=true
+            shift
+            ;;
+        -h|--help)
+            usage
+            exit 0
+            ;;
+        *)
+            echo "error: unknown argument '$1'" >&2
+            usage >&2
+            exit 2
+            ;;
+    esac
+done
+
+host_platform() {
+    case "$(uname -s 2>/dev/null || true)" in
+        Linux*) printf 'linux\n' ;;
+        Darwin*) printf 'macos\n' ;;
+        MINGW*|MSYS*|CYGWIN*) printf 'windows\n' ;;
+        *) printf 'unknown\n' ;;
+    esac
+}
+
+check_script_syntax() {
+    local pycache="$ROOT/target/check-pycache"
+    mkdir -p "$pycache"
+
+    local python_files=()
+    while IFS= read -r -d '' file; do
+        python_files+=("$file")
+    done < <(find "$ROOT/scripts" -maxdepth 1 -type f -name '*.py' -print0 | sort -z)
+
+    if ((${#python_files[@]})); then
+        PYTHONPYCACHEPREFIX="$pycache" python3 -m py_compile "${python_files[@]}" || return $?
+    fi
+
+    local shell_files=(
+        "$ROOT/INSTALL"
+        "$ROOT/scripts/install"
+        "$ROOT/scripts/update"
+        "$ROOT/scripts/uninstall"
+        "$ROOT/scripts/build"
+        "$ROOT/scripts/check"
+        "$ROOT/scripts/acceptance_ubuntu.sh"
+    )
+    bash -n "${shell_files[@]}"
+}
+
+require_xwin() {
+    if command -v cargo-xwin >/dev/null 2>&1; then
+        return 0
+    fi
+    cat >&2 <<'ERROR'
+cargo-xwin is required for the Windows verification steps.
+Install it with:
+  cargo install --locked cargo-xwin
+Or rerun with --skip-windows when intentionally checking only the host platform.
+ERROR
+    return 2
+}
+
+windows_check() {
+    require_xwin || return $?
+    cargo xwin check --target "$WINDOWS_TARGET" --all-targets --all-features
+}
+
+windows_build() {
+    require_xwin || return $?
+    "$ROOT/scripts/build" windows --all-targets --all-features
+}
+
+cd "$ROOT"
+host="$(host_platform)"
+
+steps=(
+    "clean"
+    "git whitespace"
+    "format"
+    "native check"
+    "clippy"
+    "native build"
+    "native tests"
+    "script syntax"
+)
+
+if [[ "$SKIP_WINDOWS" == false && "$host" != "windows" ]]; then
+    steps+=("windows check" "windows build")
+fi
+
+step_index=0
+step_total=${#steps[@]}
+
+run_step() {
+    local name="$1"
+    shift
+    step_index=$((step_index + 1))
+    printf 'step %s [%d/%d]\n' "$name" "$step_index" "$step_total"
+    if "$@"; then
+        return 0
+    else
+        local status=$?
+        printf 'step %s [%d/%d] failed\n' "$name" "$step_index" "$step_total" >&2
+        exit "$status"
+    fi
+}
+
+run_step "clean" cargo clean
+run_step "git whitespace" git diff --check
+run_step "format" cargo fmt --all -- --check
+run_step "native check" cargo check --all-targets --all-features
+run_step "clippy" cargo clippy --all-targets --all-features -- -D warnings
+run_step "native build" "$ROOT/scripts/build" current --all-targets --all-features
+run_step "native tests" cargo test --all-targets --all-features
+run_step "script syntax" check_script_syntax
+
+if [[ "$SKIP_WINDOWS" == false && "$host" != "windows" ]]; then
+    run_step "windows check" windows_check
+    run_step "windows build" windows_build
+fi
+
+printf 'all %d checks passed\n' "$step_total"

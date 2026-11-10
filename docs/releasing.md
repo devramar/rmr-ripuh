@@ -2,6 +2,10 @@
 
 RIPUH 1.0 uses two release gates: a source/build gate and a destructive disposable-host gate.
 
+## Development gate
+
+Before the stricter release gate, `./scripts/check` is the normal local verification entrypoint. It cleans the workspace, short-circuits on the first failed step, runs native formatting/Clippy/build/tests, validates repository scripts, and on Linux/macOS also checks and links the Windows x64/MSVC target through `cargo-xwin`. `./scripts/build [platform]` is the matching platform-aware build entrypoint.
+
 ## 1. Source and distribution gate
 
 Run from a clean checkout when producing a release. `Cargo.lock` must already be generated, reviewed, and committed:

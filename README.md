@@ -43,12 +43,16 @@ See [`ARCHITECTURE.md`](ARCHITECTURE.md), [`IMPLEMENTATION.md`](IMPLEMENTATION.m
 
 ## Build, test and release gate
 
-During development:
+During development, use the repository wrappers so native and Windows cross-target behavior stay consistent:
 
 ```bash
-cargo build --all-targets
-cargo test --all-targets
+./scripts/build                         # current host
+./scripts/build windows                 # Windows x64/MSVC via cargo-xwin on Linux/macOS
+./scripts/build windows --release       # release Windows binaries
+./scripts/check                         # full local quality + cross-platform gate
 ```
+
+`scripts/check` cleans first, then short-circuits through whitespace, rustfmt, native check, Clippy, native build/tests, script syntax, Windows `cargo xwin check`, and a linked Windows cross-build. Use `--skip-windows` only when intentionally running a host-only check.
 
 Before a 1.0 release, commit the Cargo-generated `Cargo.lock`, then run the strict gate from a clean checkout:
 
@@ -289,7 +293,7 @@ Local state defaults to:
         └── devramar.pub
 ```
 
-`$XDG_CONFIG_HOME` is honoured. Windows remains a post-1.0 implementation target, but workstation/platform seams avoid hard-coding Linux into domain logic where it is unnecessary.
+`$XDG_CONFIG_HOME` is honoured. Native Windows host support is now an active implementation workstream; workstation/platform seams keep normal `ripuhdev` usage independent of the remote host OS.
 
 ## Security boundary
 

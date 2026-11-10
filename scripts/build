@@ -1,0 +1,129 @@
+#!/usr/bin/env bash
+set -uo pipefail
+
+ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." >/dev/null 2>&1 && pwd)"
+WINDOWS_TARGET="x86_64-pc-windows-msvc"
+
+usage() {
+    cat <<'USAGE'
+Usage: scripts/build [platform] [cargo build args...]
+       scripts/build --platform <platform> [cargo build args...]
+
+Platforms:
+  current   Build for the current host OS (default).
+  linux     Build natively on Linux.
+  windows   Build Windows x64/MSVC. On Linux/macOS this uses cargo-xwin.
+
+Examples:
+  scripts/build
+  scripts/build --release
+  scripts/build windows --release
+  scripts/build --platform windows --all-targets
+
+All arguments not consumed by this wrapper are forwarded to `cargo build` or
+`cargo xwin build`.
+USAGE
+}
+
+host_platform() {
+    case "$(uname -s 2>/dev/null || true)" in
+        Linux*) printf 'linux\n' ;;
+        Darwin*) printf 'macos\n' ;;
+        MINGW*|MSYS*|CYGWIN*) printf 'windows\n' ;;
+        *)
+            echo "error: unsupported build host: $(uname -s 2>/dev/null || echo unknown)" >&2
+            return 2
+            ;;
+    esac
+}
+
+platform="current"
+cargo_args=()
+platform_set=false
+allow_positional_platform=true
+
+while (($#)); do
+    case "$1" in
+        -h|--help)
+            usage
+            exit 0
+            ;;
+        --platform)
+            if (($# < 2)); then
+                echo "error: --platform requires a value" >&2
+                exit 2
+            fi
+            platform="$2"
+            platform_set=true
+            allow_positional_platform=false
+            shift 2
+            ;;
+        --)
+            shift
+            cargo_args+=("$@")
+            break
+            ;;
+        current|linux|windows)
+            if [[ "$allow_positional_platform" == true && "$platform_set" == false ]]; then
+                platform="$1"
+                platform_set=true
+                allow_positional_platform=false
+            else
+                cargo_args+=("$1")
+            fi
+            shift
+            ;;
+        *)
+            allow_positional_platform=false
+            cargo_args+=("$1")
+            shift
+            ;;
+    esac
+done
+
+host="$(host_platform)" || exit $?
+if [[ "$platform" == "current" ]]; then
+    platform="$host"
+fi
+
+cd "$ROOT"
+
+case "$platform" in
+    linux)
+        if [[ "$host" != "linux" ]]; then
+            echo "error: Linux cross-builds from '$host' are not supported yet" >&2
+            exit 2
+        fi
+        exec cargo build "${cargo_args[@]}"
+        ;;
+    windows)
+        if [[ "$host" == "windows" ]]; then
+            exec cargo build "${cargo_args[@]}"
+        fi
+
+        if [[ "$host" != "linux" && "$host" != "macos" ]]; then
+            echo "error: Windows cross-builds from '$host' are not supported" >&2
+            exit 2
+        fi
+        if ! command -v cargo-xwin >/dev/null 2>&1; then
+            cat >&2 <<'ERROR'
+error: cargo-xwin is required to cross-build Windows from this host.
+Install it with:
+  cargo install --locked cargo-xwin
+ERROR
+            exit 2
+        fi
+        exec cargo xwin build --target "$WINDOWS_TARGET" "${cargo_args[@]}"
+        ;;
+    macos)
+        if [[ "$host" != "macos" ]]; then
+            echo "error: macOS cross-builds from '$host' are not supported" >&2
+            exit 2
+        fi
+        exec cargo build "${cargo_args[@]}"
+        ;;
+    *)
+        echo "error: unknown platform '$platform' (expected current, linux, or windows)" >&2
+        exit 2
+        ;;
+esac

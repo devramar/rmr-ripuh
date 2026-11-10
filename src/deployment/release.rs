@@ -5,6 +5,7 @@ use crate::deployment::artifact::ReleaseId;
 use crate::error::{io_error, Result, RipuhError};
 use std::fs;
 use std::path::{Path, PathBuf};
+#[cfg(unix)]
 use uuid::Uuid;
 
 #[derive(Clone, Debug)]
