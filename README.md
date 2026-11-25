@@ -76,7 +76,7 @@ python3 scripts/package_release.py --product ripuh
 python3 scripts/package_release.py --product ripuhdev
 ```
 
-The server product can now be packaged natively on Linux or Windows. Windows W2 emits a `windows-x64` ZIP containing `ripuh.exe`, `ripuh-host.exe`, `INSTALL.ps1`, and `UNINSTALL.ps1`. W2 adds local SCM lifecycle (native acceptance pending). Cross-package from Linux with `python3 scripts/package_release.py --platform windows --product ripuh`. See [Windows support](docs/windows-support.md). The workstation-only `ripuhdev` product can also be packaged on macOS.
+The server product can now be packaged natively on Linux or Windows. Windows W2 emits a `windows-x64` ZIP containing `ripuh.exe`, `ripuh-host.exe`, `INSTALL.ps1`, and `UNINSTALL.ps1`. W2 adds local SCM lifecycle; W3 adds the persistent Administrator/SYSTEM-only local broker (native acceptance pending). Cross-package from Linux with `python3 scripts/package_release.py --platform windows --product ripuh`. See [Windows support](docs/windows-support.md). The workstation-only `ripuhdev` product can also be packaged on macOS.
 
 The output is intentionally split:
 
@@ -117,7 +117,7 @@ From a Windows server distribution, run an elevated PowerShell session or simply
 .\INSTALL.ps1
 ```
 
-The script elevates through UAC when necessary and delegates host mutation to `ripuh.exe install`. W2 adds application SCM services and manual staging. Automatic ingress and Caddy are intentionally not claimed yet. See [`docs/windows-support.md`](docs/windows-support.md).
+The script elevates through UAC when necessary and delegates host mutation to `ripuh.exe install`. W2 adds application SCM services and manual staging; W3 installs and starts the `Ripuh.Host` privileged broker. Automatic ingress and Caddy are intentionally not claimed yet. See [`docs/windows-support.md`](docs/windows-support.md).
 
 `ripuhdev host probe <profile> ...` can already detect and cache whether a configured administrator SSH endpoint is Linux or Windows; fully platform-blind Windows `ripuhdev init` arrives with the restricted OpenSSH deployment flow in W6.
 

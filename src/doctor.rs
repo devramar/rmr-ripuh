@@ -160,10 +160,15 @@ fn check_windows_control_plane<R: CommandRunner>(
     } else {
         checks.push(error("Windows application service host ripuh-host.exe is missing"));
     }
-    // The privileged broker is separate from the W2 application wrapper.
-    checks.push(warn(
-        "Windows Ripuh.Host privileged broker is not installed yet (planned W3)",
-    ));
+    #[cfg(windows)]
+    if *paths == RipuhPaths::production() {
+        match crate::platform::windows::broker::running_pid(paths) {
+            Ok(pid) => checks.push(ok(format!("Windows Ripuh.Host broker is running (PID {pid})"))),
+            Err(err) => checks.push(error(format!("Windows Ripuh.Host broker: {err}"))),
+        }
+    }
+    #[cfg(not(windows))]
+    checks.push(warn("Windows Ripuh.Host SCM status requires a native Windows host"));
 }
 
 fn check_windows_registries(checks: &mut Vec<DoctorCheck>, paths: &RipuhPaths) {

@@ -1,4 +1,5 @@
-//! W2 local administration. Elevated callers register only fixed, per-app paths.
+//! Windows administration used by the W3 broker and elevated installer/uninstaller.
+//! Registration uses only fixed per-app paths.
 //! The service account never receives write access to registry/config or executable files.
 
 use super::{scm::WindowsServiceManager, service_account};
@@ -96,6 +97,7 @@ pub fn remove<R: CommandRunner>(runner: &R, paths: &RipuhPaths, name: &AppName) 
     ordinary_path(&paths.locks_dir)?;
     let _lock = FileLock::acquire(paths.locks_dir.join("windows-apps.lock"))?;
     let registry = AppRegistry::new(paths.clone());
+    ordinary_path(&registry.config_path(name))?;
     let app = registry.load(name)?;
     WindowsServiceManager::new(paths).remove(&app)?;
     registry.remove_registration(name)

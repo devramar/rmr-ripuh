@@ -28,9 +28,18 @@ pub(super) fn uninstall<R: CommandRunner>(
     if !apps.is_empty() && !options.purge {
         return Err(RipuhError::Message("Windows replacement uninstall with registered services is not supported until W9; stop services and reinstall in place, or explicitly purge".into()));
     }
+    #[cfg(windows)]
+    if *paths == RipuhPaths::production() {
+        crate::platform::windows::broker::stop_for_maintenance(paths)?;
+        // Do not remove the broker if a concurrent registration appeared during shutdown.
+        if !options.purge && !registry.list()?.is_empty() {
+            return Err(RipuhError::Message("applications remain registered; restart Ripuh.Host or explicitly purge".into()));
+        }
+        crate::platform::windows::broker::uninstall(paths)?;
+    }
     if options.purge {
         #[cfg(windows)]
-        for app in &apps {
+        for app in registry.list()? {
             crate::platform::windows::administration::remove(runner, paths, &app.name)?;
         }
         #[cfg(not(windows))]

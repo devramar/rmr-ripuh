@@ -849,7 +849,7 @@ fn display_service_name(app: &crate::app::AppConfig) -> String {
 
 #[cfg(windows)]
 fn run_windows(command: Command) -> Result<()> {
-    use crate::platform::windows::{administration, scm::WindowsServiceManager};
+    use crate::platform::windows::{broker, protocol::Operation, scm::WindowsServiceManager};
     let runner = ProcessCommandRunner;
     let paths = RipuhPaths::production();
     let registry = AppRegistry::new(paths.clone());
@@ -864,12 +864,12 @@ fn run_windows(command: Command) -> Result<()> {
         Command::Add(args) => {
             let raw = build_add_config(&paths, args)?;
             let name = raw.name.clone();
-            administration::register(&runner, &paths, raw)?;
+            broker::request(&paths, Operation::Register(Box::new(raw)))?;
             println!("registered {name}; stage the executable in current/ before starting");
         }
         Command::Remove(args) => {
             let name = AppName::parse(args.app)?;
-            administration::remove(&runner, &paths, &name)?;
+            broker::request(&paths, Operation::Remove(name.to_string()))?;
             println!("removed {name}; application files retained");
         }
         Command::Hooks(_) => return Err(unsupported("W7")),
@@ -886,14 +886,13 @@ fn run_windows(command: Command) -> Result<()> {
                 AppCommand::Status => print_status(manager.status(&name)?, AppStateStore::new(paths).load(&name)?),
                 AppCommand::Health => run_health(&name, &registry)?,
                 AppCommand::Start | AppCommand::Stop | AppCommand::Restart => {
-                    administration::ensure_administrator(&runner)?;
-                    let _lock = crate::util::lock::FileLock::acquire(paths.locks_dir.join("windows-apps.lock"))?;
-                    match invocation.command {
-                        AppCommand::Start => manager.start(&name)?,
-                        AppCommand::Stop => manager.stop(&name)?,
-                        AppCommand::Restart => manager.restart(&name)?,
+                    let operation = match invocation.command {
+                        AppCommand::Start => Operation::Start(name.to_string()),
+                        AppCommand::Stop => Operation::Stop(name.to_string()),
+                        AppCommand::Restart => Operation::Restart(name.to_string()),
                         _ => unreachable!(),
-                    }
+                    };
+                    broker::request(&paths, operation)?;
                 }
                 AppCommand::Logs(_) => return Err(unsupported("W7")),
                 AppCommand::Deploy(_) | AppCommand::Releases | AppCommand::Rollback(_) | AppCommand::Prune => return Err(unsupported("W4")),

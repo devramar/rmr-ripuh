@@ -40,3 +40,10 @@ RIPUH 1.0 establishes the supported Ubuntu small-host deployment platform.
 - Native SCM app lifecycle and virtual service identities; local manual staging only.
 - Cross-target Windows server ZIP packaging from Linux.
 - Fixed noninteractive Git checks and per-file shell syntax verification.
+
+## Windows W3 development increment
+
+- Persistent LocalSystem `Ripuh.Host` SCM service and local typed named-pipe broker.
+- Windows app mutations use the broker, with no direct CLI fallback.
+- Inclusive check-script step ranges, with existing `--skip-windows` precedence.
+- Native LTSC acceptance remains required.

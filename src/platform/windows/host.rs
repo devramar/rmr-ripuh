@@ -1,4 +1,5 @@
-//! One SCM service instance runs one app. The wrapper never escalates the child identity.
+//! SCM entrypoint dispatches to either the W3 host broker or one W2 app service.
+//! App wrappers never escalate the child identity.
 
 use super::{process::AppProcess, scm::scm_error, service_name, validate_w2_app};
 use crate::app::{AppName, AppRegistry};
@@ -18,8 +19,11 @@ define_windows_service!(service_main, run_service_main);
 
 pub fn run() -> Result<()> {
     let args: Vec<_> = std::env::args().collect();
+    if args.len() == 2 && args[1] == "host" {
+        return super::broker::run();
+    }
     if args.len() != 3 || args[1] != "app" {
-        return Err(RipuhError::Message("usage: ripuh-host app <name> (started by SCM)".into()));
+        return Err(RipuhError::Message("usage: ripuh-host host | app <name> (started by SCM)".into()));
     }
     let app = AppName::parse(args[2].as_str())?;
     let service = service_name(&app);
@@ -33,7 +37,7 @@ fn run_service_main(_args: Vec<OsString>) {
     }
 }
 
-fn report(handle: &ServiceStatusHandle, state: ServiceState, code: u32) -> Result<()> {
+pub(super) fn report(handle: &ServiceStatusHandle, state: ServiceState, code: u32) -> Result<()> {
     let pending = matches!(state, ServiceState::StartPending | ServiceState::StopPending);
     handle.set_service_status(ServiceStatus {
         service_type: ServiceType::OWN_PROCESS,

@@ -115,7 +115,7 @@ impl WindowsServiceManager {
     }
 }
 
-fn await_state(service: &Service, wanted: ServiceState) -> Result<()> {
+pub(super) fn await_state(service: &Service, wanted: ServiceState) -> Result<()> {
     let deadline = Instant::now() + Duration::from_secs(45);
     loop {
         let status = service.query_status().map_err(scm_error)?;
@@ -132,7 +132,7 @@ fn await_state(service: &Service, wanted: ServiceState) -> Result<()> {
     }
 }
 
-fn stop_service(service: &Service) -> Result<()> {
+pub(super) fn stop_service(service: &Service) -> Result<()> {
     match service.query_status().map_err(scm_error)?.current_state {
         ServiceState::Stopped => return Ok(()),
         ServiceState::StopPending => {},

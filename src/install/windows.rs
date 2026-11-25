@@ -1,6 +1,6 @@
 //! Windows host bootstrap.
 //!
-//! W2 installs the operator and SCM application host; the privileged broker arrives in W3.
+//! W3 installs the operator, SCM application host and persistent privileged broker.
 
 use super::{install_binary, InstallOptions};
 use crate::config::RipuhPaths;
@@ -52,7 +52,7 @@ impl<'a, R: CommandRunner> WindowsInstaller<'a, R> {
         self.ensure_administrator()?;
         self.validate_windows_floor()?;
         #[cfg(windows)]
-        {
+        if self.paths == RipuhPaths::production() {
             use crate::platform::{ServiceManager, windows::scm::WindowsServiceManager};
             let manager = WindowsServiceManager::new(&self.paths);
             for app in crate::app::AppRegistry::new(self.paths.clone()).list()? {
@@ -62,9 +62,27 @@ impl<'a, R: CommandRunner> WindowsInstaller<'a, R> {
                 }
             }
         }
+        #[cfg(windows)]
+        if self.paths == RipuhPaths::production() {
+            crate::platform::windows::broker::stop_for_maintenance(&self.paths)?;
+            // Check again after the broker drains outstanding requests; a concurrent
+            // operator may have started or registered an app during the first check.
+            use crate::platform::{ServiceManager, windows::scm::WindowsServiceManager};
+            let manager = WindowsServiceManager::new(&self.paths);
+            for app in crate::app::AppRegistry::new(self.paths.clone()).list()? {
+                let status = manager.status(&app)?;
+                if !matches!(status.active_state.as_str(), "inactive" | "not-found" | "failed") {
+                    return Err(RipuhError::Message(format!("stop {} using Windows Services before retrying installation; the broker is stopped for maintenance", app.name)));
+                }
+            }
+        }
         self.ensure_openssh_server()?;
         self.initialize_filesystem()?;
         self.install_operator_binary()?;
+        #[cfg(windows)]
+        if self.paths == RipuhPaths::production() {
+            crate::platform::windows::broker::install(&self.paths)?;
+        }
         self.print_doctor_report()
     }
 

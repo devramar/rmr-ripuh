@@ -1,10 +1,16 @@
 //! Windows-native lifecycle. SCM owns process recovery; W2 uses elevated local administration.
-//! The W3 broker will reuse these operations without accepting arbitrary privileged commands.
+//! The W3 broker reuses these operations without accepting arbitrary privileged commands.
 
 use crate::app::{AppConfig, AppName};
 use crate::error::{Result, RipuhError};
 use crate::platform::ServiceStatus;
 use std::path::Path;
+
+pub mod protocol;
+#[cfg(windows)]
+pub mod broker;
+#[cfg(windows)]
+mod pipe;
 
 #[cfg(windows)]
 pub mod scm;

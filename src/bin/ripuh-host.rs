@@ -1,4 +1,4 @@
-//! SCM entrypoint for Windows application services; the broker arrives in W3.
+//! SCM entrypoint for the Windows host broker and application services.
 #[cfg(windows)]
 fn main() {
     if let Err(error) = ripuh::platform::windows::host::run() {
