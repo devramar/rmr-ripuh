@@ -171,7 +171,7 @@ def main() -> int:
 
     warn_about_server_build_host(args.product)
 
-    run(["git", "diff", "--check"])
+    run(["git", "--no-pager", "diff", "--check"])
     run(["cargo", "fmt", "--all", "--", "--check"])
     run(["cargo", "clippy", "--all-targets", "--all-features", "--", "-D", "warnings"])
     run(["cargo", "build", "--release", "--all-targets"])

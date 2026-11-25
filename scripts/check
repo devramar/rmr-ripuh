@@ -68,7 +68,10 @@ check_script_syntax() {
         "$ROOT/scripts/check"
         "$ROOT/scripts/acceptance_ubuntu.sh"
     )
-    bash -n "${shell_files[@]}"
+    local file
+    for file in "${shell_files[@]}"; do
+        bash -n "$file" || return $?
+    done
 }
 
 require_xwin() {
@@ -130,7 +133,7 @@ run_step() {
 }
 
 run_step "clean" cargo clean
-run_step "git whitespace" git diff --check
+run_step "git whitespace" git --no-pager diff --check
 run_step "format" cargo fmt --all -- --check
 run_step "native check" cargo check --all-targets --all-features
 run_step "clippy" cargo clippy --all-targets --all-features -- -D warnings
