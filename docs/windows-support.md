@@ -16,7 +16,7 @@ Implemented foundations:
 - `windows-x64` RIPUH server ZIP packaging;
 - `ripuhdev host probe` remote Linux/Windows detection cached in the host profile.
 
-W1 established the host foundation. W2 adds SCM application lifecycle and W3 adds the persistent local broker; see the acceptance sections below. Automatic ingress, SFTP restrictions, hooks/logs and Caddy remain later milestones.
+W1 established the host foundation. W2 adds SCM application lifecycle, W3 adds the persistent local broker, and W4 adds manual immutable artifact deployment; see the acceptance sections below. Automatic ingress, SFTP restrictions, hooks/logs and Caddy remain later milestones.
 
 ## Platform mapping
 
@@ -24,7 +24,7 @@ W1 established the host foundation. W2 adds SCM application lifecycle and W3 add
 RIPUH concept              Linux                    Windows roadmap
 service lifecycle           systemd                  SCM (W2)
 privileged boundary         ripuh-priv + sudo         Ripuh.Host pipe broker (W3)
-release activation          atomic symlink            NTFS junction/manifest (W4)
+release activation          atomic symlink            atomic release-ID file (W4)
 automatic ingress           systemd.path              Ripuh.Host watcher (W5)
 remote deployment           OpenSSH SFTP              Windows OpenSSH SFTP (W6)
 app logs                    journald                  captured files (W7)
@@ -53,6 +53,8 @@ python3 scripts/package_release.py --platform windows --product ripuh --skip-bui
 The explicit Windows target reads `target/x86_64-pc-windows-msvc/release`, not native `target/release`. The ZIP includes `ripuh.exe` and `ripuh-host.exe`. `--platform current` retains native packaging behavior. Windows workstation packaging remains W9. The single `latest.json` per product points at the runtime most recently packaged; both runtime directories can coexist.
 
 ### Native W2 acceptance on disposable Windows 10 LTSC 2021
+
+The manual `current` staging instructions here and in W3 apply to the historical W2/W3 snapshots only. On W4 or newer, use the W4 artifact procedure below.
 
 Extract the server ZIP locally. From an elevated PowerShell terminal in the extracted directory:
 
@@ -157,6 +159,111 @@ Start-Service -Name Ripuh.Host
 Repeat registration and remove with an invalid app name and an invalid entrypoint to
 confirm validation. Check the existing W2 reboot and child-process tests. Test
 uninstall on a disposable empty host and verify that SCM no longer contains
-`Ripuh.Host`. W3 is not accepted until the full developer check and native LTSC tests
-pass. W4 (NTFS release activation/ACL isolation) is next; W5 will reuse the persistent
-host service for automatic ingress, not create another supervisor.
+`Ripuh.Host`. The developer reported 10/10 for W3 after formatting. Native LTSC tests remain required. W4 uses this broker for manual deployment; W5 will reuse the persistent host service for automatic ingress, not create another supervisor.
+
+
+## W4 — Windows immutable releases and manual deployment (implementation; verification pending)
+
+Windows uses a regular `active-release` file containing only a validated release ID, replaced
+atomically by the existing same-directory write helper. Linux retains the `current` symlink.
+The service wrapper resolves the marker at launch and uses the concrete release directory as
+its working directory. There is no junction and no symlink-creation privilege requirement.
+
+```text
+C:\ProgramData\Ripuh\apps\<app>\
+  active-release              # absent before first successful activation
+  releases\<release-id>\     # immutable to the application identity
+  data\                       # writable by this app only
+```
+
+The virtual service identity receives RX on the application root and releases, Modify on its
+own data directory, and RX on its own environment file. SYSTEM and Administrators retain full
+control. `RIPUH_DATA_DIR` points at the persistent data directory; apps must put mutable files
+there rather than beside the executable. Registration writes explicit protected DACLs;
+manual deployment checks those root DACLs and extracts beneath `releases` so new files inherit
+that application's release ACL. Release activation and pruning reject reparse points in the
+target trees. Doctor checks managed layout root permissions and marker validity. Exhaustive
+per-file ACL drift auditing is not implemented; the native ACL inheritance/isolation tests
+below remain a gate. Application data contents are not walked by the deployer.
+
+The elevated CLI copies the source archive into an Administrator/SYSTEM-only manual spool
+(`state/staging/manual/<ticket>`). The broker receives only a UUID ticket, validated artifact
+basename, app identity and checksum. It derives the path, independently validates the archive
+and runs the shared deployment engine. Windows artifacts additionally reject case aliases,
+reserved DOS names, alternate data stream syntax, backslashes, trailing dots/spaces and
+short-name alias syntax. Archive names must use printable ASCII components, at most 64 levels
+and 2048 relative-path characters. Runtime is `windows-x64` (not the .NET RID `win-x64`).
+
+`deploy`, `releases`, `rollback` and `prune` now use the same CLI as Linux. The shared engine
+continues to handle SHA-256, manifest checks, restart, health, rollback, state and retention.
+Health requests do not follow redirects or use proxies; the configured endpoint is loopback.
+If saving success state fails after activation, the engine attempts rollback rather than
+leaving the new version selected while reporting failure. Hooks are still no-op on Windows
+until W7. A failed first release clears the activation marker and stops the service; an absent
+marker in a managed layout never launches the old W2 `current` directory. A legacy W2 app can
+continue launching `current` until migrated: stop it and archive the nonempty legacy directory
+outside the install root before deploying a managed artifact. If old ACLs differ from the
+required policy, deploy refuses them; use a fresh disposable registration to test W4.
+
+A response timeout/disconnect does not cancel a deployment. Inspect status, releases and
+history before retrying. Unclaimed spool tickets and abandoned staging directories may require
+Administrator cleanup after the broker is stopped. Activation is atomic at the pointer level,
+not a durable transaction spanning SCM, the pointer and the JSON state across power loss;
+crash reconciliation and ingress are the next milestone. Full Windows native acceptance is
+still outstanding. Do not expose automatic upload or production workloads on this slice.
+
+### Native W4 acceptance
+
+Use a disposable Windows 10 LTSC 2021 machine, stop previously registered app services, and
+install the W4 package. From an elevated PowerShell terminal:
+
+```powershell
+$Ripuh = 'C:\Program Files\Ripuh\ripuh.exe'
+& $Ripuh doctor
+& $Ripuh add w4-smoke --entrypoint Smoke.exe
+$App = 'C:\ProgramData\Ripuh\apps\w4-smoke'
+```
+
+Create a small archive for each version, containing a known long-running Windows x64 executable
+named `Smoke.exe` and this manifest (UTF-8 without BOM). For real rollback tests use a health
+check configured via `ripuh add --from <toml>` before registration, as described in the
+quickstart. The test fixture should bind its health endpoint to loopback and return a failing
+HTTP status in one version.
+
+```json
+{"schema":1,"application":"w4-smoke","version":"v1","createdUtc":"2026-11-26T00:00:00Z","runtime":"windows-x64","configuration":"Release"}
+```
+
+With `artifact.json` and `Smoke.exe` in a scratch directory (not beneath `apps`):
+
+```powershell
+$Archive = Join-Path $PWD 'w4-smoke_v1_windows-x64.tar.gz'
+tar.exe -czf $Archive artifact.json Smoke.exe
+(Get-FileHash -Algorithm SHA256 $Archive).Hash.ToLowerInvariant() | Set-Content -Encoding ASCII "$Archive.sha256"
+& $Ripuh w4-smoke deploy $Archive
+& $Ripuh w4-smoke releases
+& $Ripuh w4-smoke status
+Get-Content (Join-Path $App 'active-release')
+icacls.exe $App
+icacls.exe (Join-Path $App 'releases\v1') /T
+icacls.exe (Join-Path $App 'data')
+```
+
+Expected: v1 is current, SCM is running, working directory is the concrete v1 release,
+`active-release` contains `v1`, and app account access is RX for releases and Modify for data.
+Deploy v2 with a matching manifest/version/checksum. Confirm v2 is selected, v1 remains intact,
+and data persists. Run `ripuh w4-smoke rollback v1`; verify the process is restarted into v1.
+Deploy a failing-health v3; command must return nonzero, v1 remains active and healthy, and
+status reports rollback. Also test a failing first deployment in a fresh app: no active marker,
+no fallback to W2 files. Try a bad hash, wrong runtime, duplicate version, case-aliased version
+and malicious archive paths; all must fail without switching the marker. Test `prune` with a
+small retention setting and verify the active release is retained. Test reboot recovery.
+
+For isolation, run two harmless test apps under their actual SCM identities. In app A, attempt
+to write to its own executable/release directory, own marker, app B's data and environment
+file, and to the manual spool. All must be denied. Writing its own data directory must work;
+verify persistence across deployment and rollback. Inspect actual owner/inherited ACLs for
+all files with `icacls /T`; do not infer isolation from a successful cross-build. Repeat
+`doctor` after deliberate root ACL drift on the disposable host and verify it reports failure.
+Restore the test ACLs or dispose of the machine. W5 is gated on successful W4 build and native
+runtime/ACL acceptance.

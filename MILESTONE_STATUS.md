@@ -75,7 +75,7 @@ Implemented on `feature/2026/11/windows-w0-w1`:
 - native PowerShell install/uninstall wrappers and `windows-x64` server ZIP packaging;
 - Unix-only `libc` dependency gating so shared code is cleaner for Windows target checks.
 
-W2 adds native SCM application lifecycle, a per-app virtual service account and `ripuh-host.exe` with Job Object containment. Administrator-staged executables only; native Windows verification is pending. W3 (privileged broker) is next. See `docs/windows-support.md` for the acceptance sequence.
+W2 adds native SCM application lifecycle, a per-app virtual service account and `ripuh-host.exe` with Job Object containment. W3 adds the persistent local privileged broker. W2 and W3 passed the developer 10/10 pipeline; native Windows verification is pending. W4 adds manual immutable release deployment via the broker, atomic release-ID activation, per-app data and protected ACL roots. W4 compiler, runtime and ACL acceptance are pending; W5 (automatic ingress) follows. See `docs/windows-support.md` for the acceptance sequence.
 
 ## Developer verification tooling
 
