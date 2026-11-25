@@ -77,6 +77,15 @@ impl RemoteModules {
     }
 }
 
+/// Optional installation settings for a remote bootstrap. Admin access is supplied separately
+/// and is never persisted in a host profile.
+#[derive(Clone, Debug, Default)]
+pub struct InitOptions<'a> {
+    pub server_package: Option<&'a Path>,
+    pub skip_system_upgrade: bool,
+    pub modules: RemoteModules,
+}
+
 pub struct RipuhDev<'a, R: CommandRunner> {
     runner: &'a R,
     paths: DevPaths,
@@ -273,34 +282,9 @@ impl<'a, R: CommandRunner> RipuhDev<'a, R> {
         port: u16,
         identity: &DeployIdentityName,
         admin: &AdminAccess,
-        server_package: Option<&Path>,
-        skip_system_upgrade: bool,
+        mut options: InitOptions<'_>,
     ) -> Result<()> {
-        self.init_with_options(
-            name,
-            host,
-            port,
-            identity,
-            admin,
-            server_package,
-            skip_system_upgrade,
-            &RemoteModules::default(),
-        )
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub fn init_with_options(
-        &self,
-        name: &HostProfileName,
-        host: String,
-        port: u16,
-        identity: &DeployIdentityName,
-        admin: &AdminAccess,
-        server_package: Option<&Path>,
-        skip_system_upgrade: bool,
-        modules: &RemoteModules,
-    ) -> Result<()> {
-        let modules = modules.validated()?;
+        options.modules = options.modules.validated()?;
         let profile = if self.paths.host_file(name).exists() {
             let mut profile = self.registry.load(name)?;
             if profile.host != host || profile.port != port {
@@ -319,15 +303,14 @@ impl<'a, R: CommandRunner> RipuhDev<'a, R> {
         };
 
         self.ensure_identity(name, identity)?;
-        let package = self.resolve_server_package(server_package)?;
+        let package = self.resolve_server_package(options.server_package)?;
         self.bootstrap_remote(
             name,
             &profile,
             identity,
             admin,
             &package,
-            skip_system_upgrade,
-            &modules,
+            &options,
         )?;
         self.test(name, Some(identity))
     }
@@ -537,7 +520,6 @@ impl<'a, R: CommandRunner> RipuhDev<'a, R> {
         })
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn bootstrap_remote(
         &self,
         host_name: &HostProfileName,
@@ -545,9 +527,9 @@ impl<'a, R: CommandRunner> RipuhDev<'a, R> {
         identity: &DeployIdentityName,
         admin: &AdminAccess,
         package: &Path,
-        skip_upgrade: bool,
-        modules: &RemoteModules,
+        options: &InitOptions<'_>,
     ) -> Result<()> {
+        let modules = &options.modules;
         if !package.is_file() {
             return Err(RipuhError::Message(format!(
                 "server package is missing: {}",
@@ -586,7 +568,7 @@ impl<'a, R: CommandRunner> RipuhDev<'a, R> {
             )?;
 
             let mut install_args = vec![format!("--deploy-identity {}", identity.as_str())];
-            if skip_upgrade {
+            if options.skip_system_upgrade {
                 install_args.push("--skip-system-upgrade".to_owned());
             }
             if modules.nginx {

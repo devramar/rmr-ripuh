@@ -693,10 +693,7 @@ fn build_add_config(paths: &RipuhPaths, args: AddArgs) -> Result<RawAppConfig> {
 }
 
 fn print_list(statuses: Vec<crate::app::AppStatus>) {
-    println!(
-        "{:<24} {:<12} {:<12} {}",
-        "APP", "STATE", "ENABLED", "SERVICE"
-    );
+    println!("{:<24} {:<12} {:<12} SERVICE", "APP", "STATE", "ENABLED");
     for status in statuses {
         let enabled = if status.service.unit_file_state.is_empty() {
             "unknown"
@@ -775,8 +772,8 @@ fn run_hooks<R: CommandRunner>(
     match args.command {
         HooksCommand::List => {
             println!(
-                "{:<38} {:<24} {:<18} {:<7} {}",
-                "ID", "EVENT", "APP", "ORDER", "ENABLED"
+                "{:<38} {:<24} {:<18} {:<7} ENABLED",
+                "ID", "EVENT", "APP", "ORDER"
             );
             for hook in registry.list()? {
                 let app = hook

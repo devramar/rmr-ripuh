@@ -1,6 +1,6 @@
 use ripuh::config::RipuhPaths;
 use ripuh::deploy_keys::{DeployIdentityName, DeployKeyRegistry};
-use ripuh::dev::{AdminAccess, DevPaths, HostProfileName, RemoteModules, RipuhDev};
+use ripuh::dev::{AdminAccess, DevPaths, HostProfileName, InitOptions, RemoteModules, RipuhDev};
 use ripuh::util::command::{CommandOutput, RecordingCommandRunner};
 use std::fs;
 use std::path::Path;
@@ -153,8 +153,11 @@ fn init_invokes_remote_install_with_explicit_identity() {
         22,
         &id,
         &admin,
-        Some(&package),
-        true,
+        InitOptions {
+            server_package: Some(&package),
+            skip_system_upgrade: true,
+            ..Default::default()
+        },
     )
     .unwrap();
 
@@ -256,15 +259,17 @@ fn init_can_bootstrap_optional_edge_modules() {
         auto_tls: true,
         tls_email: Some("dev@example.test".to_owned()),
     };
-    dev.init_with_options(
+    dev.init(
         &host,
         "10.0.0.5".to_owned(),
         22,
         &id,
         &admin,
-        Some(&package),
-        true,
-        &modules,
+        InitOptions {
+            server_package: Some(&package),
+            skip_system_upgrade: true,
+            modules,
+        },
     )
     .unwrap();
 

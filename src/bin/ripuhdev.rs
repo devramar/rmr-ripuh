@@ -5,7 +5,7 @@
 
 use clap::{Args, Parser, Subcommand};
 use ripuh::deploy_keys::DeployIdentityName;
-use ripuh::dev::{AdminAccess, DevPaths, HostProfileName, RemoteModules, RipuhDev};
+use ripuh::dev::{AdminAccess, DevPaths, HostProfileName, InitOptions, RemoteModules, RipuhDev};
 use ripuh::edge::validate_email;
 use ripuh::util::command::ProcessCommandRunner;
 use std::io::{self, IsTerminal, Write};
@@ -205,15 +205,17 @@ fn run() -> ripuh::Result<()> {
             if modules.auto_tls {
                 println!("optional module: auto-tls");
             }
-            dev.init_with_options(
+            dev.init(
                 &profile,
                 args.host,
                 args.port,
                 &identity,
                 &args.admin.access(),
-                args.server_package.as_deref(),
-                args.skip_system_upgrade,
-                &modules,
+                InitOptions {
+                    server_package: args.server_package.as_deref(),
+                    skip_system_upgrade: args.skip_system_upgrade,
+                    modules,
+                },
             )?;
             println!("{profile}: RIPUH host ready");
         }

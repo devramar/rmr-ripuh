@@ -20,17 +20,21 @@ impl FileLock {
             .read(true)
             .write(true)
             .create(true)
+            .truncate(false)
             .open(&path)
             .map_err(|e| io_error(&path, e))?;
-        file.try_lock_exclusive().map_err(|e| io_error(&path, e))?;
+        FileExt::try_lock_exclusive(&file).map_err(|e| io_error(&path, e))?;
         Ok(Self { file, path })
     }
 
-    pub fn path(&self) -> &Path { &self.path }
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
 }
 
 impl Drop for FileLock {
     fn drop(&mut self) {
-        let _ = self.file.unlock();
+        // Explicitly select fs2 rather than the newer std::fs::File method.
+        let _ = FileExt::unlock(&self.file);
     }
 }
