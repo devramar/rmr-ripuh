@@ -4,7 +4,7 @@
 //! host mutations inspectable, avoids accidental shell interpretation, and gives tests a single
 //! fakeable seam for external process behavior.
 
-use crate::error::{io_error, Result, RipuhError};
+use crate::error::{Result, RipuhError, io_error};
 use std::collections::VecDeque;
 use std::ffi::{OsStr, OsString};
 use std::fs::File;

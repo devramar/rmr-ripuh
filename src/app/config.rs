@@ -75,9 +75,9 @@ impl ServiceUser {
         let bytes = value.as_bytes();
         let valid = value.starts_with("ripuh-")
             && bytes.len() <= 32
-            && bytes.iter().all(|b| {
-                b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'_' || *b == b'-'
-            });
+            && bytes
+                .iter()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'_' || *b == b'-');
         if !valid {
             return Err(RipuhError::Validation(format!(
                 "service user '{value}' must begin with 'ripuh-', be <= 32 chars, and use \
@@ -247,7 +247,11 @@ impl ValidationPolicy {
 
         if !errors.is_empty() {
             return Err(RipuhError::Validation(
-                errors.into_iter().map(|e| format!("- {e}")).collect::<Vec<_>>().join("\n"),
+                errors
+                    .into_iter()
+                    .map(|e| format!("- {e}"))
+                    .collect::<Vec<_>>()
+                    .join("\n"),
             ));
         }
 
@@ -292,7 +296,10 @@ fn validate_relative_safe_path(field: &str, path: &Path, errors: &mut Vec<String
         || path.has_root()
         || matches!(path.components().next(), Some(Component::Prefix(_)))
     {
-        errors.push(format!("{field} must be a non-empty relative path: '{}'", path.display()));
+        errors.push(format!(
+            "{field} must be a non-empty relative path: '{}'",
+            path.display()
+        ));
         return;
     }
     validate_path_components(field, path, errors);
@@ -302,13 +309,18 @@ fn validate_path_components(field: &str, path: &Path, errors: &mut Vec<String>) 
     for component in path.components() {
         match component {
             Component::ParentDir | Component::CurDir => {
-                errors.push(format!("{field} must not contain '.' or '..': '{}'", path.display()));
+                errors.push(format!(
+                    "{field} must not contain '.' or '..': '{}'",
+                    path.display()
+                ));
             }
             Component::Normal(part) => {
                 let s = part.to_string_lossy();
                 let safe = !s.is_empty()
                     && s.chars().all(|c| {
-                        c.is_ascii_alphanumeric() || "._+-@".contains(c) || (cfg!(windows) && c == ' ')
+                        c.is_ascii_alphanumeric()
+                            || "._+-@".contains(c)
+                            || (cfg!(windows) && c == ' ')
                     });
                 if !safe {
                     errors.push(format!(
@@ -323,23 +335,31 @@ fn validate_path_components(field: &str, path: &Path, errors: &mut Vec<String>) 
 }
 
 fn under_any_root(path: &Path, roots: &[PathBuf]) -> bool {
-    roots.iter().any(|root| path.starts_with(root) && path != root)
+    roots
+        .iter()
+        .any(|root| path.starts_with(root) && path != root)
 }
 
 fn validate_health(health: &HealthConfig, errors: &mut Vec<String>) {
     if health.kind != "http" {
-        errors.push(format!("health.type '{}' is unsupported; expected 'http'", health.kind));
+        errors.push(format!(
+            "health.type '{}' is unsupported; expected 'http'",
+            health.kind
+        ));
     }
     if !is_loopback_http_url(&health.url) {
         errors.push("health.url must use HTTP loopback (127.0.0.1, localhost, or ::1)".to_owned());
     }
     if health.timeout_seconds == 0 || health.attempts == 0 || health.delay_seconds > 3600 {
-        errors.push("health timeout/attempts must be non-zero and delay <= 3600 seconds".to_owned());
+        errors
+            .push("health timeout/attempts must be non-zero and delay <= 3600 seconds".to_owned());
     }
 }
 
 fn is_loopback_http_url(url: &str) -> bool {
-    let Some(rest) = url.strip_prefix("http://") else { return false; };
+    let Some(rest) = url.strip_prefix("http://") else {
+        return false;
+    };
     let authority = rest.split('/').next().unwrap_or_default();
     if authority.is_empty() || authority.contains('@') {
         return false;

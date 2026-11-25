@@ -5,7 +5,7 @@
 
 use crate::app::AppName;
 use crate::config::RipuhPaths;
-use crate::error::{io_error, Result};
+use crate::error::{Result, io_error};
 use crate::util::atomic_file::write_atomic;
 use serde::{Deserialize, Serialize};
 use std::fs;

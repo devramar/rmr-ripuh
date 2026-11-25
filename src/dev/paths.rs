@@ -2,7 +2,7 @@
 
 use super::model::HostProfileName;
 use crate::deploy_keys::DeployIdentityName;
-use crate::error::{io_error, Result, RipuhError};
+use crate::error::{Result, RipuhError, io_error};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -49,7 +49,8 @@ impl DevPaths {
     }
 
     pub fn public_key(&self, host: &HostProfileName, identity: &DeployIdentityName) -> PathBuf {
-        self.host_keys_dir(host).join(format!("{}.pub", identity.as_str()))
+        self.host_keys_dir(host)
+            .join(format!("{}.pub", identity.as_str()))
     }
 }
 

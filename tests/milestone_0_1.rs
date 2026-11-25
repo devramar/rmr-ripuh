@@ -44,7 +44,11 @@ fn service_user_cannot_escape_ripuh_namespace() {
     let paths = RipuhPaths::isolated(temp.path());
     let mut config = raw(&paths, "test-app");
     config.service_user = "root".to_owned();
-    assert!(ValidationPolicy::production(&paths).validate(config).is_err());
+    assert!(
+        ValidationPolicy::production(&paths)
+            .validate(config)
+            .is_err()
+    );
 }
 
 #[test]
@@ -53,7 +57,11 @@ fn config_rejects_entrypoint_traversal() {
     let paths = RipuhPaths::isolated(temp.path());
     let mut config = raw(&paths, "test-app");
     config.entrypoint = PathBuf::from("../escape");
-    assert!(ValidationPolicy::production(&paths).validate(config).is_err());
+    assert!(
+        ValidationPolicy::production(&paths)
+            .validate(config)
+            .is_err()
+    );
 }
 
 #[test]
@@ -82,7 +90,9 @@ fn registry_rejects_overlapping_install_roots() {
 fn generated_unit_is_hardened_and_uses_launcher() {
     let temp = tempfile::tempdir().unwrap();
     let paths = RipuhPaths::isolated(temp.path());
-    let config = ValidationPolicy::production(&paths).validate(raw(&paths, "test-app")).unwrap();
+    let config = ValidationPolicy::production(&paths)
+        .validate(raw(&paths, "test-app"))
+        .unwrap();
     let unit = SystemdUnitRenderer::render(&config);
     assert!(unit.contains("NoNewPrivileges=true"));
     assert!(unit.contains("PrivateTmp=true"));
@@ -97,7 +107,9 @@ fn unit_store_refuses_to_clobber_unrelated_unit() {
 
     let temp = tempfile::tempdir().unwrap();
     let paths = RipuhPaths::isolated(temp.path());
-    let config = ValidationPolicy::production(&paths).validate(raw(&paths, "test-app")).unwrap();
+    let config = ValidationPolicy::production(&paths)
+        .validate(raw(&paths, "test-app"))
+        .unwrap();
     fs::create_dir_all(&paths.systemd_unit_dir).unwrap();
     let unit_path = paths.systemd_unit_dir.join(config.service_name());
     fs::write(&unit_path, "[Unit]\nDescription=not-ripuh\n").unwrap();
@@ -105,7 +117,10 @@ fn unit_store_refuses_to_clobber_unrelated_unit() {
     let runner = RecordingCommandRunner::default();
     let store = SystemdUnitStore::new(&runner, paths.systemd_unit_dir.clone());
     assert!(store.install(&config).is_err());
-    assert_eq!(fs::read_to_string(unit_path).unwrap(), "[Unit]\nDescription=not-ripuh\n");
+    assert_eq!(
+        fs::read_to_string(unit_path).unwrap(),
+        "[Unit]\nDescription=not-ripuh\n"
+    );
     assert!(runner.calls().is_empty());
 }
 
@@ -113,19 +128,28 @@ fn unit_store_refuses_to_clobber_unrelated_unit() {
 fn systemd_manager_derives_service_name_without_shell() {
     let temp = tempfile::tempdir().unwrap();
     let paths = RipuhPaths::isolated(temp.path());
-    let config = ValidationPolicy::production(&paths).validate(raw(&paths, "test-app")).unwrap();
+    let config = ValidationPolicy::production(&paths)
+        .validate(raw(&paths, "test-app"))
+        .unwrap();
     let runner = RecordingCommandRunner::default();
-    SystemdServiceManager::new(&runner).restart(&config).unwrap();
+    SystemdServiceManager::new(&runner)
+        .restart(&config)
+        .unwrap();
     let calls = runner.calls();
     assert_eq!(calls.len(), 1);
-    assert_eq!(calls[0].display(), "systemctl restart ripuh-test-app.service");
+    assert_eq!(
+        calls[0].display(),
+        "systemctl restart ripuh-test-app.service"
+    );
 }
 
 #[test]
 fn privileged_service_manager_uses_sudo_helper_for_non_root() {
     let temp = tempfile::tempdir().unwrap();
     let paths = RipuhPaths::isolated(temp.path());
-    let config = ValidationPolicy::production(&paths).validate(raw(&paths, "test-app")).unwrap();
+    let config = ValidationPolicy::production(&paths)
+        .validate(raw(&paths, "test-app"))
+        .unwrap();
     let runner = RecordingCommandRunner::with_outputs([
         CommandOutput::success(b"1000\n".to_vec()),
         CommandOutput::success(b"".to_vec()),
@@ -134,7 +158,10 @@ fn privileged_service_manager_uses_sudo_helper_for_non_root() {
     services.restart(&config).unwrap();
     let calls = runner.calls();
     assert_eq!(calls[0].display(), "id -u");
-    assert_eq!(calls[1].display(), "sudo -- /trusted/ripuh-priv service restart test-app");
+    assert_eq!(
+        calls[1].display(),
+        "sudo -- /trusted/ripuh-priv service restart test-app"
+    );
 }
 
 #[test]
@@ -145,8 +172,13 @@ fn app_manager_orchestration_is_fakeable() {
     registry.register(raw(&paths, "test-app")).unwrap();
     let runner = RecordingCommandRunner::default();
     let manager = AppManager::new(registry, SystemdServiceManager::new(&runner));
-    manager.restart(&AppName::parse("test-app").unwrap()).unwrap();
-    assert_eq!(runner.calls()[0].display(), "systemctl restart ripuh-test-app.service");
+    manager
+        .restart(&AppName::parse("test-app").unwrap())
+        .unwrap();
+    assert_eq!(
+        runner.calls()[0].display(),
+        "systemctl restart ripuh-test-app.service"
+    );
 }
 
 #[test]
@@ -163,14 +195,20 @@ fn health_config_rejects_lookalike_loopback_hosts() {
         attempts: 2,
         delay_seconds: 1,
     });
-    assert!(ValidationPolicy::production(&paths).validate(config).is_err());
+    assert!(
+        ValidationPolicy::production(&paths)
+            .validate(config)
+            .is_err()
+    );
 }
 
 #[test]
 fn systemd_status_is_parsed_into_model() {
     let temp = tempfile::tempdir().unwrap();
     let paths = RipuhPaths::isolated(temp.path());
-    let config = ValidationPolicy::production(&paths).validate(raw(&paths, "test-app")).unwrap();
+    let config = ValidationPolicy::production(&paths)
+        .validate(raw(&paths, "test-app"))
+        .unwrap();
     let runner = RecordingCommandRunner::with_outputs([CommandOutput::success(
         b"ActiveState=active\nSubState=running\nUnitFileState=enabled\nMainPID=4242\n".to_vec(),
     )]);
@@ -207,7 +245,12 @@ fn privileged_install_orchestration_is_fake_backed_and_isolated() {
         .unwrap();
 
     assert!(paths.apps_dir.join("test-app.toml").is_file());
-    assert!(paths.systemd_unit_dir.join("ripuh-test-app.service").is_file());
+    assert!(
+        paths
+            .systemd_unit_dir
+            .join("ripuh-test-app.service")
+            .is_file()
+    );
     assert!(paths.env_dir.join("test-app.env").is_file());
     assert!(paths.apps_root.join("test-app").is_dir());
 
@@ -215,12 +258,20 @@ fn privileged_install_orchestration_is_fake_backed_and_isolated() {
     assert_eq!(calls[0].display(), "id -u ripuh-test-app");
     let home = paths.linux_homes_root().join("test-app");
     assert_eq!(calls[1].program(), "useradd");
-    assert!(calls[1].args_ref().windows(2).any(|pair| pair[0] == "--home-dir" && pair[1] == home.as_os_str()));
+    assert!(
+        calls[1]
+            .args_ref()
+            .windows(2)
+            .any(|pair| pair[0] == "--home-dir" && pair[1] == home.as_os_str())
+    );
     assert_eq!(calls[2].program(), "install");
     assert!(calls[2].args_ref().iter().any(|arg| arg == "0700"));
     assert_eq!(calls[2].args_ref().last().unwrap(), home.as_os_str());
     assert_eq!(calls[3].display(), "systemctl daemon-reload");
-    assert_eq!(calls[4].display(), "systemctl enable ripuh-test-app.service");
+    assert_eq!(
+        calls[4].display(),
+        "systemctl enable ripuh-test-app.service"
+    );
 
     let unit = fs::read_to_string(paths.systemd_unit_dir.join("ripuh-test-app.service")).unwrap();
     assert!(unit.contains("ExecStart="));
@@ -233,7 +284,9 @@ fn service_user_must_match_the_application_identity() {
     let paths = RipuhPaths::isolated(temp.path());
     let mut config = raw(&paths, "test-app");
     config.service_user = "ripuh-other-app".to_owned();
-    let error = ValidationPolicy::production(&paths).validate(config).unwrap_err();
+    let error = ValidationPolicy::production(&paths)
+        .validate(config)
+        .unwrap_err();
     assert!(error.to_string().contains("not the derived identity"));
 }
 

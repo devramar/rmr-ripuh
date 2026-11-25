@@ -5,7 +5,7 @@
 
 use crate::app::{AppConfig, AppName, RawAppConfig, ValidationPolicy};
 use crate::config::RipuhPaths;
-use crate::error::{io_error, Result, RipuhError};
+use crate::error::{Result, RipuhError, io_error};
 use crate::util::atomic_file::write_atomic;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -43,7 +43,11 @@ impl AppRegistry {
     fn validate_platform(&self, raw: RawAppConfig) -> Result<AppConfig> {
         let config = self.policy.validate(raw)?;
         if self.paths.platform == crate::platform::HostPlatform::Windows {
-            crate::platform::windows::validate_w2_app(&config, &self.paths.apps_root, &self.paths.env_dir)?;
+            crate::platform::windows::validate_w2_app(
+                &config,
+                &self.paths.apps_root,
+                &self.paths.env_dir,
+            )?;
         }
         Ok(config)
     }
@@ -93,7 +97,9 @@ impl AppRegistry {
             if path.extension().and_then(|e| e.to_str()) != Some("toml") {
                 continue;
             }
-            let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else { continue; };
+            let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
+                continue;
+            };
             let name = AppName::parse(stem.to_owned())?;
             apps.push(self.load(&name)?);
         }

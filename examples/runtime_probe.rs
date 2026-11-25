@@ -6,13 +6,19 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 fn required_env(name: &str) -> io::Result<PathBuf> {
-    std::env::var_os(name).map(PathBuf::from).filter(|path| path.is_absolute())
+    std::env::var_os(name)
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
         .ok_or_else(|| io::Error::other(format!("missing/invalid {name}")))
 }
 
 #[cfg(windows)]
 fn user_paths() -> io::Result<(PathBuf, PathBuf, PathBuf)> {
-    Ok((required_env("USERPROFILE")?, required_env("APPDATA")?, required_env("LOCALAPPDATA")?))
+    Ok((
+        required_env("USERPROFILE")?,
+        required_env("APPDATA")?,
+        required_env("LOCALAPPDATA")?,
+    ))
 }
 
 #[cfg(not(windows))]
@@ -42,7 +48,10 @@ fn main() -> io::Result<()> {
     fs::create_dir_all(&config)?;
     fs::create_dir_all(&data)?;
     let cwd = std::env::current_dir()?;
-    let mut starts = OpenOptions::new().create(true).append(true).open(data.join("starts.txt"))?;
+    let mut starts = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(data.join("starts.txt"))?;
     writeln!(starts, "{}", cwd.display())?;
     starts.sync_all()?;
     let other_home = std::env::var_os("RUNTIME_PROBE_OTHER_HOME").map(PathBuf::from);
@@ -61,7 +70,12 @@ fn main() -> io::Result<()> {
         "other_home_writable": other_home.as_deref().map(can_write),
         "ripuh_data_dir_present": std::env::var_os("RIPUH_DATA_DIR").is_some(),
     });
-    fs::write(config.join("report.json"), serde_json::to_vec_pretty(&report).map_err(io::Error::other)?)?;
+    fs::write(
+        config.join("report.json"),
+        serde_json::to_vec_pretty(&report).map_err(io::Error::other)?,
+    )?;
     println!("{report}");
-    loop { std::thread::park(); }
+    loop {
+        std::thread::park();
+    }
 }

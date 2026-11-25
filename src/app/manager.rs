@@ -18,7 +18,9 @@ impl<S: ServiceManager> AppManager<S> {
         Self { registry, services }
     }
 
-    pub fn registry(&self) -> &AppRegistry { &self.registry }
+    pub fn registry(&self) -> &AppRegistry {
+        &self.registry
+    }
 
     pub fn list(&self) -> Result<Vec<AppStatus>> {
         self.registry

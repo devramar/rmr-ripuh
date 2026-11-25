@@ -1,20 +1,19 @@
 //! Same-filesystem atomic replacement helper for trusted configuration/state files.
 
-use crate::error::{io_error, Result};
+use crate::error::{Result, io_error};
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::Path;
 
 pub fn write_atomic(path: &Path, bytes: &[u8], mode: u32) -> Result<()> {
-    let parent = path
-        .parent()
-        .ok_or_else(|| crate::RipuhError::Message(format!("path has no parent: {}", path.display())))?;
+    let parent = path.parent().ok_or_else(|| {
+        crate::RipuhError::Message(format!("path has no parent: {}", path.display()))
+    })?;
     fs::create_dir_all(parent).map_err(|e| io_error(parent, e))?;
 
-    let file_name = path
-        .file_name()
-        .and_then(|s| s.to_str())
-        .ok_or_else(|| crate::RipuhError::Message(format!("invalid filename: {}", path.display())))?;
+    let file_name = path.file_name().and_then(|s| s.to_str()).ok_or_else(|| {
+        crate::RipuhError::Message(format!("invalid filename: {}", path.display()))
+    })?;
 
     let temp = parent.join(format!(".{file_name}.tmp-{}", uuid::Uuid::new_v4()));
     let result = (|| -> Result<()> {

@@ -48,7 +48,10 @@ fn application_unit_has_conservative_runtime_sandbox() {
         "RemoveIPC=true",
         "UMask=0077",
     ] {
-        assert!(unit.contains(setting), "generated app unit is missing {setting}");
+        assert!(
+            unit.contains(setting),
+            "generated app unit is missing {setting}"
+        );
     }
 
     // RIPUH deliberately does not enable MemoryDenyWriteExecute: JIT runtimes such as

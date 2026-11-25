@@ -14,7 +14,13 @@ pub fn resolve(app: &AppConfig) -> Result<LaunchTarget> {
     let executable = directory.join(&app.entrypoint);
     crate::deployment::activation::check_ordinary(&executable)?;
     if !executable.is_file() {
-        return Err(RipuhError::Validation(format!("release entrypoint is missing: {}", executable.display())));
+        return Err(RipuhError::Validation(format!(
+            "release entrypoint is missing: {}",
+            executable.display()
+        )));
     }
-    Ok(LaunchTarget { directory, executable })
+    Ok(LaunchTarget {
+        directory,
+        executable,
+    })
 }

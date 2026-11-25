@@ -281,7 +281,10 @@ fn run_host_command<R: ripuh::util::command::CommandRunner>(
             let name = HostProfileName::parse(profile)?;
             let identity = DeployIdentityName::parse(identity)?;
             let profile = dev.add_host(&name, host, port, &identity)?;
-            println!("added {} -> {}:{}", profile.name, profile.host, profile.port);
+            println!(
+                "added {} -> {}:{}",
+                profile.name, profile.host, profile.port
+            );
         }
         HostCommand::Show { profile } => {
             let profile = dev.host(&HostProfileName::parse(profile)?)?;
@@ -335,28 +338,24 @@ fn run_identity_command<R: ripuh::util::command::CommandRunner>(
         IdentityCommand::Create { profile, identity } => {
             let host = HostProfileName::parse(profile)?;
             let profile = dev.host(&host)?;
-            let identity = parse_optional_identity(identity)?
-                .unwrap_or(profile.default_identity()?);
+            let identity =
+                parse_optional_identity(identity)?.unwrap_or(profile.default_identity()?);
             let path = dev.create_identity(&host, &identity)?;
             println!("created {identity} at {}", path.display());
         }
         IdentityCommand::Remove { profile, identity } => {
             let host = HostProfileName::parse(profile)?;
             let profile = dev.host(&host)?;
-            let identity = parse_optional_identity(identity)?
-                .unwrap_or(profile.default_identity()?);
+            let identity =
+                parse_optional_identity(identity)?.unwrap_or(profile.default_identity()?);
             dev.remove_identity(&host, &identity)?;
-            println!(
-                "removed local identity {identity}; remote authorisation is unchanged"
-            );
+            println!("removed local identity {identity}; remote authorisation is unchanged");
         }
     }
     Ok(())
 }
 
-fn parse_optional_identity(
-    identity: Option<String>,
-) -> ripuh::Result<Option<DeployIdentityName>> {
+fn parse_optional_identity(identity: Option<String>) -> ripuh::Result<Option<DeployIdentityName>> {
     identity.map(DeployIdentityName::parse).transpose()
 }
 
@@ -370,8 +369,7 @@ fn resolve_modules(
         nginx = true;
     }
 
-    let interactive =
-        io::stdin().is_terminal() && io::stdout().is_terminal() && !non_interactive;
+    let interactive = io::stdin().is_terminal() && io::stdout().is_terminal() && !non_interactive;
     if interactive && !nginx && !auto_tls {
         nginx = prompt_yes_no("Install RIPUH-managed edge routing?", false)?;
     }

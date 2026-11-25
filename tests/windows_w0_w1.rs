@@ -1,7 +1,7 @@
 use ripuh::config::RipuhPaths;
 use ripuh::deploy_keys::DeployIdentityName;
 use ripuh::dev::{AdminAccess, DevPaths, HostProfileName, RipuhDev};
-use ripuh::doctor::{run_doctor, CheckLevel};
+use ripuh::doctor::{CheckLevel, run_doctor};
 use ripuh::install::{InstallOptions, Installer};
 use ripuh::platform::HostPlatform;
 use ripuh::util::command::{CommandOutput, RecordingCommandRunner};
@@ -9,7 +9,10 @@ use std::path::Path;
 
 #[test]
 fn platform_probe_parser_distinguishes_linux_and_windows() {
-    assert_eq!(HostPlatform::parse_probe("Linux\n").unwrap(), HostPlatform::Linux);
+    assert_eq!(
+        HostPlatform::parse_probe("Linux\n").unwrap(),
+        HostPlatform::Linux
+    );
     assert_eq!(
         HostPlatform::parse_probe("Microsoft Windows [Version 10.0.19044.0]\r\n").unwrap(),
         HostPlatform::Windows
@@ -82,7 +85,10 @@ fn ripuhdev_remote_probe_is_explicit_and_cached() {
         .unwrap();
 
     assert_eq!(platform, HostPlatform::Windows);
-    assert_eq!(dev.host(&host).unwrap().platform, Some(HostPlatform::Windows));
+    assert_eq!(
+        dev.host(&host).unwrap().platform,
+        Some(HostPlatform::Windows)
+    );
     let calls = runner.calls();
     assert_eq!(
         calls[0].args_ref().last().unwrap().to_string_lossy(),
@@ -104,9 +110,9 @@ fn windows_w1_installer_is_fakeable_and_doctor_reports_foundation_healthy() {
     std::fs::write(paths.program_root.join("ripuh-host.exe"), b"test fixture").unwrap();
 
     let mut outputs = vec![
-        CommandOutput::success(Vec::new()),           // admin check
+        CommandOutput::success(Vec::new()),          // admin check
         CommandOutput::success(b"19044\n".to_vec()), // Windows floor
-        CommandOutput::success(Vec::new()),           // OpenSSH install/start
+        CommandOutput::success(Vec::new()),          // OpenSSH install/start
     ];
     outputs.extend((0..9).map(|_| CommandOutput::success(Vec::new()))); // protected roots
     outputs.push(CommandOutput::success(b"19044\n".to_vec())); // doctor platform
@@ -126,8 +132,18 @@ fn windows_w1_installer_is_fakeable_and_doctor_reports_foundation_healthy() {
     assert!(paths.ingress_root.is_dir());
 
     let calls = runner.calls();
-    assert!(calls.iter().any(|call| call.display().contains("Get-WindowsCapability")));
-    assert_eq!(calls.iter().filter(|call| call.display().contains("SetSecurityDescriptorSddlForm")).count(), 9);
+    assert!(
+        calls
+            .iter()
+            .any(|call| call.display().contains("Get-WindowsCapability"))
+    );
+    assert_eq!(
+        calls
+            .iter()
+            .filter(|call| call.display().contains("SetSecurityDescriptorSddlForm"))
+            .count(),
+        9
+    );
 }
 
 #[test]

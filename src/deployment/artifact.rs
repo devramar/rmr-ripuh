@@ -5,7 +5,7 @@
 //! that disagrees with the filename before extraction is allowed into staging.
 
 use crate::app::AppName;
-use crate::error::{io_error, Result, RipuhError};
+use crate::error::{Result, RipuhError, io_error};
 use flate2::read::GzDecoder;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -244,7 +244,12 @@ pub fn inspect_artifact(
         }
 
         if member_path == Path::new("artifact.json") {
-            manifest = Some(read_manifest_entry(&mut entry, kind, size, manifest.is_some())?);
+            manifest = Some(read_manifest_entry(
+                &mut entry,
+                kind,
+                size,
+                manifest.is_some(),
+            )?);
         }
     }
 
@@ -351,7 +356,11 @@ fn extract_artifact_inner(path: &Path, destination: &Path) -> Result<()> {
         io::copy(&mut entry, &mut output).map_err(|error| io_error(&target, error))?;
 
         let source_mode = entry.header().mode().unwrap_or(0o644);
-        let target_mode = if source_mode & 0o111 != 0 { 0o755 } else { 0o644 };
+        let target_mode = if source_mode & 0o111 != 0 {
+            0o755
+        } else {
+            0o644
+        };
         set_mode(&target, target_mode)?;
     }
     Ok(())
@@ -420,10 +429,17 @@ pub fn host_runtime() -> String {
 
 /// Validate the original tar name before Path normalizes separators or dots.
 fn validate_windows_archive_path(bytes: &[u8], directory: bool) -> Result<&str> {
-    let text = std::str::from_utf8(bytes).map_err(|_| RipuhError::Validation("Windows artifact paths must be UTF-8".into()))?;
-    let text = if directory { text.strip_suffix('/').unwrap_or(text) } else { text };
+    let text = std::str::from_utf8(bytes)
+        .map_err(|_| RipuhError::Validation("Windows artifact paths must be UTF-8".into()))?;
+    let text = if directory {
+        text.strip_suffix('/').unwrap_or(text)
+    } else {
+        text
+    };
     if text.len() > 2048 || text.split('/').count() > 64 {
-        return Err(RipuhError::Validation("Windows artifact path exceeds supported depth or length".into()));
+        return Err(RipuhError::Validation(
+            "Windows artifact path exceeds supported depth or length".into(),
+        ));
     }
     for part in text.split('/') {
         super::activation::validate_component(part)?;
@@ -443,37 +459,27 @@ impl WindowsArchivePaths {
         let text = validate_windows_archive_path(bytes, directory)?;
         let mut prefix = String::new();
         for part in text.split('/') {
-            if !prefix.is_empty() { prefix.push('/'); }
+            if !prefix.is_empty() {
+                prefix.push('/');
+            }
             prefix.push_str(part);
             let key = prefix.to_ascii_lowercase();
             let original = self.spellings.entry(key).or_insert_with(|| prefix.clone());
             if *original != prefix {
-                return Err(RipuhError::Validation(format!("Windows archive case alias: '{prefix}' and '{original}'")));
+                return Err(RipuhError::Validation(format!(
+                    "Windows archive case alias: '{prefix}' and '{original}'"
+                )));
             }
         }
         if !self.entries.insert(prefix.clone()) {
-            return Err(RipuhError::Validation(format!("duplicate Windows archive member '{prefix}'")));
+            return Err(RipuhError::Validation(format!(
+                "duplicate Windows archive member '{prefix}'"
+            )));
         }
         Ok(())
     }
 }
 
-#[cfg(test)]
-mod windows_path_tests {
-    use super::WindowsArchivePaths;
-
-    #[test]
-    fn rejects_windows_aliases_and_unsafe_raw_tar_paths() {
-        for name in ["../x", "a/../x", "./x", "a//x", "a\\x", "C:/x", "x:stream", "NUL.txt", "COM1", "a.", "a ", "/x"] {
-            assert!(WindowsArchivePaths::default().insert(name.as_bytes(), false).is_err(), "{name}");
-        }
-        let mut paths = WindowsArchivePaths::default();
-        paths.insert(b"Bin/", true).unwrap();
-        paths.insert(b"Bin/App.exe", false).unwrap();
-        assert!(paths.insert(b"bin/Other.exe", false).is_err());
-        assert!(paths.insert(b"Bin/App.exe", false).is_err());
-    }
-}
 
 fn validate_archive_path(path: &Path) -> Result<()> {
     if path.as_os_str().is_empty() || path.is_absolute() {
@@ -503,4 +509,29 @@ fn set_mode(path: &Path, mode: u32) -> Result<()> {
 #[cfg(not(unix))]
 fn set_mode(_path: &Path, _mode: u32) -> Result<()> {
     Ok(())
+}
+
+#[cfg(test)]
+mod windows_path_tests {
+    use super::WindowsArchivePaths;
+
+    #[test]
+    fn rejects_windows_aliases_and_unsafe_raw_tar_paths() {
+        for name in [
+            "../x", "a/../x", "./x", "a//x", "a\\x", "C:/x", "x:stream", "NUL.txt", "COM1", "a.",
+            "a ", "/x",
+        ] {
+            assert!(
+                WindowsArchivePaths::default()
+                    .insert(name.as_bytes(), false)
+                    .is_err(),
+                "{name}"
+            );
+        }
+        let mut paths = WindowsArchivePaths::default();
+        paths.insert(b"Bin/", true).unwrap();
+        paths.insert(b"Bin/App.exe", false).unwrap();
+        assert!(paths.insert(b"bin/Other.exe", false).is_err());
+        assert!(paths.insert(b"Bin/App.exe", false).is_err());
+    }
 }

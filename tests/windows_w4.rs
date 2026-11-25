@@ -62,8 +62,10 @@ fn marker_never_adopts_symlinked_release_or_marker() {
 #[test]
 fn deploy_broker_contract_is_ticketed_not_a_source_path() {
     let operation = Operation::Deploy {
-        app: "test-app".into(), artifact: "test-app_v1_windows-x64".into(),
-        checksum: "a".repeat(64), ticket: uuid::Uuid::new_v4(),
+        app: "test-app".into(),
+        artifact: "test-app_v1_windows-x64".into(),
+        checksum: "a".repeat(64),
+        ticket: uuid::Uuid::new_v4(),
     };
     let bytes = protocol::encode(&Request::new(operation)).unwrap();
     let decoded = Request::decode(&bytes).unwrap();

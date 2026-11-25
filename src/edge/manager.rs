@@ -5,7 +5,7 @@ use super::nginx;
 use super::{EdgeHost, EdgeRoute, EdgeRouteRegistry, RawEdgeRoute, TlsMode};
 use crate::app::AppRegistry;
 use crate::config::RipuhPaths;
-use crate::error::{io_error, Result, RipuhError};
+use crate::error::{Result, RipuhError, io_error};
 use crate::util::atomic_file::write_atomic;
 use crate::util::command::{CommandRunner, CommandSpec};
 use std::fs;

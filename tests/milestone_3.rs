@@ -1,10 +1,10 @@
-use flate2::write::GzEncoder;
 use flate2::Compression;
+use flate2::write::GzEncoder;
 use ripuh::app::{AppConfig, AppName, AppRegistry, HealthConfig, RawAppConfig};
 use ripuh::config::RipuhPaths;
 use ripuh::deployment::{
-    sha256_file, AppStateStore, ArtifactName, DeploymentEngine, HealthChecker, HealthResult,
-    NoopDeploymentEvents, ReleaseId, ReleaseStore,
+    AppStateStore, ArtifactName, DeploymentEngine, HealthChecker, HealthResult,
+    NoopDeploymentEvents, ReleaseId, ReleaseStore, sha256_file,
 };
 use ripuh::platform::{LogOptions, ServiceManager, ServiceStatus};
 use std::collections::VecDeque;
@@ -290,7 +290,10 @@ fn broken_first_release_is_stopped_deactivated_and_marked_degraded() {
         Some("rollback_failed")
     );
     assert!(state.degraded);
-    assert_eq!(services.actions.lock().unwrap().as_slice(), &["restart", "stop"]);
+    assert_eq!(
+        services.actions.lock().unwrap().as_slice(),
+        &["restart", "stop"]
+    );
 }
 
 #[test]
@@ -306,11 +309,36 @@ fn state_write_failure_after_activation_restores_previous_release() {
     let services = Services::default();
     let health = SequencedHealth::new([true, true, true]);
     let engine = DeploymentEngine::new(paths.clone(), &services, &health, &NoopDeploymentEvents);
-    engine.deploy(&first_name.app, &first_name, &first, &sha256_file(&first).unwrap()).unwrap();
+    engine
+        .deploy(
+            &first_name.app,
+            &first_name,
+            &first,
+            &sha256_file(&first).unwrap(),
+        )
+        .unwrap();
     let state = paths.state_dir.join("test-app.json");
     fs::remove_file(&state).unwrap();
     fs::create_dir(&state).unwrap();
-    assert!(engine.deploy(&second_name.app, &second_name, &second, &sha256_file(&second).unwrap()).is_err());
-    assert_eq!(ReleaseStore::current_release(&config).unwrap().unwrap().as_str(), "v1");
-    assert_eq!(services.actions.lock().unwrap().as_slice(), &["restart", "restart", "restart"]);
+    assert!(
+        engine
+            .deploy(
+                &second_name.app,
+                &second_name,
+                &second,
+                &sha256_file(&second).unwrap()
+            )
+            .is_err()
+    );
+    assert_eq!(
+        ReleaseStore::current_release(&config)
+            .unwrap()
+            .unwrap()
+            .as_str(),
+        "v1"
+    );
+    assert_eq!(
+        services.actions.lock().unwrap().as_slice(),
+        &["restart", "restart", "restart"]
+    );
 }

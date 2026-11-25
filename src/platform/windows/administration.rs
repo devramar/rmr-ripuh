@@ -9,15 +9,17 @@ use crate::error::{Result, RipuhError, io_error};
 use crate::platform::ServiceManager;
 use crate::util::command::{CommandRunner, CommandSpec};
 use crate::util::lock::FileLock;
-use std::{fs, path::Path};
 use std::os::windows::fs::MetadataExt;
+use std::{fs, path::Path};
 
 pub fn ensure_administrator<R: CommandRunner>(runner: &R) -> Result<()> {
     let spec = CommandSpec::new(r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe")
         .args(["-NoProfile", "-NonInteractive", "-Command",
             "$p=[Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent()); if ($p.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { exit 0 }; exit 1"]);
     if !runner.run(&spec)?.is_success() {
-        return Err(RipuhError::Privilege("open an elevated Administrator terminal for Windows mutations".into()));
+        return Err(RipuhError::Privilege(
+            "open an elevated Administrator terminal for Windows mutations".into(),
+        ));
     }
     Ok(())
 }
@@ -25,13 +27,18 @@ pub fn ensure_administrator<R: CommandRunner>(runner: &R) -> Result<()> {
 /// Reject reparse points rather than following them during privileged provisioning.
 pub fn ordinary_path(path: &Path) -> Result<()> {
     for ancestor in path.ancestors() {
-        if !ancestor.has_root() { continue; }
+        if !ancestor.has_root() {
+            continue;
+        }
         match fs::symlink_metadata(ancestor) {
             Ok(meta) if meta.file_attributes() & 0x400 != 0 => {
-                return Err(RipuhError::Validation(format!("reparse point is not allowed: {}", ancestor.display())));
+                return Err(RipuhError::Validation(format!(
+                    "reparse point is not allowed: {}",
+                    ancestor.display()
+                )));
             }
-            Ok(_) => {},
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {},
+            Ok(_) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
             Err(error) => return Err(io_error(ancestor, error)),
         }
     }
@@ -45,7 +52,10 @@ pub fn ordinary_tree(path: &Path) -> Result<()> {
     while let Some(path) = pending.pop() {
         let meta = fs::symlink_metadata(&path)?;
         if meta.file_attributes() & 0x400 != 0 {
-            return Err(RipuhError::Validation(format!("reparse point is not allowed: {}", path.display())));
+            return Err(RipuhError::Validation(format!(
+                "reparse point is not allowed: {}",
+                path.display()
+            )));
         }
         if meta.is_dir() {
             for entry in fs::read_dir(&path)? {
@@ -56,12 +66,22 @@ pub fn ordinary_tree(path: &Path) -> Result<()> {
     Ok(())
 }
 
-fn acl_script(path: &Path, account: &str, directory: bool, writable: bool, apply: bool) -> CommandSpec {
+fn acl_script(
+    path: &Path,
+    account: &str,
+    directory: bool,
+    writable: bool,
+    apply: bool,
+) -> CommandSpec {
     let path = path.to_string_lossy().replace('\'', "''");
     let account = account.replace('\'', "''");
     let flags = if directory { "OICI" } else { "" };
     let mask = if writable { "0x1301bf" } else { "0x1200a9" };
-    let kind = if directory { "DirectorySecurity" } else { "FileSecurity" };
+    let kind = if directory {
+        "DirectorySecurity"
+    } else {
+        "FileSecurity"
+    };
     // Compare the canonical DACL as a set of raw ACEs, not localized account names.
     // Verify ownership too: an untrusted owner could rewrite an otherwise restrictive DACL.
     let script = format!(
@@ -78,21 +98,37 @@ fn acl_script(path: &Path, account: &str, directory: bool, writable: bool, apply
          if (Compare-Object -ReferenceObject @(& $rules $expected) -DifferenceObject @(& $rules $actual)) {{ throw 'unexpected RIPUH ACL' }}"
     );
     CommandSpec::new(r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe")
-        .args(["-NoProfile", "-NonInteractive", "-Command"]).arg(script)
+        .args(["-NoProfile", "-NonInteractive", "-Command"])
+        .arg(script)
 }
 
-fn protect<R: CommandRunner>(runner: &R, path: &Path, account: &str, directory: bool, writable: bool) -> Result<()> {
+fn protect<R: CommandRunner>(
+    runner: &R,
+    path: &Path,
+    account: &str,
+    directory: bool,
+    writable: bool,
+) -> Result<()> {
     ordinary_path(path)?;
     let spec = acl_script(path, account, directory, writable, true);
     runner.run(&spec)?.ensure_success(&spec)?;
     Ok(())
 }
 
-fn verify<R: CommandRunner>(runner: &R, path: &Path, account: &str, directory: bool, writable: bool) -> Result<()> {
+fn verify<R: CommandRunner>(
+    runner: &R,
+    path: &Path,
+    account: &str,
+    directory: bool,
+    writable: bool,
+) -> Result<()> {
     ordinary_path(path)?;
     let metadata = fs::symlink_metadata(path)?;
     if (directory && !metadata.is_dir()) || (!directory && !metadata.is_file()) {
-        return Err(RipuhError::Validation(format!("unexpected filesystem object: {}", path.display())));
+        return Err(RipuhError::Validation(format!(
+            "unexpected filesystem object: {}",
+            path.display()
+        )));
     }
     let spec = acl_script(path, account, directory, writable, false);
     runner.run(&spec)?.ensure_success(&spec)?;
@@ -101,7 +137,10 @@ fn verify<R: CommandRunner>(runner: &R, path: &Path, account: &str, directory: b
 
 /// Prepare only the trusted immutable release store. Persistent app data lives in
 /// the account profile managed by Windows, not underneath the installation root.
-pub fn prepare_release_layout<R: CommandRunner>(runner: &R, app: &crate::app::AppConfig) -> Result<()> {
+pub fn prepare_release_layout<R: CommandRunner>(
+    runner: &R,
+    app: &crate::app::AppConfig,
+) -> Result<()> {
     let account = service_account(&app.name);
     verify(runner, &app.install_root, &account, true, false)?;
     verify(runner, &app.environment_file, &account, false, false)?;
@@ -112,11 +151,20 @@ pub fn prepare_release_layout<R: CommandRunner>(runner: &R, app: &crate::app::Ap
 }
 
 /// Read-only doctor check of the immutable release store.
-pub fn verify_release_layout<R: CommandRunner>(runner: &R, app: &crate::app::AppConfig) -> Result<()> {
+pub fn verify_release_layout<R: CommandRunner>(
+    runner: &R,
+    app: &crate::app::AppConfig,
+) -> Result<()> {
     let account = service_account(&app.name);
     verify(runner, &app.install_root, &account, true, false)?;
     verify(runner, &app.environment_file, &account, false, false)?;
-    verify(runner, &app.install_root.join("releases"), &account, true, false)?;
+    verify(
+        runner,
+        &app.install_root.join("releases"),
+        &account,
+        true,
+        false,
+    )?;
     crate::deployment::ReleaseStore::current_release(app)?;
     Ok(())
 }
@@ -127,10 +175,17 @@ pub fn register<R: CommandRunner>(runner: &R, paths: &RipuhPaths, raw: RawAppCon
     let _lock = FileLock::acquire(paths.locks_dir.join("windows-apps.lock"))?;
     let registry = AppRegistry::new(paths.clone());
     let app = registry.validate_raw(raw.clone())?;
-    for path in [&app.install_root, &app.environment_file, &registry.config_path(&app.name)] {
+    for path in [
+        &app.install_root,
+        &app.environment_file,
+        &registry.config_path(&app.name),
+    ] {
         ordinary_path(path)?;
         if path.exists() {
-            return Err(RipuhError::Validation(format!("registration requires a fresh destination: {}", path.display())));
+            return Err(RipuhError::Validation(format!(
+                "registration requires a fresh destination: {}",
+                path.display()
+            )));
         }
     }
     let scm = WindowsServiceManager::new(paths);
@@ -141,7 +196,10 @@ pub fn register<R: CommandRunner>(runner: &R, paths: &RipuhPaths, raw: RawAppCon
         let account = service_account(&app.name);
         protect(runner, &app.install_root, &account, true, false)?;
         // Empty environment file only; the administrator populates it in place later.
-        fs::OpenOptions::new().write(true).create_new(true).open(&app.environment_file)?;
+        fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&app.environment_file)?;
         protect(runner, &app.environment_file, &account, false, false)?;
         prepare_release_layout(runner, &app)?;
         registry.register(raw)?;
@@ -152,9 +210,13 @@ pub fn register<R: CommandRunner>(runner: &R, paths: &RipuhPaths, raw: RawAppCon
     })();
     if let Err(error) = result {
         if let Err(cleanup) = scm.remove(&app) {
-            return Err(RipuhError::Message(format!("registration failed: {error}; SCM cleanup failed: {cleanup}")));
+            return Err(RipuhError::Message(format!(
+                "registration failed: {error}; SCM cleanup failed: {cleanup}"
+            )));
         }
-        if registered { registry.remove_registration(&app.name)?; }
+        if registered {
+            registry.remove_registration(&app.name)?;
+        }
         // Leave filesystem residue for an administrator to inspect; never recursively delete
         // files potentially added concurrently by an operator.
         return Err(error);

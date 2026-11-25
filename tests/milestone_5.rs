@@ -1,8 +1,8 @@
-use flate2::write::GzEncoder;
 use flate2::Compression;
+use flate2::write::GzEncoder;
 use ripuh::app::{AppName, AppRegistry, RawAppConfig};
 use ripuh::config::RipuhPaths;
-use ripuh::deployment::{host_runtime, sha256_file, ReleaseStore};
+use ripuh::deployment::{ReleaseStore, host_runtime, sha256_file};
 use ripuh::privilege::PrivilegedOperations;
 use ripuh::util::command::RecordingCommandRunner;
 use std::fs;
@@ -24,17 +24,12 @@ fn raw(paths: &RipuhPaths) -> RawAppConfig {
     }
 }
 
-fn make_ingress(
-    paths: &RipuhPaths,
-    version: &str,
-) -> (PathBuf, PathBuf, PathBuf) {
+fn make_ingress(paths: &RipuhPaths, version: &str) -> (PathBuf, PathBuf, PathBuf) {
     fs::create_dir_all(&paths.incoming_payloads_dir).unwrap();
     fs::create_dir_all(&paths.incoming_ready_dir).unwrap();
 
     let base = format!("test-app_{version}_{}", host_runtime());
-    let archive = paths
-        .incoming_payloads_dir
-        .join(format!("{base}.tar.gz"));
+    let archive = paths.incoming_payloads_dir.join(format!("{base}.tar.gz"));
     let file = fs::File::create(&archive).unwrap();
     let encoder = GzEncoder::new(file, Compression::default());
     let mut builder = tar::Builder::new(encoder);
@@ -159,9 +154,7 @@ fn deploy_owned_symlink_payload_is_rejected_and_quarantined() {
     let victim = temp.path().join("victim.tar.gz");
     fs::write(&victim, b"not an artifact").unwrap();
 
-    let archive = paths
-        .incoming_payloads_dir
-        .join(format!("{base}.tar.gz"));
+    let archive = paths.incoming_payloads_dir.join(format!("{base}.tar.gz"));
     symlink(&victim, &archive).unwrap();
 
     let checksum = paths

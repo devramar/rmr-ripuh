@@ -162,9 +162,9 @@ fn validate_upstream(value: &str) -> Result<String> {
         )));
     };
 
-    let port: u16 = port.parse().map_err(|_| {
-        RipuhError::Validation(format!("invalid upstream port in '{value}'"))
-    })?;
+    let port: u16 = port
+        .parse()
+        .map_err(|_| RipuhError::Validation(format!("invalid upstream port in '{value}'")))?;
     if port == 0 {
         return Err(RipuhError::Validation(
             "upstream port must be between 1 and 65535".to_owned(),

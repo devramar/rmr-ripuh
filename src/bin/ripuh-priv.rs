@@ -9,7 +9,7 @@ use ripuh::deploy_keys::DeployIdentityName;
 use ripuh::deployment::{ArtifactName, ReleaseId};
 use ripuh::edge::{EdgeHost, RawEdgeRoute};
 use ripuh::hooks::HookId;
-use ripuh::privilege::{ensure_running_as_root, PrivilegedOperations};
+use ripuh::privilege::{PrivilegedOperations, ensure_running_as_root};
 use ripuh::util::command::ProcessCommandRunner;
 use std::io::Read;
 
@@ -110,10 +110,18 @@ enum HookCommand {
         #[arg(long, default_value_t = 30)]
         timeout: u32,
     },
-    Remove { id: String },
-    Enable { id: String },
-    Disable { id: String },
-    Test { id: String },
+    Remove {
+        id: String,
+    },
+    Enable {
+        id: String,
+    },
+    Disable {
+        id: String,
+    },
+    Test {
+        id: String,
+    },
 }
 
 #[derive(Subcommand, Debug)]
@@ -221,12 +229,7 @@ fn run_deployment<R: ripuh::util::command::CommandRunner>(
         } => {
             let app = AppName::parse(app)?;
             let artifact = ArtifactName::parse_base(&artifact)?;
-            operations.deploy_from_reader(
-                &app,
-                &artifact,
-                &checksum,
-                &mut std::io::stdin(),
-            )
+            operations.deploy_from_reader(&app, &artifact, &checksum, &mut std::io::stdin())
         }
         DeploymentCommand::Rollback { app, release } => {
             let app = AppName::parse(app)?;
@@ -315,23 +318,17 @@ fn run_edge<R: ripuh::util::command::CommandRunner>(
             EdgeRouteCommand::Put { replace } => {
                 let mut input = String::new();
                 std::io::stdin().read_to_string(&mut input)?;
-                let route = operations.edge_put(
-                    toml::from_str::<RawEdgeRoute>(&input)?,
-                    replace,
-                )?;
+                let route =
+                    operations.edge_put(toml::from_str::<RawEdgeRoute>(&input)?, replace)?;
                 println!("{} -> {}", route.host, route.upstream);
                 Ok(())
             }
-            EdgeRouteCommand::Remove { host } => {
-                operations.edge_remove(&EdgeHost::parse(host)?)
-            }
+            EdgeRouteCommand::Remove { host } => operations.edge_remove(&EdgeHost::parse(host)?),
         },
         EdgeCommand::Test => operations.edge_test(),
         EdgeCommand::Reload => operations.edge_reload(),
         EdgeCommand::Tls { command } => match command {
-            EdgeTlsCommand::Issue { host } => {
-                operations.edge_tls_issue(&EdgeHost::parse(host)?)
-            }
+            EdgeTlsCommand::Issue { host } => operations.edge_tls_issue(&EdgeHost::parse(host)?),
             EdgeTlsCommand::Renew { dry_run } => operations.edge_tls_renew(dry_run),
         },
     }

@@ -111,7 +111,8 @@ impl HookConfig {
         if raw.schema != 1 {
             errors.push(format!("unsupported hook schema {}", raw.schema));
         }
-        let id = HookId::parse(raw.id).map_err(|error| RipuhError::Validation(error.to_string()))?;
+        let id =
+            HookId::parse(raw.id).map_err(|error| RipuhError::Validation(error.to_string()))?;
         if !KNOWN_EVENTS.contains(&raw.event.as_str()) {
             errors.push(format!("unknown hook event '{}'", raw.event));
         }

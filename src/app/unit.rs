@@ -6,7 +6,7 @@
 //! restrictions such as `MemoryDenyWriteExecute` are not enabled globally.
 
 use crate::app::{AppConfig, AppName};
-use crate::error::{io_error, Result, RipuhError};
+use crate::error::{Result, RipuhError, io_error};
 use crate::util::atomic_file::write_atomic;
 use crate::util::command::{CommandRunner, CommandSpec};
 use std::fs;

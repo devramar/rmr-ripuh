@@ -3,7 +3,7 @@
 use crate::app::AppName;
 use crate::config::RipuhPaths;
 use crate::deployment::{DeploymentContext, DeploymentEvents};
-use crate::error::{io_error, Result, RipuhError};
+use crate::error::{Result, RipuhError, io_error};
 use crate::hooks::{HookConfig, HookId, HookRegistry};
 use crate::util::command::{CommandRunner, CommandSpec};
 use serde::Serialize;
@@ -206,8 +206,9 @@ impl<'a, R: CommandRunner> HookDispatcher<'a, R> {
             exit_code,
             message,
         };
-        serde_json::to_writer(&mut file, &record)
-            .map_err(|err| RipuhError::Message(format!("failed to serialize hook history: {err}")))?;
+        serde_json::to_writer(&mut file, &record).map_err(|err| {
+            RipuhError::Message(format!("failed to serialize hook history: {err}"))
+        })?;
         file.write_all(b"\n").map_err(|err| io_error(&path, err))?;
         Ok(())
     }
@@ -218,12 +219,7 @@ impl<R: CommandRunner> DeploymentEvents for HookDispatcher<'_, R> {
         self.dispatch(event, &hook_context(ctx, None), true)
     }
 
-    fn observe(
-        &self,
-        event: &str,
-        ctx: &DeploymentContext,
-        message: Option<&str>,
-    ) -> Result<()> {
+    fn observe(&self, event: &str, ctx: &DeploymentContext, message: Option<&str>) -> Result<()> {
         self.dispatch(event, &hook_context(ctx, message), false)
     }
 }

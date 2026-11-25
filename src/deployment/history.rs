@@ -2,7 +2,7 @@
 
 use crate::app::AppName;
 use crate::deployment::artifact::ReleaseId;
-use crate::error::{io_error, Result};
+use crate::error::{Result, io_error};
 use serde::{Deserialize, Serialize};
 use std::fs::{self, OpenOptions};
 use std::io::Write;

@@ -2,7 +2,7 @@
 
 use crate::app::AppConfig;
 use crate::deployment::artifact::ReleaseId;
-use crate::error::{io_error, Result, RipuhError};
+use crate::error::{Result, RipuhError, io_error};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -28,19 +28,21 @@ impl ReleaseStore {
         Self::releases_dir(app).join(release.as_str())
     }
 
-    pub fn install_staged(
-        app: &AppConfig,
-        release: &ReleaseId,
-        staged: &Path,
-    ) -> Result<PathBuf> {
+    pub fn install_staged(app: &AppConfig, release: &ReleaseId, staged: &Path) -> Result<PathBuf> {
         let releases = Self::releases_dir(app);
         super::activation::validate_component(release.as_str())?;
         super::activation::check_ordinary(&releases)?;
         super::activation::check_ordinary(staged)?;
         fs::create_dir_all(&releases).map_err(|error| io_error(&releases, error))?;
         for entry in fs::read_dir(&releases)? {
-            if entry?.file_name().to_string_lossy().eq_ignore_ascii_case(release.as_str()) {
-                return Err(RipuhError::Validation(format!("release '{release}' already exists or aliases another release")));
+            if entry?
+                .file_name()
+                .to_string_lossy()
+                .eq_ignore_ascii_case(release.as_str())
+            {
+                return Err(RipuhError::Validation(format!(
+                    "release '{release}' already exists or aliases another release"
+                )));
             }
         }
         let target = Self::release_path(app, release);
@@ -76,7 +78,10 @@ impl ReleaseStore {
     /// an unversioned directory, even after a failed first deployment.
     pub fn launch_directory(app: &AppConfig) -> Result<PathBuf> {
         let id = Self::current_release(app)?.ok_or_else(|| {
-            RipuhError::Message(format!("{} has no active release; deploy an artifact first", app.name))
+            RipuhError::Message(format!(
+                "{} has no active release; deploy an artifact first",
+                app.name
+            ))
         })?;
         super::activation::installed(&app.install_root, &id)
     }
@@ -128,8 +133,8 @@ impl ReleaseStore {
         let mut removed = Vec::new();
 
         for release in releases.drain(..) {
-            let protected = current.as_ref() == Some(&release.id)
-                || additionally_protect == Some(&release.id);
+            let protected =
+                current.as_ref() == Some(&release.id) || additionally_protect == Some(&release.id);
             if protected {
                 continue;
             }
@@ -141,8 +146,7 @@ impl ReleaseStore {
 
             #[cfg(windows)]
             crate::platform::windows::administration::ordinary_tree(&release.path)?;
-            fs::remove_dir_all(&release.path)
-                .map_err(|error| io_error(&release.path, error))?;
+            fs::remove_dir_all(&release.path).map_err(|error| io_error(&release.path, error))?;
             removed.push(release.id);
         }
 

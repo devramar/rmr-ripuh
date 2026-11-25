@@ -7,11 +7,11 @@
 
 use crate::app::{AppConfig, AppName, AppRegistry};
 use crate::config::RipuhPaths;
-use crate::deployment::artifact::{extract_artifact, inspect_artifact, ArtifactName, ReleaseId};
+use crate::deployment::artifact::{ArtifactName, ReleaseId, extract_artifact, inspect_artifact};
 use crate::deployment::history::DeploymentHistory;
 use crate::deployment::release::ReleaseStore;
 use crate::deployment::state::{AppRuntimeState, AppStateStore};
-use crate::error::{io_error, Result, RipuhError};
+use crate::error::{Result, RipuhError, io_error};
 use crate::platform::ServiceManager;
 use crate::util::lock::FileLock;
 use std::fs;
@@ -170,14 +170,7 @@ where
         self.phase(&history, DeploymentPhase::Discovering, &context, None);
         let _ = self.events.observe("deploy.started", &context, None);
 
-        let result = self.deploy_inner(
-            &app,
-            artifact_name,
-            archive,
-            checksum,
-            &context,
-            &history,
-        );
+        let result = self.deploy_inner(&app, artifact_name, archive, checksum, &context, &history);
 
         if let Err(error) = &result {
             self.record_deployment_failure(app_name, &context, &history, error);
@@ -194,12 +187,7 @@ where
         context: &DeploymentContext,
         history: &DeploymentHistory,
     ) -> Result<DeploymentOutcome> {
-        self.phase(
-            history,
-            DeploymentPhase::ValidatingArtifact,
-            context,
-            None,
-        );
+        self.phase(history, DeploymentPhase::ValidatingArtifact, context, None);
         inspect_artifact(archive, artifact_name, checksum)?;
         let _ = self.events.observe("artifact.validated", context, None);
 
@@ -232,7 +220,9 @@ where
         self.phase(history, DeploymentPhase::PostActivate, context, None);
 
         let health = self.check_new_release_health(app, context, history)?;
-        if let Err(error) = self.record_success(app, artifact_name, context, history, health.message) {
+        if let Err(error) =
+            self.record_success(app, artifact_name, context, history, health.message)
+        {
             return self.rollback_after_failure(app, context, history, error);
         }
 
@@ -255,31 +245,29 @@ where
         // NTFS moves retain security descriptors: extract beneath the protected release
         // directory so the published tree inherits this app's read-only service ACL.
         #[cfg(windows)]
-        let staging_parent = ReleaseStore::releases_dir(app).join(format!(".stage-{}", context.deployment_id));
+        let staging_parent =
+            ReleaseStore::releases_dir(app).join(format!(".stage-{}", context.deployment_id));
         #[cfg(not(windows))]
-        let staging_parent = self.paths.staging_dir.join(context.deployment_id.to_string());
+        let staging_parent = self
+            .paths
+            .staging_dir
+            .join(context.deployment_id.to_string());
         let staging = staging_parent.join("release");
         #[cfg(windows)]
         crate::platform::windows::administration::ordinary_path(&staging_parent)?;
         #[cfg(windows)]
         fs::create_dir(&staging_parent).map_err(|error| io_error(&staging_parent, error))?;
         #[cfg(not(windows))]
-        fs::create_dir_all(&staging_parent)
-            .map_err(|error| io_error(&staging_parent, error))?;
+        fs::create_dir_all(&staging_parent).map_err(|error| io_error(&staging_parent, error))?;
 
         let prepared = (|| -> Result<PathBuf> {
             self.phase(history, DeploymentPhase::Extracting, context, None);
             extract_artifact(archive, &staging)?;
 
-            self.phase(
-                history,
-                DeploymentPhase::ValidatingRelease,
-                context,
-                None,
-            );
+            self.phase(history, DeploymentPhase::ValidatingRelease, context, None);
             let executable = staging.join(&app.entrypoint);
-            let metadata = fs::metadata(&executable)
-                .map_err(|error| io_error(&executable, error))?;
+            let metadata =
+                fs::metadata(&executable).map_err(|error| io_error(&executable, error))?;
             if !metadata.is_file() {
                 return Err(RipuhError::Validation(format!(
                     "configured entrypoint missing from release: {}",
@@ -315,7 +303,9 @@ where
             Ok(result) => result,
             Err(error) => {
                 let message = format!("health check errored: {error}");
-                let _ = self.events.observe("health.failed", context, Some(&message));
+                let _ = self
+                    .events
+                    .observe("health.failed", context, Some(&message));
                 return self.rollback_after_failure(
                     app,
                     context,
@@ -354,10 +344,7 @@ where
         let state = AppRuntimeState {
             last_deployment_id: Some(context.deployment_id.to_string()),
             current_release: Some(artifact_name.release.to_string()),
-            previous_release: context
-                .previous_release
-                .as_ref()
-                .map(ToString::to_string),
+            previous_release: context.previous_release.as_ref().map(ToString::to_string),
             last_deployment_status: Some("success".to_owned()),
             last_deployment_unix_time: Some(AppStateStore::now()),
             degraded: false,
@@ -634,7 +621,11 @@ where
         };
         if let Err(error) = AppStateStore::new(self.paths.clone()).save(app_name, &state) {
             return self.restore_after_manual_rollback_failure(
-                &app, current.as_ref(), &target, &context, &history,
+                &app,
+                current.as_ref(),
+                &target,
+                &context,
+                &history,
                 format!("failed recording rollback state: {error}"),
             );
         }
@@ -674,9 +665,7 @@ where
             .find(|release| Some(&release.id) != current)
             .map(|release| release.id)
             .ok_or_else(|| {
-                RipuhError::Validation(format!(
-                    "no rollback release available for {app_name}"
-                ))
+                RipuhError::Validation(format!("no rollback release available for {app_name}"))
             })
     }
 

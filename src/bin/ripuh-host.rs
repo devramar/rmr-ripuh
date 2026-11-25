@@ -17,9 +17,9 @@ fn main() {
 
 #[cfg(unix)]
 fn run_unix() -> ripuh::Result<()> {
+    use ripuh::RipuhError;
     use ripuh::app::{AppName, AppRegistry, runtime};
     use ripuh::config::RipuhPaths;
-    use ripuh::RipuhError;
     use std::os::unix::process::CommandExt;
 
     let args: Vec<_> = std::env::args().collect();

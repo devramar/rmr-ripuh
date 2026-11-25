@@ -1,7 +1,7 @@
 use ripuh::app::{AppName, AppRegistry, RawAppConfig};
 use ripuh::config::RipuhPaths;
 use ripuh::edge::{
-    nginx, EdgeHost, EdgeManager, EdgeModuleInstaller, EdgeRouteRegistry, RawEdgeRoute, TlsMode,
+    EdgeHost, EdgeManager, EdgeModuleInstaller, EdgeRouteRegistry, RawEdgeRoute, TlsMode, nginx,
 };
 use ripuh::util::command::{CommandOutput, RecordingCommandRunner};
 use std::fs;
@@ -28,8 +28,12 @@ fn nginx_module_and_route_render_transactionally() {
     let temp = tempdir().unwrap();
     let paths = RipuhPaths::isolated(temp.path());
     let runner = RecordingCommandRunner::default();
-    EdgeModuleInstaller::new(&runner, paths.clone()).install_nginx().unwrap();
-    AppRegistry::new(paths.clone()).register(raw_app(&paths)).unwrap();
+    EdgeModuleInstaller::new(&runner, paths.clone())
+        .install_nginx()
+        .unwrap();
+    AppRegistry::new(paths.clone())
+        .register(raw_app(&paths))
+        .unwrap();
 
     let route = EdgeManager::new(&runner, paths.clone())
         .put(
@@ -55,8 +59,14 @@ fn failed_nginx_validation_restores_route_registry() {
     let temp = tempdir().unwrap();
     let paths = RipuhPaths::isolated(temp.path());
     fs::create_dir_all(&paths.modules_dir).unwrap();
-    fs::write(paths.module_marker("nginx"), "schema = 1\nname = \"nginx\"\n").unwrap();
-    AppRegistry::new(paths.clone()).register(raw_app(&paths)).unwrap();
+    fs::write(
+        paths.module_marker("nginx"),
+        "schema = 1\nname = \"nginx\"\n",
+    )
+    .unwrap();
+    AppRegistry::new(paths.clone())
+        .register(raw_app(&paths))
+        .unwrap();
     let runner = RecordingCommandRunner::with_outputs([
         CommandOutput::failure(1, b"nginx syntax error".to_vec()),
         CommandOutput::success(Vec::new()),
@@ -112,8 +122,18 @@ fn auto_tls_install_creates_owned_renewal_units() {
     assert!(paths.module_marker("nginx").is_file());
     assert!(paths.module_marker("auto-tls").is_file());
     assert!(paths.certbot_deploy_hook.is_file());
-    assert!(paths.systemd_unit_dir.join("ripuh-certbot-renew.timer").is_file());
-    assert!(paths.systemd_unit_dir.join("ripuh-certbot-renew.service").is_file());
+    assert!(
+        paths
+            .systemd_unit_dir
+            .join("ripuh-certbot-renew.timer")
+            .is_file()
+    );
+    assert!(
+        paths
+            .systemd_unit_dir
+            .join("ripuh-certbot-renew.service")
+            .is_file()
+    );
 }
 
 #[test]
@@ -148,10 +168,16 @@ fn plain_uninstall_preserves_managed_data_for_replacement() {
     fs::write(paths.sudoers_file.clone(), b"sudoers").unwrap();
     fs::write(paths.sshd_dropin_file.clone(), b"sshd").unwrap();
     fs::write(paths.systemd_unit_dir.join("ripuh-updater.path"), b"unit").unwrap();
-    fs::write(paths.systemd_unit_dir.join("ripuh-updater.service"), b"unit").unwrap();
+    fs::write(
+        paths.systemd_unit_dir.join("ripuh-updater.service"),
+        b"unit",
+    )
+    .unwrap();
 
     let runner = RecordingCommandRunner::with_outputs([CommandOutput::success(b"0\n".to_vec())]);
-    Uninstaller::new(&runner, paths.clone()).uninstall(UninstallOptions { purge: false }).unwrap();
+    Uninstaller::new(&runner, paths.clone())
+        .uninstall(UninstallOptions { purge: false })
+        .unwrap();
 
     assert!(paths.apps_dir.join("kept.toml").is_file());
     assert!(paths.config_root.is_dir());
@@ -179,16 +205,34 @@ fn purge_removes_ripuh_edge_state_but_not_certbot_ca_storage_or_packages() {
     ] {
         fs::create_dir_all(directory).unwrap();
     }
-    fs::write(paths.module_marker("nginx"), "schema = 1\nname = \"nginx\"\n").unwrap();
-    fs::write(paths.module_marker("auto-tls"), "schema = 1\nemail = \"dev@example.test\"\n").unwrap();
+    fs::write(
+        paths.module_marker("nginx"),
+        "schema = 1\nname = \"nginx\"\n",
+    )
+    .unwrap();
+    fs::write(
+        paths.module_marker("auto-tls"),
+        "schema = 1\nemail = \"dev@example.test\"\n",
+    )
+    .unwrap();
     fs::write(paths.nginx_config_file.clone(), b"nginx").unwrap();
     fs::write(paths.certbot_deploy_hook.clone(), b"hook").unwrap();
-    fs::write(paths.systemd_unit_dir.join("ripuh-certbot-renew.service"), b"unit").unwrap();
-    fs::write(paths.systemd_unit_dir.join("ripuh-certbot-renew.timer"), b"unit").unwrap();
+    fs::write(
+        paths.systemd_unit_dir.join("ripuh-certbot-renew.service"),
+        b"unit",
+    )
+    .unwrap();
+    fs::write(
+        paths.systemd_unit_dir.join("ripuh-certbot-renew.timer"),
+        b"unit",
+    )
+    .unwrap();
     fs::write(paths.certbot_root.join("account-state"), b"certbot-owned").unwrap();
 
     let runner = RecordingCommandRunner::with_outputs([CommandOutput::success(b"0\n".to_vec())]);
-    Uninstaller::new(&runner, paths.clone()).uninstall(UninstallOptions { purge: true }).unwrap();
+    Uninstaller::new(&runner, paths.clone())
+        .uninstall(UninstallOptions { purge: true })
+        .unwrap();
 
     assert!(!paths.config_root.exists());
     assert!(!paths.nginx_config_file.exists());

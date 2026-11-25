@@ -5,7 +5,7 @@
 //! may be replaced by a symlink between checks. These helpers open the final component
 //! with `O_NOFOLLOW` on Unix and validate the already-open descriptor as a regular file.
 
-use crate::error::{io_error, Result, RipuhError};
+use crate::error::{Result, RipuhError, io_error};
 use std::fs::File;
 use std::io::Read;
 use std::path::Path;
@@ -43,7 +43,9 @@ pub fn read_text_nofollow_limited(path: &Path, max_bytes: usize) -> Result<Strin
     let mut file = open_regular_nofollow(path)?;
     let mut bytes = Vec::with_capacity(max_bytes.min(4096));
     let mut limited = (&mut file).take(max_bytes as u64 + 1);
-    limited.read_to_end(&mut bytes).map_err(|e| io_error(path, e))?;
+    limited
+        .read_to_end(&mut bytes)
+        .map_err(|e| io_error(path, e))?;
     if bytes.len() > max_bytes {
         return Err(RipuhError::Validation(format!(
             "ingress text file exceeds {max_bytes} byte limit: {}",
@@ -51,6 +53,9 @@ pub fn read_text_nofollow_limited(path: &Path, max_bytes: usize) -> Result<Strin
         )));
     }
     String::from_utf8(bytes).map_err(|_| {
-        RipuhError::Validation(format!("ingress text file is not UTF-8: {}", path.display()))
+        RipuhError::Validation(format!(
+            "ingress text file is not UTF-8: {}",
+            path.display()
+        ))
     })
 }

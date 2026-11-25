@@ -7,7 +7,7 @@ use super::module_state::{is_installed, validate_email, write_auto_tls, write_ma
 use super::nginx;
 use super::registry::EdgeRouteRegistry;
 use crate::config::RipuhPaths;
-use crate::error::{io_error, Result};
+use crate::error::{Result, io_error};
 use crate::platform::{AptPackageManager, PackageManager};
 use crate::util::atomic_file::write_atomic;
 use crate::util::command::{CommandRunner, CommandSpec};

@@ -5,7 +5,7 @@
 
 use super::UninstallOptions;
 use crate::config::RipuhPaths;
-use crate::error::{io_error, Result, RipuhError};
+use crate::error::{Result, RipuhError, io_error};
 use crate::util::command::{CommandRunner, CommandSpec};
 use std::fs;
 
@@ -33,7 +33,9 @@ pub(super) fn uninstall<R: CommandRunner>(
         crate::platform::windows::broker::stop_for_maintenance(paths)?;
         // Do not remove the broker if a concurrent registration appeared during shutdown.
         if !options.purge && !registry.list()?.is_empty() {
-            return Err(RipuhError::Message("applications remain registered; restart Ripuh.Host or explicitly purge".into()));
+            return Err(RipuhError::Message(
+                "applications remain registered; restart Ripuh.Host or explicitly purge".into(),
+            ));
         }
         crate::platform::windows::broker::uninstall(paths)?;
     }
@@ -44,7 +46,9 @@ pub(super) fn uninstall<R: CommandRunner>(
         }
         #[cfg(not(windows))]
         if !apps.is_empty() {
-            return Err(RipuhError::UnsupportedPlatform("SCM removal requires Windows".into()));
+            return Err(RipuhError::UnsupportedPlatform(
+                "SCM removal requires Windows".into(),
+            ));
         }
         for path in [
             &paths.config_root,

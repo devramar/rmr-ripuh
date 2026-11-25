@@ -93,13 +93,17 @@ fn upload_uses_profile_identity_and_ready_marker_last() {
 
     let calls = runner.calls();
     assert_eq!(calls.len(), 3);
-    assert!(calls[0]
-        .display()
-        .contains("/incoming/payloads/sportsfix-api_2026-10-16_0861_linux-x64.tar.gz"));
+    assert!(
+        calls[0]
+            .display()
+            .contains("/incoming/payloads/sportsfix-api_2026-10-16_0861_linux-x64.tar.gz")
+    );
     assert!(calls[1].display().contains(".tar.gz.sha256"));
-    assert!(calls[2]
-        .display()
-        .contains("/incoming/ready/sportsfix-api_2026-10-16_0861_linux-x64.ready"));
+    assert!(
+        calls[2]
+            .display()
+            .contains("/incoming/ready/sportsfix-api_2026-10-16_0861_linux-x64.ready")
+    );
 }
 
 #[test]
@@ -110,8 +114,7 @@ fn authorise_uses_one_time_admin_connection_then_tests_deploy_identity() {
     let dev = RipuhDev::new(&runner, paths.clone());
     let host = HostProfileName::parse("sportsfix-prod").unwrap();
     let id = DeployIdentityName::parse("devramar").unwrap();
-    dev.add_host(&host, "10.0.0.5".to_owned(), 22, &id)
-        .unwrap();
+    dev.add_host(&host, "10.0.0.5".to_owned(), 22, &id).unwrap();
     install_fake_identity(&paths, &host, &id);
 
     let admin = AdminAccess {
@@ -137,8 +140,7 @@ fn init_invokes_remote_install_with_explicit_identity() {
     let dev = RipuhDev::new(&runner, paths.clone());
     let host = HostProfileName::parse("sportsfix-prod").unwrap();
     let id = DeployIdentityName::parse("devramar").unwrap();
-    dev.add_host(&host, "10.0.0.5".to_owned(), 22, &id)
-        .unwrap();
+    dev.add_host(&host, "10.0.0.5".to_owned(), 22, &id).unwrap();
     install_fake_identity(&paths, &host, &id);
 
     let package = temp.path().join("ripuh_1.0.0_linux-x64.tar.gz");
@@ -204,8 +206,7 @@ fn loose_private_key_permissions_are_rejected_before_connection() {
     let dev = RipuhDev::new(&runner, paths.clone());
     let host = HostProfileName::parse("sportsfix-prod").unwrap();
     let id = DeployIdentityName::parse("devramar").unwrap();
-    dev.add_host(&host, "10.0.0.5".to_owned(), 22, &id)
-        .unwrap();
+    dev.add_host(&host, "10.0.0.5".to_owned(), 22, &id).unwrap();
     install_fake_identity(&paths, &host, &id);
 
     let private = paths.private_key(&host, &id);
@@ -223,8 +224,7 @@ fn admin_ssh_alias_cannot_be_an_ssh_option() {
     let dev = RipuhDev::new(&runner, paths.clone());
     let host = HostProfileName::parse("sportsfix-prod").unwrap();
     let id = DeployIdentityName::parse("devramar").unwrap();
-    dev.add_host(&host, "10.0.0.5".to_owned(), 22, &id)
-        .unwrap();
+    dev.add_host(&host, "10.0.0.5".to_owned(), 22, &id).unwrap();
     install_fake_identity(&paths, &host, &id);
 
     let admin = AdminAccess {
@@ -244,8 +244,7 @@ fn init_can_bootstrap_optional_edge_modules() {
     let dev = RipuhDev::new(&runner, paths.clone());
     let host = HostProfileName::parse("sportsfix-prod").unwrap();
     let id = DeployIdentityName::parse("devramar").unwrap();
-    dev.add_host(&host, "10.0.0.5".to_owned(), 22, &id)
-        .unwrap();
+    dev.add_host(&host, "10.0.0.5".to_owned(), 22, &id).unwrap();
     install_fake_identity(&paths, &host, &id);
 
     let package = temp.path().join("ripuh_1.0.0_linux-x64.tar.gz");
@@ -280,11 +279,7 @@ fn init_can_bootstrap_optional_edge_modules() {
     }));
 }
 
-fn install_fake_identity(
-    paths: &DevPaths,
-    host: &HostProfileName,
-    identity: &DeployIdentityName,
-) {
+fn install_fake_identity(paths: &DevPaths, host: &HostProfileName, identity: &DeployIdentityName) {
     let directory = paths.host_keys_dir(host);
     fs::create_dir_all(&directory).unwrap();
     let private = paths.private_key(host, identity);

@@ -1,4 +1,4 @@
-use crate::error::{io_error, Result};
+use crate::error::{Result, io_error};
 use fs2::FileExt;
 use std::fs::{self, File, OpenOptions};
 use std::path::{Path, PathBuf};

@@ -8,10 +8,10 @@ use crate::app::{AppManager, AppName, AppRegistry, RawAppConfig, ValidationPolic
 use crate::config::RipuhPaths;
 use crate::deploy_keys::{DeployIdentityName, DeployKeyRegistry};
 use crate::deployment::{
-    read_checksum_file, AppStateStore, ArtifactName, HealthChecker, HttpHealthChecker,
-    ReleaseId, ReleaseStore,
+    AppStateStore, ArtifactName, HealthChecker, HttpHealthChecker, ReleaseId, ReleaseStore,
+    read_checksum_file,
 };
-use crate::doctor::{run_doctor, CheckLevel};
+use crate::doctor::{CheckLevel, run_doctor};
 use crate::edge::{EdgeHost, EdgeManager, EdgeRouteRegistry, RawEdgeRoute, TlsMode};
 use crate::error::{Result, RipuhError};
 use crate::hooks::{HookId, HookRegistry};
@@ -170,7 +170,9 @@ struct EdgeRouteArgs {
 
 #[derive(Subcommand, Debug)]
 enum EdgeTlsCommand {
-    Issue { host: String },
+    Issue {
+        host: String,
+    },
     Renew {
         #[arg(long)]
         dry_run: bool,
@@ -537,10 +539,9 @@ fn run_app_command<S: crate::platform::ServiceManager, R: CommandRunner>(
     manager: &AppManager<S>,
     privileged: &PrivilegedClient<R>,
 ) -> Result<()> {
-    let invocation = AppInvocation::try_parse_from(
-        std::iter::once(OsString::from("ripuh-app")).chain(args),
-    )
-    .map_err(|error| RipuhError::Message(error.to_string()))?;
+    let invocation =
+        AppInvocation::try_parse_from(std::iter::once(OsString::from("ripuh-app")).chain(args))
+            .map_err(|error| RipuhError::Message(error.to_string()))?;
     let name = AppName::parse(invocation.app)?;
 
     match invocation.command {
@@ -617,9 +618,7 @@ fn run_health(name: &AppName, registry: &AppRegistry) -> Result<()> {
     if result.healthy {
         Ok(())
     } else {
-        Err(RipuhError::Message(format!(
-            "{name} health check failed"
-        )))
+        Err(RipuhError::Message(format!("{name} health check failed")))
     }
 }
 
@@ -659,8 +658,8 @@ fn build_add_config(paths: &RipuhPaths, args: AddArgs) -> Result<RawAppConfig> {
             ));
         }
 
-        let text = fs::read_to_string(&from)
-            .map_err(|error| crate::error::io_error(&from, error))?;
+        let text =
+            fs::read_to_string(&from).map_err(|error| crate::error::io_error(&from, error))?;
         let raw: RawAppConfig = toml::from_str(&text)?;
         if raw.name != name.as_str() {
             return Err(RipuhError::Validation(format!(
@@ -801,8 +800,8 @@ fn run_hooks<R: CommandRunner>(
             order,
             timeout,
         } => {
-            let metadata = fs::metadata(&script)
-                .map_err(|error| crate::error::io_error(&script, error))?;
+            let metadata =
+                fs::metadata(&script).map_err(|error| crate::error::io_error(&script, error))?;
             if !metadata.is_file() {
                 return Err(RipuhError::Validation(
                     "hook source must be a regular file".to_owned(),
@@ -857,11 +856,17 @@ fn run_windows(command: Command) -> Result<()> {
     let paths = RipuhPaths::production();
     let registry = AppRegistry::new(paths.clone());
     let manager = AppManager::new(registry.clone(), WindowsServiceManager::new(&paths));
-    let unsupported = |milestone: &str| RipuhError::UnsupportedPlatform(format!("Windows support for this operation is planned for {milestone}"));
+    let unsupported = |milestone: &str| {
+        RipuhError::UnsupportedPlatform(format!(
+            "Windows support for this operation is planned for {milestone}"
+        ))
+    };
     match command {
         Command::Version => println!("ripuh {}", crate::VERSION),
         Command::Install(args) => run_install(args, &runner)?,
-        Command::Uninstall(args) => Uninstaller::production(&runner).uninstall(UninstallOptions { purge: args.purge })?,
+        Command::Uninstall(args) => {
+            Uninstaller::production(&runner).uninstall(UninstallOptions { purge: args.purge })?
+        }
         Command::Doctor => run_doctor_command(&runner, &paths)?,
         Command::List => print_list(manager.list()?),
         Command::Add(args) => {
@@ -880,13 +885,21 @@ fn run_windows(command: Command) -> Result<()> {
         Command::Updater(_) => return Err(unsupported("W5")),
         Command::Edge(_) => return Err(unsupported("W8")),
         Command::App(args) => {
-            let invocation = AppInvocation::try_parse_from(std::iter::once(OsString::from("ripuh-app")).chain(args))
-                .map_err(|e| RipuhError::Message(e.to_string()))?;
+            let invocation = AppInvocation::try_parse_from(
+                std::iter::once(OsString::from("ripuh-app")).chain(args),
+            )
+            .map_err(|e| RipuhError::Message(e.to_string()))?;
             let name = AppName::parse(invocation.app)?;
             match invocation.command {
                 AppCommand::Config => print!("{}", registry.raw_text(&name)?),
-                AppCommand::Validate => { registry.load(&name)?; println!("{name}: valid"); }
-                AppCommand::Status => print_status(manager.status(&name)?, AppStateStore::new(paths).load(&name)?),
+                AppCommand::Validate => {
+                    registry.load(&name)?;
+                    println!("{name}: valid");
+                }
+                AppCommand::Status => print_status(
+                    manager.status(&name)?,
+                    AppStateStore::new(paths).load(&name)?,
+                ),
                 AppCommand::Health => run_health(&name, &registry)?,
                 AppCommand::Start | AppCommand::Stop | AppCommand::Restart => {
                     let operation = match invocation.command {
@@ -899,18 +912,45 @@ fn run_windows(command: Command) -> Result<()> {
                 }
                 AppCommand::Logs(_) => return Err(unsupported("W7")),
                 AppCommand::Deploy(args) => {
-                    let checksum = read_checksum_file(&args.checksum.unwrap_or_else(|| checksum_path_for(&args.artifact)))?;
-                    crate::platform::windows::deployment::submit(&paths, &name, &args.artifact, &checksum)?;
+                    let checksum = read_checksum_file(
+                        &args
+                            .checksum
+                            .unwrap_or_else(|| checksum_path_for(&args.artifact)),
+                    )?;
+                    crate::platform::windows::deployment::submit(
+                        &paths,
+                        &name,
+                        &args.artifact,
+                        &checksum,
+                    )?;
                     println!("deployed {name}");
                 }
                 AppCommand::Releases => {
                     let releases = ReleaseStore::list(&registry.load(&name)?)?;
-                    if releases.is_empty() { println!("no releases installed"); }
-                    for release in releases { println!("{}{}", if release.current { "* " } else { "  " }, release.id); }
+                    if releases.is_empty() {
+                        println!("no releases installed");
+                    }
+                    for release in releases {
+                        println!(
+                            "{}{}",
+                            if release.current { "* " } else { "  " },
+                            release.id
+                        );
+                    }
                 }
                 AppCommand::Rollback(args) => {
-                    let release = args.release.map(ReleaseId::parse).transpose()?.map(|id| id.to_string());
-                    broker::request(&paths, Operation::Rollback { app: name.to_string(), release })?;
+                    let release = args
+                        .release
+                        .map(ReleaseId::parse)
+                        .transpose()?
+                        .map(|id| id.to_string());
+                    broker::request(
+                        &paths,
+                        Operation::Rollback {
+                            app: name.to_string(),
+                            release,
+                        },
+                    )?;
                     println!("rollback requested for {name}");
                 }
                 AppCommand::Prune => {

@@ -9,8 +9,8 @@ pub mod release;
 pub mod state;
 
 pub use artifact::{
-    host_runtime, parse_checksum, read_checksum_file, sha256_file, ArtifactManifest, ArtifactName,
-    ReleaseId,
+    ArtifactManifest, ArtifactName, ReleaseId, host_runtime, parse_checksum, read_checksum_file,
+    sha256_file,
 };
 pub use engine::{
     AssumeHealthy, DeploymentContext, DeploymentEngine, DeploymentEvents, DeploymentOutcome,

@@ -2,7 +2,7 @@
 
 use crate::app::AppName;
 use crate::config::RipuhPaths;
-use crate::error::{io_error, Result, RipuhError};
+use crate::error::{Result, RipuhError, io_error};
 use crate::hooks::{HookConfig, HookId, RawHookConfig};
 use crate::util::atomic_file::write_atomic;
 use std::fs;

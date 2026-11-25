@@ -15,9 +15,9 @@ impl HostProfileName {
         let bytes = value.as_bytes();
         let valid = (1..=64).contains(&bytes.len())
             && bytes[0].is_ascii_alphanumeric()
-            && bytes.iter().all(|byte| {
-                byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.')
-            });
+            && bytes
+                .iter()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'));
 
         if valid {
             Ok(Self(value))
@@ -108,15 +108,13 @@ impl HostProfile {
 pub fn validate_host(host: &str) -> Result<()> {
     let valid = !host.is_empty()
         && host.len() <= 255
-        && !host.chars().any(|character| {
-            character.is_whitespace() || character.is_control()
-        });
+        && !host
+            .chars()
+            .any(|character| character.is_whitespace() || character.is_control());
     if valid {
         Ok(())
     } else {
-        Err(RipuhError::Validation(format!(
-            "invalid SSH host '{host}'"
-        )))
+        Err(RipuhError::Validation(format!("invalid SSH host '{host}'")))
     }
 }
 
@@ -124,15 +122,13 @@ pub fn validate_ssh_user(user: &str) -> Result<()> {
     let bytes = user.as_bytes();
     let valid = (1..=64).contains(&bytes.len())
         && (bytes[0].is_ascii_alphanumeric() || bytes[0] == b'_')
-        && bytes.iter().all(|byte| {
-            byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.')
-        });
+        && bytes
+            .iter()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.'));
     if valid {
         Ok(())
     } else {
-        Err(RipuhError::Validation(format!(
-            "invalid SSH user '{user}'"
-        )))
+        Err(RipuhError::Validation(format!("invalid SSH user '{user}'")))
     }
 }
 

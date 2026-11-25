@@ -12,10 +12,16 @@ pub struct HttpHealthChecker;
 impl HealthChecker for HttpHealthChecker {
     fn check(&self, app: &AppConfig) -> Result<HealthResult> {
         let Some(config) = &app.health else {
-            return Ok(HealthResult { healthy: true, message: "no health check configured".to_owned() });
+            return Ok(HealthResult {
+                healthy: true,
+                message: "no health check configured".to_owned(),
+            });
         };
         if config.kind != "http" {
-            return Err(RipuhError::Validation(format!("unsupported health-check type '{}'", config.kind)));
+            return Err(RipuhError::Validation(format!(
+                "unsupported health-check type '{}'",
+                config.kind
+            )));
         }
 
         let client = reqwest::blocking::Client::builder()
@@ -39,16 +45,26 @@ impl HealthChecker for HttpHealthChecker {
                     });
                 }
                 Ok(response) => {
-                    last = format!("HTTP {} on attempt {attempt}/{}", response.status(), config.attempts);
+                    last = format!(
+                        "HTTP {} on attempt {attempt}/{}",
+                        response.status(),
+                        config.attempts
+                    );
                 }
                 Err(error) => {
-                    last = format!("request error on attempt {attempt}/{}: {error}", config.attempts);
+                    last = format!(
+                        "request error on attempt {attempt}/{}: {error}",
+                        config.attempts
+                    );
                 }
             }
             if attempt < config.attempts && config.delay_seconds > 0 {
                 thread::sleep(Duration::from_secs(u64::from(config.delay_seconds)));
             }
         }
-        Ok(HealthResult { healthy: false, message: last })
+        Ok(HealthResult {
+            healthy: false,
+            message: last,
+        })
     }
 }

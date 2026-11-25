@@ -9,7 +9,7 @@ use crate::deploy_keys::{DeployIdentityName, DeployKeyRegistry};
 use crate::deployment::artifact::MAX_ARCHIVE_BYTES;
 use crate::deployment::{ArtifactName, DeploymentEngine, HttpHealthChecker, ReleaseId};
 use crate::edge::{EdgeHost, EdgeManager, EdgeRoute, RawEdgeRoute};
-use crate::error::{io_error, Result, RipuhError};
+use crate::error::{Result, RipuhError, io_error};
 use crate::hooks::{HookContext, HookDispatcher, HookId, HookRegistry};
 use crate::platform::{ServiceManager, SystemdServiceManager, UbuntuUserManager, UserManager};
 use crate::util::atomic_file::write_atomic;
@@ -124,8 +124,7 @@ impl<'a, R: CommandRunner> PrivilegedOperations<'a, R> {
         let services = SystemdServiceManager::new(self.runner);
         services.stop(&config)?;
         services.disable(&config)?;
-        SystemdUnitStore::new(self.runner, self.paths.systemd_unit_dir.clone())
-            .remove(&config)?;
+        SystemdUnitStore::new(self.runner, self.paths.systemd_unit_dir.clone()).remove(&config)?;
         registry.remove_registration(name)
     }
 
@@ -210,8 +209,8 @@ impl<'a, R: CommandRunner> PrivilegedOperations<'a, R> {
                 .open(&temp)
                 .map_err(|err| io_error(&temp, err))?;
             let mut limited = reader.take(MAX_ARCHIVE_BYTES + 1);
-            let copied = std::io::copy(&mut limited, &mut output)
-                .map_err(|err| io_error(&temp, err))?;
+            let copied =
+                std::io::copy(&mut limited, &mut output).map_err(|err| io_error(&temp, err))?;
             output.flush().map_err(|err| io_error(&temp, err))?;
             if copied > MAX_ARCHIVE_BYTES {
                 return Err(RipuhError::Validation(format!(
@@ -241,11 +240,7 @@ impl<'a, R: CommandRunner> PrivilegedOperations<'a, R> {
         Ok(())
     }
 
-    pub fn rollback(
-        &self,
-        name: &AppName,
-        release: Option<&ReleaseId>,
-    ) -> Result<ReleaseId> {
+    pub fn rollback(&self, name: &AppName, release: Option<&ReleaseId>) -> Result<ReleaseId> {
         let services = SystemdServiceManager::new(self.runner);
         let health = HttpHealthChecker;
         let hooks = HookDispatcher::new(self.runner, self.paths.clone(), self.hook_depth);

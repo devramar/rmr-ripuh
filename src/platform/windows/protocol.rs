@@ -16,7 +16,12 @@ pub struct Request {
 }
 
 #[derive(Debug, Serialize, Deserialize)]
-#[serde(tag = "kind", content = "value", rename_all = "snake_case", deny_unknown_fields)]
+#[serde(
+    tag = "kind",
+    content = "value",
+    rename_all = "snake_case",
+    deny_unknown_fields
+)]
 pub enum Operation {
     Ping,
     Register(Box<RawAppConfig>),
@@ -30,7 +35,10 @@ pub enum Operation {
         checksum: String,
         ticket: uuid::Uuid,
     },
-    Rollback { app: String, release: Option<String> },
+    Rollback {
+        app: String,
+        release: Option<String>,
+    },
     Prune(String),
 }
 
@@ -43,13 +51,18 @@ pub struct Response {
 
 impl Request {
     pub fn new(operation: Operation) -> Self {
-        Self { version: VERSION, operation }
+        Self {
+            version: VERSION,
+            operation,
+        }
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self> {
         let request: Self = decode(bytes)?;
         if request.version != VERSION {
-            return Err(RipuhError::Message("incompatible RIPUH broker protocol version; reinstall matching binaries".into()));
+            return Err(RipuhError::Message(
+                "incompatible RIPUH broker protocol version; reinstall matching binaries".into(),
+            ));
         }
         Ok(request)
     }
@@ -57,13 +70,20 @@ impl Request {
 
 impl Response {
     pub fn from_result(result: Result<()>) -> Self {
-        Self { version: VERSION, error: result.err().map(|e| e.to_string().chars().take(2048).collect()) }
+        Self {
+            version: VERSION,
+            error: result
+                .err()
+                .map(|e| e.to_string().chars().take(2048).collect()),
+        }
     }
 
     pub fn decode(bytes: &[u8]) -> Result<()> {
         let response: Self = decode(bytes)?;
         if response.version != VERSION {
-            return Err(RipuhError::Message("incompatible RIPUH broker response version".into()));
+            return Err(RipuhError::Message(
+                "incompatible RIPUH broker response version".into(),
+            ));
         }
         match response.error {
             None => Ok(()),
@@ -73,7 +93,8 @@ impl Response {
 }
 
 pub fn encode<T: Serialize>(value: &T) -> Result<Vec<u8>> {
-    let mut bytes = serde_json::to_vec(value).map_err(|e| RipuhError::Message(format!("broker encode: {e}")))?;
+    let mut bytes = serde_json::to_vec(value)
+        .map_err(|e| RipuhError::Message(format!("broker encode: {e}")))?;
     if bytes.len() >= MAX_FRAME {
         return Err(RipuhError::Message("broker frame exceeds limit".into()));
     }
@@ -85,5 +106,6 @@ fn decode<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Result<T> {
     if bytes.len() >= MAX_FRAME {
         return Err(RipuhError::Message("broker frame exceeds limit".into()));
     }
-    serde_json::from_slice(bytes).map_err(|e| RipuhError::Message(format!("invalid broker frame: {e}")))
+    serde_json::from_slice(bytes)
+        .map_err(|e| RipuhError::Message(format!("invalid broker frame: {e}")))
 }

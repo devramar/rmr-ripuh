@@ -5,8 +5,13 @@ mod module_state;
 pub mod nginx;
 mod registry;
 
-pub use install::{certbot_service, certbot_timer, renewal_hook, EdgeModuleInstaller, CERTBOT_SERVICE, CERTBOT_TIMER};
+pub use install::{
+    CERTBOT_SERVICE, CERTBOT_TIMER, EdgeModuleInstaller, certbot_service, certbot_timer,
+    renewal_hook,
+};
 pub use manager::{EdgeManager, EdgeStatus};
 pub use model::{EdgeHost, EdgeRoute, RawEdgeRoute, TlsMode};
-pub use module_state::{is_installed as module_is_installed, load_auto_tls, require as require_module, validate_email};
+pub use module_state::{
+    is_installed as module_is_installed, load_auto_tls, require as require_module, validate_email,
+};
 pub use registry::EdgeRouteRegistry;

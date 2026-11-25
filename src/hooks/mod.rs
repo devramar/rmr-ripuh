@@ -3,6 +3,6 @@ mod executor;
 mod model;
 mod registry;
 
-pub use executor::{HookContext,HookDispatcher};
-pub use model::{HookConfig,HookId,RawHookConfig,KNOWN_EVENTS};
+pub use executor::{HookContext, HookDispatcher};
+pub use model::{HookConfig, HookId, KNOWN_EVENTS, RawHookConfig};
 pub use registry::HookRegistry;

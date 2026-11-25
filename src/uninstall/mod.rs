@@ -8,8 +8,8 @@ mod windows;
 
 use crate::app::{AppRegistry, SystemdUnitStore};
 use crate::config::RipuhPaths;
-use crate::edge::{module_is_installed, CERTBOT_SERVICE, CERTBOT_TIMER};
-use crate::error::{io_error, Result, RipuhError};
+use crate::edge::{CERTBOT_SERVICE, CERTBOT_TIMER, module_is_installed};
+use crate::error::{Result, RipuhError, io_error};
 use crate::platform::HostPlatform;
 use crate::updater::{ssh, systemd};
 use crate::util::command::{CommandRunner, CommandSpec};
@@ -74,7 +74,8 @@ impl<'a, R: CommandRunner> Uninstaller<'a, R> {
     }
 
     fn remove_control_plane(&self, purge: bool) -> Result<()> {
-        let disable = CommandSpec::new("systemctl").args(["disable", "--now", "ripuh-updater.path"]);
+        let disable =
+            CommandSpec::new("systemctl").args(["disable", "--now", "ripuh-updater.path"]);
         let _ = self.runner.run(&disable);
         for unit in ["ripuh-updater.path", "ripuh-updater.service"] {
             remove_if_exists(&self.paths.systemd_unit_dir.join(unit))?;
@@ -99,7 +100,9 @@ impl<'a, R: CommandRunner> Uninstaller<'a, R> {
         // Unlink last: the current process can safely finish after its executable is removed.
         // Replacement uninstall leaves app units usable across restarts; only purge
         // removes the runtime launcher after stopping the managed services.
-        if purge { remove_if_exists(&self.paths.launcher_binary())?; }
+        if purge {
+            remove_if_exists(&self.paths.launcher_binary())?;
+        }
         remove_if_exists(&self.paths.privileged_binary)?;
         remove_if_exists(&self.paths.operator_binary)?;
         Ok(())
@@ -110,7 +113,8 @@ impl<'a, R: CommandRunner> Uninstaller<'a, R> {
         let units = SystemdUnitStore::new(self.runner, self.paths.systemd_unit_dir.clone());
         for app in registry.list()? {
             let service_name = app.service_name();
-            let stop = CommandSpec::new("systemctl").args(["disable", "--now", service_name.as_str()]);
+            let stop =
+                CommandSpec::new("systemctl").args(["disable", "--now", service_name.as_str()]);
             let _ = self.runner.run(&stop);
             units.remove(&app)?;
             let del = CommandSpec::new("userdel").args(["--", app.service_user.as_str()]);
@@ -123,13 +127,19 @@ impl<'a, R: CommandRunner> Uninstaller<'a, R> {
             remove_if_exists(&self.paths.systemd_unit_dir.join(CERTBOT_SERVICE))?;
             remove_if_exists(&self.paths.systemd_unit_dir.join(CERTBOT_TIMER))?;
             remove_if_exists(&self.paths.certbot_deploy_hook)?;
-            let restore_distro = CommandSpec::new("systemctl").args(["enable", "--now", "certbot.timer"]);
+            let restore_distro =
+                CommandSpec::new("systemctl").args(["enable", "--now", "certbot.timer"]);
             let _ = self.runner.run(&restore_distro);
         }
         if module_is_installed(&self.paths, "nginx") {
             remove_if_exists(&self.paths.nginx_config_file)?;
             let test = CommandSpec::new("nginx").arg("-t");
-            if self.runner.run(&test).map(|o| o.is_success()).unwrap_or(false) {
+            if self
+                .runner
+                .run(&test)
+                .map(|o| o.is_success())
+                .unwrap_or(false)
+            {
                 let reload = CommandSpec::new("systemctl").args(["reload", "nginx"]);
                 let _ = self.runner.run(&reload);
             }

@@ -1,7 +1,7 @@
 //! Persistent markers for optional host modules.
 
 use crate::config::RipuhPaths;
-use crate::error::{io_error, Result, RipuhError};
+use crate::error::{Result, RipuhError, io_error};
 use crate::util::atomic_file::write_atomic;
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -32,8 +32,7 @@ pub fn require(paths: &RipuhPaths, name: &str) -> Result<()> {
 }
 
 pub fn write_marker(paths: &RipuhPaths, name: &str) -> Result<()> {
-    fs::create_dir_all(&paths.modules_dir)
-        .map_err(|error| io_error(&paths.modules_dir, error))?;
+    fs::create_dir_all(&paths.modules_dir).map_err(|error| io_error(&paths.modules_dir, error))?;
     let marker = ModuleMarker {
         schema: 1,
         name: name.to_owned(),
@@ -47,8 +46,7 @@ pub fn write_marker(paths: &RipuhPaths, name: &str) -> Result<()> {
 
 pub fn write_auto_tls(paths: &RipuhPaths, email: &str) -> Result<()> {
     validate_email(email)?;
-    fs::create_dir_all(&paths.modules_dir)
-        .map_err(|error| io_error(&paths.modules_dir, error))?;
+    fs::create_dir_all(&paths.modules_dir).map_err(|error| io_error(&paths.modules_dir, error))?;
     let config = AutoTlsConfig {
         schema: 1,
         email: email.to_owned(),

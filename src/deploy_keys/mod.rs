@@ -4,7 +4,7 @@
 //! of truth; OpenSSH's `deploy_authorized_keys` file is generated output.
 
 use crate::config::RipuhPaths;
-use crate::error::{io_error, Result, RipuhError};
+use crate::error::{Result, RipuhError, io_error};
 use crate::util::atomic_file::write_atomic;
 use std::fmt;
 use std::fs;
@@ -19,9 +19,9 @@ impl DeployIdentityName {
         let bytes = value.as_bytes();
         let valid = (1..=64).contains(&bytes.len())
             && bytes[0].is_ascii_alphanumeric()
-            && bytes.iter().all(|byte| {
-                byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.')
-            });
+            && bytes
+                .iter()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'));
 
         if !valid {
             return Err(RipuhError::Validation(format!(
@@ -134,16 +134,17 @@ impl DeployKeyRegistry {
                 continue;
             }
 
-            let stem = path.file_stem().and_then(|value| value.to_str()).ok_or_else(|| {
-                RipuhError::Validation(format!(
-                    "invalid deployment key filename: {}",
-                    path.display()
-                ))
-            })?;
+            let stem = path
+                .file_stem()
+                .and_then(|value| value.to_str())
+                .ok_or_else(|| {
+                    RipuhError::Validation(format!(
+                        "invalid deployment key filename: {}",
+                        path.display()
+                    ))
+                })?;
             let identity = DeployIdentityName::parse(stem.to_owned())?;
-            let key = normalize_public_key(
-                &fs::read(&path).map_err(|err| io_error(&path, err))?,
-            )?;
+            let key = normalize_public_key(&fs::read(&path).map_err(|err| io_error(&path, err))?)?;
             let key_type = key.split_whitespace().next().unwrap_or_default().to_owned();
             records.push(DeployKeyRecord { identity, key_type });
         }
@@ -189,9 +190,7 @@ impl DeployKeyRegistry {
         );
         for record in self.list()? {
             let path = self.key_path(&record.identity);
-            let key = normalize_public_key(
-                &fs::read(&path).map_err(|err| io_error(&path, err))?,
-            )?;
+            let key = normalize_public_key(&fs::read(&path).map_err(|err| io_error(&path, err))?)?;
             rendered.push_str(&format!("restrict {key}\n"));
         }
         Ok(rendered)
@@ -199,18 +198,13 @@ impl DeployKeyRegistry {
 
     pub fn render(&self) -> Result<()> {
         let rendered = self.rendered_authorized_keys()?;
-        write_atomic(
-            &self.authorized_keys_path(),
-            rendered.as_bytes(),
-            0o644,
-        )
+        write_atomic(&self.authorized_keys_path(), rendered.as_bytes(), 0o644)
     }
 }
 
 pub fn normalize_public_key(bytes: &[u8]) -> Result<String> {
-    let text = std::str::from_utf8(bytes).map_err(|_| {
-        RipuhError::Validation("SSH public key must be UTF-8 text".to_owned())
-    })?;
+    let text = std::str::from_utf8(bytes)
+        .map_err(|_| RipuhError::Validation("SSH public key must be UTF-8 text".to_owned()))?;
     let lines: Vec<&str> = text
         .lines()
         .map(str::trim)

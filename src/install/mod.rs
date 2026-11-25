@@ -8,9 +8,9 @@ mod windows;
 
 use crate::config::RipuhPaths;
 use crate::deploy_keys::{DeployIdentityName, DeployKeyRegistry};
-use crate::doctor::{run_doctor, CheckLevel};
+use crate::doctor::{CheckLevel, run_doctor};
 use crate::edge::EdgeModuleInstaller;
-use crate::error::{io_error, Result, RipuhError};
+use crate::error::{Result, RipuhError, io_error};
 use crate::platform::{AptPackageManager, HostPlatform, PackageManager, UbuntuUserManager};
 use crate::updater::{ssh, systemd};
 use crate::util::atomic_file::write_atomic;
@@ -48,7 +48,8 @@ impl<'a, R: CommandRunner> Installer<'a, R> {
 
     pub fn install(&self, options: &InstallOptions) -> Result<()> {
         if self.paths.platform == HostPlatform::Windows {
-            return windows::WindowsInstaller::new(self.runner, self.paths.clone()).install(options);
+            return windows::WindowsInstaller::new(self.runner, self.paths.clone())
+                .install(options);
         }
         self.install_linux(options)
     }
@@ -167,9 +168,15 @@ impl<'a, R: CommandRunner> Installer<'a, R> {
         let current = std::env::current_exe()?;
         let helper = locate_companion_helper(&current, &self.paths)?;
         let launcher = current.with_file_name("ripuh-host");
-        let launcher = if launcher.is_file() { launcher } else { self.paths.launcher_binary() };
+        let launcher = if launcher.is_file() {
+            launcher
+        } else {
+            self.paths.launcher_binary()
+        };
         if !launcher.is_file() {
-            return Err(RipuhError::Message("ripuh-host is missing; use the complete Linux distribution".into()));
+            return Err(RipuhError::Message(
+                "ripuh-host is missing; use the complete Linux distribution".into(),
+            ));
         }
         install_binary(&current, &self.paths.operator_binary)?;
         install_binary(&helper, &self.paths.privileged_binary)?;
@@ -196,9 +203,24 @@ impl<'a, R: CommandRunner> Installer<'a, R> {
             (&self.paths.locks_dir, "root", "root", "0755"),
             (&self.paths.ingress_root, "root", "root", "0755"),
             (&self.paths.incoming_dir, "root", "root", "0755"),
-            (&self.paths.incoming_payloads_dir, ssh::DEPLOY_USER, ssh::DEPLOY_USER, "0750"),
-            (&self.paths.incoming_ready_dir, ssh::DEPLOY_USER, ssh::DEPLOY_USER, "0750"),
-            (&self.paths.quarantine_dir, "root", systemd::UPDATER_USER, "0750"),
+            (
+                &self.paths.incoming_payloads_dir,
+                ssh::DEPLOY_USER,
+                ssh::DEPLOY_USER,
+                "0750",
+            ),
+            (
+                &self.paths.incoming_ready_dir,
+                ssh::DEPLOY_USER,
+                ssh::DEPLOY_USER,
+                "0750",
+            ),
+            (
+                &self.paths.quarantine_dir,
+                "root",
+                systemd::UPDATER_USER,
+                "0750",
+            ),
         ];
         for (path, owner, group, mode) in directories {
             self.install_dir(path, owner, group, mode)?;
@@ -262,11 +284,7 @@ impl<'a, R: CommandRunner> Installer<'a, R> {
             .run(&reload)
             .and_then(|output| output.ensure_success(&reload).map(|_| ()));
         if let Err(error) = reload_result {
-            restore_optional_file(
-                &self.paths.sshd_dropin_file,
-                previous.as_deref(),
-                0o644,
-            );
+            restore_optional_file(&self.paths.sshd_dropin_file, previous.as_deref(), 0o644);
             let validate = CommandSpec::new("sshd").arg("-t");
             let _ = self
                 .runner
@@ -283,9 +301,11 @@ impl<'a, R: CommandRunner> Installer<'a, R> {
 
     fn install_sudoers(&self) -> Result<()> {
         let desired = system_files::render_sudoers(&self.paths);
-        let parent = self.paths.sudoers_file.parent().ok_or_else(|| {
-            RipuhError::Message("sudoers path has no parent".to_owned())
-        })?;
+        let parent = self
+            .paths
+            .sudoers_file
+            .parent()
+            .ok_or_else(|| RipuhError::Message("sudoers path has no parent".to_owned()))?;
         fs::create_dir_all(parent).map_err(|err| io_error(parent, err))?;
 
         let candidate = parent.join(".ripuh.candidate");
@@ -332,11 +352,8 @@ impl<'a, R: CommandRunner> Installer<'a, R> {
             )?;
             let reload = CommandSpec::new("systemctl").arg("daemon-reload");
             self.runner.run(&reload)?.ensure_success(&reload)?;
-            let enable = CommandSpec::new("systemctl").args([
-                "enable",
-                "--now",
-                systemd::UPDATER_PATH_UNIT,
-            ]);
+            let enable =
+                CommandSpec::new("systemctl").args(["enable", "--now", systemd::UPDATER_PATH_UNIT]);
             self.runner.run(&enable)?.ensure_success(&enable)?;
             Ok(())
         })();
@@ -406,10 +423,7 @@ pub(super) fn install_binary(source: &Path, target: &Path) -> Result<()> {
     }
 
     let parent = target.parent().ok_or_else(|| {
-        RipuhError::Message(format!(
-            "binary target has no parent: {}",
-            target.display()
-        ))
+        RipuhError::Message(format!("binary target has no parent: {}", target.display()))
     })?;
     fs::create_dir_all(parent).map_err(|err| io_error(parent, err))?;
     let bytes = fs::read(source).map_err(|err| io_error(source, err))?;

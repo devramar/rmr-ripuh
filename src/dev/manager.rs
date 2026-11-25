@@ -3,12 +3,12 @@
 //! Administrator credentials are accepted only for the command that needs them. Persistent
 //! host profiles contain the restricted deploy identity, never the privileged SSH identity.
 
-use super::model::{ssh_target, validate_ssh_user, HostProfile, HostProfileName};
-use super::paths::{secure_dir, secure_file, verify_private_key_permissions, DevPaths};
+use super::model::{HostProfile, HostProfileName, ssh_target, validate_ssh_user};
+use super::paths::{DevPaths, secure_dir, secure_file, verify_private_key_permissions};
 use super::registry::HostRegistry;
 use crate::deploy_keys::DeployIdentityName;
-use crate::deployment::{read_checksum_file, ArtifactName};
-use crate::error::{io_error, Result, RipuhError};
+use crate::deployment::{ArtifactName, read_checksum_file};
+use crate::error::{Result, RipuhError, io_error};
 use crate::platform::HostPlatform;
 use crate::util::command::{CommandRunner, CommandSpec};
 use sha2::{Digest, Sha256};
@@ -39,8 +39,7 @@ impl AdminAccess {
 
         let user = self.user.as_deref().ok_or_else(|| {
             RipuhError::Validation(
-                "provide --admin-user or --admin-ssh-host for this privileged operation"
-                    .to_owned(),
+                "provide --admin-user or --admin-ssh-host for this privileged operation".to_owned(),
             )
         })?;
         validate_ssh_user(user)?;
@@ -304,14 +303,7 @@ impl<'a, R: CommandRunner> RipuhDev<'a, R> {
 
         self.ensure_identity(name, identity)?;
         let package = self.resolve_server_package(options.server_package)?;
-        self.bootstrap_remote(
-            name,
-            &profile,
-            identity,
-            admin,
-            &package,
-            &options,
-        )?;
+        self.bootstrap_remote(name, &profile, identity, admin, &package, &options)?;
         self.test(name, Some(identity))
     }
 
@@ -401,7 +393,9 @@ impl<'a, R: CommandRunner> RipuhDev<'a, R> {
         let key = self.paths.private_key(host, &identity);
         verify_private_key_permissions(&key)?;
 
-        let artifact = artifact.canonicalize().map_err(|err| io_error(artifact, err))?;
+        let artifact = artifact
+            .canonicalize()
+            .map_err(|err| io_error(artifact, err))?;
         if !artifact.is_file() {
             return Err(RipuhError::Validation(format!(
                 "artifact is not a regular file: {}",
@@ -422,23 +416,15 @@ impl<'a, R: CommandRunner> RipuhDev<'a, R> {
             }
         }
 
-        let temp_checksum = std::env::temp_dir().join(format!(
-            "ripuhdev-{}.sha256",
-            Uuid::new_v4()
-        ));
-        let temp_ready =
-            std::env::temp_dir().join(format!("ripuhdev-{}.ready", Uuid::new_v4()));
+        let temp_checksum =
+            std::env::temp_dir().join(format!("ripuhdev-{}.sha256", Uuid::new_v4()));
+        let temp_ready = std::env::temp_dir().join(format!("ripuhdev-{}.ready", Uuid::new_v4()));
         let archive_name = artifact
             .file_name()
             .and_then(|value| value.to_str())
-            .ok_or_else(|| {
-                RipuhError::Validation("artifact filename is not UTF-8".to_owned())
-            })?;
-        fs::write(
-            &temp_checksum,
-            format!("{digest}  {archive_name}\n"),
-        )
-        .map_err(|err| io_error(&temp_checksum, err))?;
+            .ok_or_else(|| RipuhError::Validation("artifact filename is not UTF-8".to_owned()))?;
+        fs::write(&temp_checksum, format!("{digest}  {archive_name}\n"))
+            .map_err(|err| io_error(&temp_checksum, err))?;
         fs::write(&temp_ready, b"").map_err(|err| io_error(&temp_ready, err))?;
 
         let target = ssh_target(&profile.deploy_user, &profile.host);
@@ -560,12 +546,7 @@ impl<'a, R: CommandRunner> RipuhDev<'a, R> {
                 package,
                 &format!("{remote_tmp}/server.tar.gz"),
             )?;
-            self.admin_scp(
-                profile,
-                admin,
-                &public,
-                &format!("{remote_tmp}/deploy.pub"),
-            )?;
+            self.admin_scp(profile, admin, &public, &format!("{remote_tmp}/deploy.pub"))?;
 
             let mut install_args = vec![format!("--deploy-identity {}", identity.as_str())];
             if options.skip_system_upgrade {
@@ -678,9 +659,9 @@ fn validate_ssh_alias(alias: &str) -> Result<()> {
     let bytes = alias.as_bytes();
     let valid = (1..=255).contains(&bytes.len())
         && bytes[0].is_ascii_alphanumeric()
-        && bytes.iter().all(|byte| {
-            byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.')
-        });
+        && bytes
+            .iter()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'));
     if valid {
         Ok(())
     } else {

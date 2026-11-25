@@ -2,7 +2,7 @@
 
 use super::model::{HostProfile, HostProfileName};
 use super::paths::DevPaths;
-use crate::error::{io_error, Result, RipuhError};
+use crate::error::{Result, RipuhError, io_error};
 use crate::util::atomic_file::write_atomic;
 use std::fs;
 
@@ -31,9 +31,7 @@ impl HostRegistry {
         let path = self.paths.host_file(name);
         let text = fs::read_to_string(&path).map_err(|err| {
             if err.kind() == std::io::ErrorKind::NotFound {
-                RipuhError::Message(format!(
-                    "ripuhdev host profile '{name}' does not exist"
-                ))
+                RipuhError::Message(format!("ripuhdev host profile '{name}' does not exist"))
             } else {
                 io_error(&path, err)
             }
@@ -68,9 +66,12 @@ impl HostRegistry {
             if path.extension().and_then(|value| value.to_str()) != Some("toml") {
                 continue;
             }
-            let stem = path.file_stem().and_then(|value| value.to_str()).ok_or_else(|| {
-                RipuhError::Validation(format!("invalid profile filename: {}", path.display()))
-            })?;
+            let stem = path
+                .file_stem()
+                .and_then(|value| value.to_str())
+                .ok_or_else(|| {
+                    RipuhError::Validation(format!("invalid profile filename: {}", path.display()))
+                })?;
             profiles.push(self.load(&HostProfileName::parse(stem.to_owned())?)?);
         }
 

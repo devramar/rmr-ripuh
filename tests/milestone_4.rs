@@ -45,10 +45,8 @@ fn gate_hook_failure_is_returned() {
         )
         .unwrap();
 
-    let runner = RecordingCommandRunner::with_outputs([CommandOutput::failure(
-        2,
-        b"nope".to_vec(),
-    )]);
+    let runner =
+        RecordingCommandRunner::with_outputs([CommandOutput::failure(2, b"nope".to_vec())]);
     let dispatcher = HookDispatcher::new(&runner, paths, 0);
     let context = HookContext {
         app: Some(AppName::parse("test-app").unwrap()),
@@ -60,7 +58,11 @@ fn gate_hook_failure_is_returned() {
             .dispatch("deploy.pre_activate", &context, true)
             .is_err()
     );
-    assert!(runner.calls()[0].display().contains("runuser --user updater"));
+    assert!(
+        runner.calls()[0]
+            .display()
+            .contains("runuser --user updater")
+    );
 }
 
 #[test]

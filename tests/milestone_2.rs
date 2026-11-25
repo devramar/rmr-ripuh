@@ -1,10 +1,9 @@
-use flate2::write::GzEncoder;
 use flate2::Compression;
-use ripuh::app::{AppName, AppConfig, AppRegistry, RawAppConfig};
+use flate2::write::GzEncoder;
+use ripuh::app::{AppConfig, AppName, AppRegistry, RawAppConfig};
 use ripuh::config::RipuhPaths;
 use ripuh::deployment::{
-    sha256_file, ArtifactName, AssumeHealthy, DeploymentEngine, NoopDeploymentEvents,
-    ReleaseStore,
+    ArtifactName, AssumeHealthy, DeploymentEngine, NoopDeploymentEvents, ReleaseStore, sha256_file,
 };
 use ripuh::platform::{LogOptions, ServiceManager, ServiceStatus};
 use std::fs;
@@ -70,12 +69,7 @@ impl ServiceManager for FakeServices {
     }
 }
 
-fn add_file(
-    builder: &mut tar::Builder<GzEncoder<fs::File>>,
-    path: &str,
-    bytes: &[u8],
-    mode: u32,
-) {
+fn add_file(builder: &mut tar::Builder<GzEncoder<fs::File>>, path: &str, bytes: &[u8], mode: u32) {
     let mut header = tar::Header::new_gnu();
     header.set_size(bytes.len() as u64);
     header.set_mode(mode);
@@ -155,7 +149,10 @@ fn valid_artifact_deploys_to_immutable_release_and_active_marker() {
     {
         use std::os::unix::fs::PermissionsExt;
         for relative in ["releases/2026-10-16_0800", "releases/2026-10-16_0800/bin"] {
-            let mode = std::fs::metadata(config.install_root.join(relative)).unwrap().permissions().mode();
+            let mode = std::fs::metadata(config.install_root.join(relative))
+                .unwrap()
+                .permissions()
+                .mode();
             assert_eq!(mode & 0o777, 0o755);
         }
     }
@@ -170,8 +167,7 @@ fn artifact_rejects_checksum_mismatch() {
 
     let name = ArtifactName::from_archive_path(&archive).unwrap();
     assert!(
-        ripuh::deployment::artifact::inspect_artifact(&archive, &name, &"0".repeat(64))
-            .is_err()
+        ripuh::deployment::artifact::inspect_artifact(&archive, &name, &"0".repeat(64)).is_err()
     );
 }
 
@@ -196,7 +192,5 @@ fn artifact_rejects_parent_traversal_member() {
 
     let checksum = sha256_file(&archive).unwrap();
     let name = ArtifactName::from_archive_path(&archive).unwrap();
-    assert!(
-        ripuh::deployment::artifact::inspect_artifact(&archive, &name, &checksum).is_err()
-    );
+    assert!(ripuh::deployment::artifact::inspect_artifact(&archive, &name, &checksum).is_err());
 }

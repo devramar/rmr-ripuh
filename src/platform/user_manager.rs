@@ -1,9 +1,9 @@
 //! Host user-management seam.
 
 use crate::app::ServiceUser;
-use std::path::Path;
 use crate::error::{Result, RipuhError};
 use crate::util::command::{CommandRunner, CommandSpec};
+use std::path::Path;
 
 pub trait UserManager {
     fn exists(&self, user: &ServiceUser) -> Result<bool>;
@@ -58,24 +58,46 @@ impl<R: CommandRunner> UserManager for UbuntuUserManager<'_, R> {
             // An existing account must already have the exact app home and nologin shell.
             // Do not silently adopt or repurpose unrelated accounts.
             let spec = CommandSpec::new("getent").args(["passwd", name]);
-            let output = self.runner.run(&spec)?.ensure_success(&spec)?.stdout_string();
+            let output = self
+                .runner
+                .run(&spec)?
+                .ensure_success(&spec)?
+                .stdout_string();
             let fields: Vec<_> = output.split(':').collect();
-            if fields.len() != 7 || fields[0] != name || !fields[2].parse::<u32>().is_ok_and(|uid| uid != 0) || Path::new(fields[5]) != home || fields[6] != shell {
-                return Err(RipuhError::Validation(format!("existing account '{name}' does not match its RIPUH home and shell")));
+            if fields.len() != 7
+                || fields[0] != name
+                || !fields[2].parse::<u32>().is_ok_and(|uid| uid != 0)
+                || Path::new(fields[5]) != home
+                || fields[6] != shell
+            {
+                return Err(RipuhError::Validation(format!(
+                    "existing account '{name}' does not match its RIPUH home and shell"
+                )));
             }
         } else {
             let spec = CommandSpec::new("useradd")
-                .args(["--system", "--no-create-home", "--user-group", "--shell", shell, "--home-dir"])
-                .arg(home.as_os_str()).args(["--", name]);
+                .args([
+                    "--system",
+                    "--no-create-home",
+                    "--user-group",
+                    "--shell",
+                    shell,
+                    "--home-dir",
+                ])
+                .arg(home.as_os_str())
+                .args(["--", name]);
             self.runner.run(&spec)?.ensure_success(&spec)?;
         }
         // Parent is root-owned. Never traverse application-owned descendants as root.
         match std::fs::symlink_metadata(home) {
             Ok(meta) if !meta.is_dir() || meta.file_type().is_symlink() => {
-                return Err(RipuhError::Validation(format!("invalid application home: {}", home.display())));
+                return Err(RipuhError::Validation(format!(
+                    "invalid application home: {}",
+                    home.display()
+                )));
             }
-            Ok(_) => {},
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {},
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => return Err(e.into()),
         }
         let spec = CommandSpec::new("install")
@@ -91,9 +113,7 @@ pub fn validate_host_username(user: &str) -> Result<()> {
     let valid = (1..=32).contains(&bytes.len())
         && (bytes[0].is_ascii_lowercase() || bytes[0] == b'_')
         && bytes.iter().all(|byte| {
-            byte.is_ascii_lowercase()
-                || byte.is_ascii_digit()
-                || matches!(byte, b'_' | b'-')
+            byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(byte, b'_' | b'-')
         });
 
     if valid {

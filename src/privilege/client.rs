@@ -182,8 +182,7 @@ impl<'a, R: CommandRunner> PrivilegedClient<'a, R> {
         I: IntoIterator<Item = S>,
         S: Into<OsString>,
     {
-        let args = std::iter::once(OsString::from("hook"))
-            .chain(args.into_iter().map(Into::into));
+        let args = std::iter::once(OsString::from("hook")).chain(args.into_iter().map(Into::into));
         self.run_privileged(args, input.map(CommandInput::Bytes), passthrough)
     }
 

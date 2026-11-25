@@ -2,10 +2,10 @@
 //!
 //! W3 installs the operator, SCM application host and persistent privileged broker.
 
-use super::{install_binary, InstallOptions};
+use super::{InstallOptions, install_binary};
 use crate::config::RipuhPaths;
-use crate::doctor::{run_doctor, CheckLevel};
-use crate::error::{io_error, Result, RipuhError};
+use crate::doctor::{CheckLevel, run_doctor};
+use crate::error::{Result, RipuhError, io_error};
 use crate::util::atomic_file::write_atomic;
 use crate::util::command::{CommandRunner, CommandSpec};
 use std::fs;
@@ -57,8 +57,14 @@ impl<'a, R: CommandRunner> WindowsInstaller<'a, R> {
             let manager = WindowsServiceManager::new(&self.paths);
             for app in crate::app::AppRegistry::new(self.paths.clone()).list()? {
                 let status = manager.status(&app)?;
-                if !matches!(status.active_state.as_str(), "inactive" | "not-found" | "failed") {
-                    return Err(RipuhError::Message(format!("stop {} before reinstalling the Windows service host", app.name)));
+                if !matches!(
+                    status.active_state.as_str(),
+                    "inactive" | "not-found" | "failed"
+                ) {
+                    return Err(RipuhError::Message(format!(
+                        "stop {} before reinstalling the Windows service host",
+                        app.name
+                    )));
                 }
             }
         }
@@ -71,8 +77,14 @@ impl<'a, R: CommandRunner> WindowsInstaller<'a, R> {
             let manager = WindowsServiceManager::new(&self.paths);
             for app in crate::app::AppRegistry::new(self.paths.clone()).list()? {
                 let status = manager.status(&app)?;
-                if !matches!(status.active_state.as_str(), "inactive" | "not-found" | "failed") {
-                    return Err(RipuhError::Message(format!("stop {} using Windows Services before retrying installation; the broker is stopped for maintenance", app.name)));
+                if !matches!(
+                    status.active_state.as_str(),
+                    "inactive" | "not-found" | "failed"
+                ) {
+                    return Err(RipuhError::Message(format!(
+                        "stop {} using Windows Services before retrying installation; the broker is stopped for maintenance",
+                        app.name
+                    )));
                 }
             }
         }
@@ -121,9 +133,11 @@ impl<'a, R: CommandRunner> WindowsInstaller<'a, R> {
     }
 
     fn initialize_filesystem(&self) -> Result<()> {
-        let host_root = self.paths.config_root.parent().ok_or_else(|| {
-            RipuhError::Message("Windows config root has no parent".into())
-        })?;
+        let host_root = self
+            .paths
+            .config_root
+            .parent()
+            .ok_or_else(|| RipuhError::Message("Windows config root has no parent".into()))?;
         // Protect the parent before creating descendants. Per-application release roots and
         // private manual staging receive narrower W4 ACLs.
         for path in [
@@ -205,7 +219,9 @@ impl<'a, R: CommandRunner> WindowsInstaller<'a, R> {
         if host_source.is_file() {
             install_binary(&host_source, &host_target)?;
         } else if !host_target.is_file() {
-            return Err(RipuhError::Message("ripuh-host.exe is missing; use the complete Windows distribution".into()));
+            return Err(RipuhError::Message(
+                "ripuh-host.exe is missing; use the complete Windows distribution".into(),
+            ));
         }
         install_binary(&current, &self.paths.operator_binary)?;
 

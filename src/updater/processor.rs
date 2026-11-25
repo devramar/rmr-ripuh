@@ -7,8 +7,8 @@
 
 use crate::app::AppName;
 use crate::config::RipuhPaths;
-use crate::deployment::{parse_checksum, ArtifactName};
-use crate::error::{io_error, Result, RipuhError};
+use crate::deployment::{ArtifactName, parse_checksum};
+use crate::error::{Result, RipuhError, io_error};
 use crate::hooks::{HookContext, HookDispatcher};
 use crate::privilege::PrivilegedOperations;
 use crate::util::command::CommandRunner;
@@ -115,14 +115,8 @@ impl<'a, R: CommandRunner> PrivilegedOperations<'a, R> {
                     // failed before that point, quarantine the marker alone so the ready
                     // directory is still drained and systemd.path can settle.
                     if path_entry_exists(&marker) {
-                        let _ = quarantine_files(
-                            paths,
-                            &marker,
-                            None,
-                            None,
-                            &error.to_string(),
-                            None,
-                        );
+                        let _ =
+                            quarantine_files(paths, &marker, None, None, &error.to_string(), None);
                     }
                 }
             }
@@ -239,9 +233,7 @@ fn artifact_from_marker(marker: &Path) -> Result<ArtifactName> {
     let filename = marker
         .file_name()
         .and_then(|name| name.to_str())
-        .ok_or_else(|| {
-            RipuhError::Validation("ready-marker filename must be UTF-8".to_owned())
-        })?;
+        .ok_or_else(|| RipuhError::Validation("ready-marker filename must be UTF-8".to_owned()))?;
     let base = filename.strip_suffix(".ready").ok_or_else(|| {
         RipuhError::Validation(format!("ready marker must end in .ready: {filename}"))
     })?;
