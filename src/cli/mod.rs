@@ -97,7 +97,7 @@ struct AddArgs {
     /// Load the application definition from TOML. The name must match <app>.
     #[arg(long)]
     from: Option<PathBuf>,
-    /// Relative executable path beneath <install-root>/current.
+    /// Relative executable path beneath the active release.
     #[arg(long)]
     entrypoint: Option<PathBuf>,
     #[arg(long)]
@@ -734,7 +734,13 @@ fn print_status(status: crate::app::AppStatus, runtime: crate::deployment::AppRu
     println!("Enabled:        {enabled}");
     println!("PID:            {pid}");
     println!("Install root:   {}", status.config.install_root.display());
+    #[cfg(not(windows))]
     println!("Working dir:    {}", status.config.working_directory().display());
+    #[cfg(windows)]
+    match crate::platform::windows::deployment::launch_directory(&status.config) {
+        Ok(path) => println!("Working dir:    {}", path.display()),
+        Err(error) => println!("Working dir:    unavailable ({error})"),
+    }
     println!("Entrypoint:     {}", status.config.entrypoint.display());
     println!(
         "Current:        {}",
@@ -865,7 +871,7 @@ fn run_windows(command: Command) -> Result<()> {
             let raw = build_add_config(&paths, args)?;
             let name = raw.name.clone();
             broker::request(&paths, Operation::Register(Box::new(raw)))?;
-            println!("registered {name}; stage the executable in current/ before starting");
+            println!("registered {name}; deploy an artifact before starting");
         }
         Command::Remove(args) => {
             let name = AppName::parse(args.app)?;
@@ -895,7 +901,25 @@ fn run_windows(command: Command) -> Result<()> {
                     broker::request(&paths, operation)?;
                 }
                 AppCommand::Logs(_) => return Err(unsupported("W7")),
-                AppCommand::Deploy(_) | AppCommand::Releases | AppCommand::Rollback(_) | AppCommand::Prune => return Err(unsupported("W4")),
+                AppCommand::Deploy(args) => {
+                    let checksum = read_checksum_file(&args.checksum.unwrap_or_else(|| checksum_path_for(&args.artifact)))?;
+                    crate::platform::windows::deployment::submit(&paths, &name, &args.artifact, &checksum)?;
+                    println!("deployed {name}");
+                }
+                AppCommand::Releases => {
+                    let releases = ReleaseStore::list(&registry.load(&name)?)?;
+                    if releases.is_empty() { println!("no releases installed"); }
+                    for release in releases { println!("{}{}", if release.current { "* " } else { "  " }, release.id); }
+                }
+                AppCommand::Rollback(args) => {
+                    let release = args.release.map(ReleaseId::parse).transpose()?.map(|id| id.to_string());
+                    broker::request(&paths, Operation::Rollback { app: name.to_string(), release })?;
+                    println!("rollback requested for {name}");
+                }
+                AppCommand::Prune => {
+                    broker::request(&paths, Operation::Prune(name.to_string()))?;
+                    println!("pruned releases for {name}");
+                }
             }
         }
     }

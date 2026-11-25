@@ -9,7 +9,7 @@ use crate::error::{io_error, Result, RipuhError};
 use flate2::read::GzDecoder;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read};
 use std::path::{Component, Path};
@@ -204,6 +204,10 @@ pub fn inspect_artifact(
     let mut total = 0_u64;
     let mut seen = HashSet::new();
     let mut manifest: Option<ArtifactManifest> = None;
+    let mut windows_paths = WindowsArchivePaths::default();
+    if expected_name.runtime.starts_with("windows-") {
+        super::windows_release::validate_component(expected_name.release.as_str())?;
+    }
 
     for item in archive.entries().map_err(RipuhError::PlainIo)? {
         let mut entry = item.map_err(RipuhError::PlainIo)?;
@@ -214,6 +218,9 @@ pub fn inspect_artifact(
             ));
         }
 
+        if expected_name.runtime.starts_with("windows-") {
+            windows_paths.insert(&entry.path_bytes(), entry.header().entry_type().is_dir())?;
+        }
         let member_path = entry.path().map_err(RipuhError::PlainIo)?.into_owned();
         validate_archive_path(&member_path)?;
         let member_key = member_path.to_string_lossy().into_owned();
@@ -318,6 +325,8 @@ fn extract_artifact_inner(path: &Path, destination: &Path) -> Result<()> {
 
     for item in archive.entries().map_err(RipuhError::PlainIo)? {
         let mut entry = item.map_err(RipuhError::PlainIo)?;
+        #[cfg(windows)]
+        validate_windows_archive_path(&entry.path_bytes(), entry.header().entry_type().is_dir())?;
         let relative = entry.path().map_err(RipuhError::PlainIo)?.into_owned();
         validate_archive_path(&relative)?;
 
@@ -396,6 +405,63 @@ pub fn host_runtime() -> String {
         other => other,
     };
     format!("{}-{arch}", std::env::consts::OS)
+}
+
+/// Validate the original tar name before Path normalizes separators or dots.
+fn validate_windows_archive_path(bytes: &[u8], directory: bool) -> Result<&str> {
+    let text = std::str::from_utf8(bytes).map_err(|_| RipuhError::Validation("Windows artifact paths must be UTF-8".into()))?;
+    let text = if directory { text.strip_suffix('/').unwrap_or(text) } else { text };
+    if text.len() > 2048 || text.split('/').count() > 64 {
+        return Err(RipuhError::Validation("Windows artifact path exceeds supported depth or length".into()));
+    }
+    for part in text.split('/') {
+        super::windows_release::validate_component(part)?;
+    }
+    Ok(text)
+}
+
+#[derive(Default)]
+struct WindowsArchivePaths {
+    // Track implicit parent directories as well: Foo/a and foo/b alias on NTFS.
+    spellings: HashMap<String, String>,
+    entries: HashSet<String>,
+}
+
+impl WindowsArchivePaths {
+    fn insert(&mut self, bytes: &[u8], directory: bool) -> Result<()> {
+        let text = validate_windows_archive_path(bytes, directory)?;
+        let mut prefix = String::new();
+        for part in text.split('/') {
+            if !prefix.is_empty() { prefix.push('/'); }
+            prefix.push_str(part);
+            let key = prefix.to_ascii_lowercase();
+            let original = self.spellings.entry(key).or_insert_with(|| prefix.clone());
+            if *original != prefix {
+                return Err(RipuhError::Validation(format!("Windows archive case alias: '{prefix}' and '{original}'")));
+            }
+        }
+        if !self.entries.insert(prefix.clone()) {
+            return Err(RipuhError::Validation(format!("duplicate Windows archive member '{prefix}'")));
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod windows_path_tests {
+    use super::WindowsArchivePaths;
+
+    #[test]
+    fn rejects_windows_aliases_and_unsafe_raw_tar_paths() {
+        for name in ["../x", "a/../x", "./x", "a//x", "a\\x", "C:/x", "x:stream", "NUL.txt", "COM1", "a.", "a ", "/x"] {
+            assert!(WindowsArchivePaths::default().insert(name.as_bytes(), false).is_err(), "{name}");
+        }
+        let mut paths = WindowsArchivePaths::default();
+        paths.insert(b"Bin/", true).unwrap();
+        paths.insert(b"Bin/App.exe", false).unwrap();
+        assert!(paths.insert(b"bin/Other.exe", false).is_err());
+        assert!(paths.insert(b"Bin/App.exe", false).is_err());
+    }
 }
 
 fn validate_archive_path(path: &Path) -> Result<()> {

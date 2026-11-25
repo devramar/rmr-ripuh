@@ -124,8 +124,8 @@ impl<'a, R: CommandRunner> WindowsInstaller<'a, R> {
         let host_root = self.paths.config_root.parent().ok_or_else(|| {
             RipuhError::Message("Windows config root has no parent".into())
         })?;
-        // Protect the parent before creating descendants. W4 will add a full ACL audit and
-        // reparse-safe release handling; W2 provisions local administrator-owned directories.
+        // Protect the parent before creating descendants. Per-application release roots and
+        // private manual staging receive narrower W4 ACLs.
         for path in [
             host_root,
             &self.paths.program_root,
@@ -162,6 +162,13 @@ impl<'a, R: CommandRunner> WindowsInstaller<'a, R> {
             crate::platform::windows::administration::ordinary_path(path)?;
             fs::create_dir_all(path).map_err(|error| io_error(path, error))?;
         }
+        // The manual deployment spool is written by elevated operators only; the broker
+        // never opens a caller-selected path as SYSTEM.
+        let manual = self.paths.staging_dir.join("manual");
+        #[cfg(windows)]
+        crate::platform::windows::administration::ordinary_path(&manual)?;
+        fs::create_dir_all(&manual)?;
+        self.protect_root(&manual, "")?;
         Ok(())
     }
 
@@ -174,6 +181,10 @@ impl<'a, R: CommandRunner> WindowsInstaller<'a, R> {
         } else {
             "(A;OICI;0x1200a9;;;BU)(A;OICI;0x1200a9;;;S-1-5-80-0)"
         };
+        self.protect_root(path, read)
+    }
+
+    fn protect_root(&self, path: &Path, read: &str) -> Result<()> {
         let sddl = format!("O:BAG:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA){read}");
         let literal = path.to_string_lossy().replace('\'', "''");
         let script = format!(

@@ -59,8 +59,8 @@ fn serve() -> Result<()> {
 
 fn dispatch(paths: &RipuhPaths, operation: Operation) -> Result<()> {
     let runner = ProcessCommandRunner;
-    // The fixed production paths are never supplied by the pipe client. W4 will add a
-    // complete NTFS ACL audit; reject reparse points on every privileged registry access.
+    // The fixed production paths are never supplied by the pipe client. W4 verifies
+    // release-root ACLs before deployment; reject reparse points at the registry boundary.
     for root in [&paths.program_root, &paths.apps_root, &paths.apps_dir, &paths.env_dir, &paths.locks_dir] {
         administration::ordinary_path(root)?;
     }
@@ -71,6 +71,12 @@ fn dispatch(paths: &RipuhPaths, operation: Operation) -> Result<()> {
         Operation::Start(name) => lifecycle(paths, &name, |manager, name| manager.start(name)),
         Operation::Stop(name) => lifecycle(paths, &name, |manager, name| manager.stop(name)),
         Operation::Restart(name) => lifecycle(paths, &name, |manager, name| manager.restart(name)),
+        Operation::Deploy { app, artifact, checksum, ticket } => super::deployment::deploy(paths, &AppName::parse(app)?, &artifact, &checksum, ticket),
+        Operation::Rollback { app, release } => {
+            let release = release.map(crate::deployment::ReleaseId::parse).transpose()?;
+            super::deployment::rollback(paths, &AppName::parse(app)?, release.as_ref())
+        }
+        Operation::Prune(name) => super::deployment::prune(paths, &AppName::parse(name)?),
     }
 }
 

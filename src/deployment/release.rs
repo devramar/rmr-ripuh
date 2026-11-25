@@ -1,4 +1,4 @@
-//! Immutable release directories and atomic `current` activation.
+//! Immutable release directories and platform-native atomic activation.
 
 use crate::app::AppConfig;
 use crate::deployment::artifact::ReleaseId;
@@ -36,6 +36,17 @@ impl ReleaseStore {
         staged: &Path,
     ) -> Result<PathBuf> {
         let releases = Self::releases_dir(app);
+        #[cfg(windows)]
+        {
+            super::windows_release::validate_component(release.as_str())?;
+            crate::platform::windows::administration::ordinary_path(&releases)?;
+            crate::platform::windows::administration::ordinary_path(staged)?;
+            for entry in fs::read_dir(&releases)? {
+                if entry?.file_name().to_string_lossy().eq_ignore_ascii_case(release.as_str()) {
+                    return Err(RipuhError::Validation(format!("release '{release}' already exists or aliases another release")));
+                }
+            }
+        }
         fs::create_dir_all(&releases).map_err(|error| io_error(&releases, error))?;
         let target = Self::release_path(app, release);
         if target.exists() {
@@ -49,6 +60,7 @@ impl ReleaseStore {
         Ok(target)
     }
 
+    #[cfg(not(windows))]
     pub fn current_release(app: &AppConfig) -> Result<Option<ReleaseId>> {
         let current = Self::current_path(app);
         match fs::symlink_metadata(&current) {
@@ -77,6 +89,7 @@ impl ReleaseStore {
         }
     }
 
+    #[cfg(not(windows))]
     pub fn activate(app: &AppConfig, release: &ReleaseId) -> Result<()> {
         let target = Self::release_path(app, release);
         if !target.is_dir() {
@@ -99,6 +112,7 @@ impl ReleaseStore {
         atomic_symlink(&target, &current)
     }
 
+    #[cfg(not(windows))]
     pub fn clear_current(app: &AppConfig) -> Result<()> {
         let current = Self::current_path(app);
         match fs::symlink_metadata(&current) {
@@ -114,10 +128,29 @@ impl ReleaseStore {
         }
     }
 
+    #[cfg(windows)]
+    pub fn current_release(app: &AppConfig) -> Result<Option<ReleaseId>> {
+        super::windows_release::current(&app.install_root)
+    }
+
+    #[cfg(windows)]
+    pub fn activate(app: &AppConfig, release: &ReleaseId) -> Result<()> {
+        let target = super::windows_release::installed(&app.install_root, release)?;
+        crate::platform::windows::administration::ordinary_tree(&target)?;
+        super::windows_release::activate(&app.install_root, release)
+    }
+
+    #[cfg(windows)]
+    pub fn clear_current(app: &AppConfig) -> Result<()> {
+        super::windows_release::clear(&app.install_root)
+    }
+
     pub fn list(app: &AppConfig) -> Result<Vec<ReleaseInfo>> {
         let current = Self::current_release(app)?;
         let releases = Self::releases_dir(app);
         let mut out = Vec::new();
+        #[cfg(windows)]
+        crate::platform::windows::administration::ordinary_path(&releases)?;
         let entries = match fs::read_dir(&releases) {
             Ok(entries) => entries,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(out),
@@ -135,6 +168,11 @@ impl ReleaseStore {
             let Ok(id) = ReleaseId::parse(name) else {
                 continue;
             };
+            #[cfg(windows)]
+            {
+                super::windows_release::validate_component(id.as_str())?;
+                crate::platform::windows::administration::ordinary_path(&entry.path())?;
+            }
 
             out.push(ReleaseInfo {
                 current: current.as_ref() == Some(&id),
@@ -169,6 +207,8 @@ impl ReleaseStore {
                 continue;
             }
 
+            #[cfg(windows)]
+            crate::platform::windows::administration::ordinary_tree(&release.path)?;
             fs::remove_dir_all(&release.path)
                 .map_err(|error| io_error(&release.path, error))?;
             removed.push(release.id);
@@ -197,7 +237,7 @@ fn atomic_symlink(target: &Path, link: &Path) -> Result<()> {
     result
 }
 
-#[cfg(not(unix))]
+#[cfg(not(any(unix, windows)))]
 fn atomic_symlink(_target: &Path, _link: &Path) -> Result<()> {
     Err(RipuhError::UnsupportedPlatform(
         "release activation currently requires Unix symlinks".to_owned(),

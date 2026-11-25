@@ -142,7 +142,11 @@ fn broken_release_rolls_back_to_previous_healthy_release() {
     let temp = tempfile::tempdir().unwrap();
     let paths = RipuhPaths::isolated(temp.path());
     let registry = AppRegistry::new(paths.clone());
-    registry.register(raw(&paths)).unwrap();
+    let config = registry.register(raw(&paths)).unwrap();
+    #[cfg(windows)]
+    fs::create_dir_all(ReleaseStore::releases_dir(&config)).unwrap();
+    #[cfg(not(windows))]
+    let _ = config;
 
     let (first, first_name) = artifact_for(&temp, "v1");
     let (second, second_name) = artifact_for(&temp, "v2");
@@ -193,7 +197,11 @@ fn failed_manual_rollback_restores_previous_current_release() {
     let temp = tempfile::tempdir().unwrap();
     let paths = RipuhPaths::isolated(temp.path());
     let registry = AppRegistry::new(paths.clone());
-    registry.register(raw(&paths)).unwrap();
+    let config = registry.register(raw(&paths)).unwrap();
+    #[cfg(windows)]
+    fs::create_dir_all(ReleaseStore::releases_dir(&config)).unwrap();
+    #[cfg(not(windows))]
+    let _ = config;
 
     let (first, first_name) = artifact_for(&temp, "v1");
     let (second, second_name) = artifact_for(&temp, "v2");
@@ -250,7 +258,11 @@ fn broken_first_release_is_stopped_deactivated_and_marked_degraded() {
     let temp = tempfile::tempdir().unwrap();
     let paths = RipuhPaths::isolated(temp.path());
     let registry = AppRegistry::new(paths.clone());
-    registry.register(raw(&paths)).unwrap();
+    let config = registry.register(raw(&paths)).unwrap();
+    #[cfg(windows)]
+    fs::create_dir_all(ReleaseStore::releases_dir(&config)).unwrap();
+    #[cfg(not(windows))]
+    let _ = config;
 
     let (first, first_name) = artifact_for(&temp, "v1");
     let services = Services::default();
@@ -279,4 +291,26 @@ fn broken_first_release_is_stopped_deactivated_and_marked_degraded() {
     );
     assert!(state.degraded);
     assert_eq!(services.actions.lock().unwrap().as_slice(), &["restart", "stop"]);
+}
+
+#[test]
+fn state_write_failure_after_activation_restores_previous_release() {
+    let temp = tempfile::tempdir().unwrap();
+    let paths = RipuhPaths::isolated(temp.path());
+    let registry = AppRegistry::new(paths.clone());
+    let config = registry.register(raw(&paths)).unwrap();
+    #[cfg(windows)]
+    fs::create_dir_all(ReleaseStore::releases_dir(&config)).unwrap();
+    let (first, first_name) = artifact_for(&temp, "v1");
+    let (second, second_name) = artifact_for(&temp, "v2");
+    let services = Services::default();
+    let health = SequencedHealth::new([true, true, true]);
+    let engine = DeploymentEngine::new(paths.clone(), &services, &health, &NoopDeploymentEvents);
+    engine.deploy(&first_name.app, &first_name, &first, &sha256_file(&first).unwrap()).unwrap();
+    let state = paths.state_dir.join("test-app.json");
+    fs::remove_file(&state).unwrap();
+    fs::create_dir(&state).unwrap();
+    assert!(engine.deploy(&second_name.app, &second_name, &second, &sha256_file(&second).unwrap()).is_err());
+    assert_eq!(ReleaseStore::current_release(&config).unwrap().unwrap().as_str(), "v1");
+    assert_eq!(services.actions.lock().unwrap().as_slice(), &["restart", "restart", "restart"]);
 }

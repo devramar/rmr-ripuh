@@ -76,7 +76,7 @@ fn run_windows_doctor<R: CommandRunner>(runner: &R, paths: &RipuhPaths) -> Resul
     check_windows_commands(&mut checks, runner);
     check_directories(&mut checks, paths);
     check_windows_control_plane(&mut checks, runner, paths);
-    check_windows_registries(&mut checks, paths);
+    check_windows_registries(&mut checks, paths, runner);
     check_operational_residue(&mut checks, paths);
 
     Ok(DoctorReport { checks })
@@ -171,7 +171,9 @@ fn check_windows_control_plane<R: CommandRunner>(
     checks.push(warn("Windows Ripuh.Host SCM status requires a native Windows host"));
 }
 
-fn check_windows_registries(checks: &mut Vec<DoctorCheck>, paths: &RipuhPaths) {
+fn check_windows_registries<R: CommandRunner>(checks: &mut Vec<DoctorCheck>, paths: &RipuhPaths, runner: &R) {
+    #[cfg(not(windows))]
+    let _ = runner;
     match AppRegistry::new(paths.clone()).list() {
         Ok(apps) if apps.is_empty() => checks.push(ok("application registry is readable and empty")),
         Ok(apps) => {
@@ -180,6 +182,15 @@ fn check_windows_registries(checks: &mut Vec<DoctorCheck>, paths: &RipuhPaths) {
                 use crate::platform::{ServiceManager, windows::scm::WindowsServiceManager};
                 let manager = WindowsServiceManager::new(paths);
                 for app in &apps {
+                    let releases = crate::deployment::ReleaseStore::releases_dir(app);
+                    if releases.exists() {
+                        match crate::platform::windows::administration::verify_release_layout(runner, app) {
+                            Ok(()) => checks.push(ok(format!("{} release layout and root ACLs validate", app.name))),
+                            Err(err) => checks.push(error(format!("{} release layout: {err}", app.name))),
+                        }
+                    } else {
+                        checks.push(warn(format!("{} uses legacy W2 staging; migrate before deploying", app.name)));
+                    }
                     match manager.status(app) {
                         Ok(status) if status.active_state != "not-found" => checks.push(ok(format!("{} SCM service: {}", app.name, status.display_state()))),
                         Ok(_) => checks.push(error(format!("{} SCM service missing", app.name))),

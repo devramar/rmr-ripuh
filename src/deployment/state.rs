@@ -1,6 +1,6 @@
 //! Recoverable per-application deployment state.
 //!
-//! This JSON state improves diagnostics and history, while the `current` symlink and systemd
+//! This JSON state improves diagnostics and history, while the platform activation pointer and service manager
 //! remain authoritative if metadata is missing or damaged.
 
 use crate::app::AppName;

@@ -28,7 +28,8 @@ Windows support is being introduced by the W0–W10 parity roadmap.
 - W0/W1: platform identity, Program Files/ProgramData paths, Windows bootstrap/doctor, OpenSSH foundation and Windows packaging
 - W2: native SCM lifecycle and per-app `ripuh-host.exe` wrapper; local elevated admin operations and Job Object containment (native acceptance pending)
 - W3: `Ripuh.Host` SCM service and Administrator/SYSTEM-only local typed pipe; CLI app mutations through the broker, Linux privilege boundary unchanged (native acceptance pending)
-- W4–W7: NTFS release isolation, ingress, deployment identities, hooks and logs
+- W4: atomic release-ID marker, manual ticketed deployment, per-app release/data ACL roots (native acceptance pending)
+- W5–W7: ingress, deployment identities, hooks and logs
 - W8: Caddy edge + automatic HTTPS
 - W9/W10: distribution parity and Windows LTSC acceptance
 

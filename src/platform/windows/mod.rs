@@ -20,6 +20,8 @@ pub mod host;
 pub mod administration;
 #[cfg(windows)]
 mod process;
+#[cfg(windows)]
+pub mod deployment;
 
 pub fn service_name(name: &AppName) -> String {
     format!("Ripuh.App.{name}")
@@ -45,14 +47,7 @@ pub fn validate_w2_app(app: &AppConfig, apps_root: &Path, env_root: &Path) -> Re
     let components = app.entrypoint.components().map(|part| part.as_os_str());
     for part in std::iter::once(app_name).chain(components) {
         let name = part.to_string_lossy();
-        let stem = name.split('.').next().unwrap_or_default().to_ascii_uppercase();
-        if name.ends_with('.') || name.ends_with(' ') || name.contains(':')
-            || matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
-            || (stem.len() == 4 && (stem.starts_with("COM") || stem.starts_with("LPT"))
-                && stem.as_bytes()[3].is_ascii_digit())
-        {
-            return Err(RipuhError::Validation("Windows entrypoint contains a reserved name".into()));
-        }
+        crate::deployment::windows_release::validate_component(&name)?;
     }
     Ok(())
 }

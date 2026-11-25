@@ -24,6 +24,14 @@ pub enum Operation {
     Start(String),
     Stop(String),
     Restart(String),
+    Deploy {
+        app: String,
+        artifact: String,
+        checksum: String,
+        ticket: uuid::Uuid,
+    },
+    Rollback { app: String, release: Option<String> },
+    Prune(String),
 }
 
 #[derive(Debug, Serialize, Deserialize)]

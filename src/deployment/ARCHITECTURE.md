@@ -2,11 +2,11 @@
 
 ARCH_NODE:Deployment Engine
 
-The deployment engine converts an untrusted application archive into an immutable validated release, atomically activates it through the application's `current` symlink, and coordinates service restart, health policy, rollback, and history.
+The deployment engine converts an untrusted application archive into an immutable validated release, atomically activates it through the platform release pointer (Linux `current` symlink, Windows `active-release` ID file), and coordinates service restart, health policy, rollback, and history.
 
 ## Invariants
 
-A release directory is only created by moving a fully extracted and validated staging directory. `current` is always a symlink managed atomically. Uploaded archives never control destination paths, systemd unit names, hooks, users, or host configuration.
+A release directory is only created by moving a fully extracted and validated staging directory. Activation pointers are managed atomically. Windows extracts within the protected release parent so NTFS ACL inheritance follows the app identity; the service resolves the marker to a concrete immutable directory at launch. Uploaded archives never control destination paths, systemd unit names, hooks, users, or host configuration.
 
 ## Trust boundary
 

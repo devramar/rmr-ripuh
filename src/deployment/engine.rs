@@ -232,7 +232,9 @@ where
         self.phase(history, DeploymentPhase::PostActivate, context, None);
 
         let health = self.check_new_release_health(app, context, history)?;
-        self.record_success(app, artifact_name, context, history, health.message)?;
+        if let Err(error) = self.record_success(app, artifact_name, context, history, health.message) {
+            return self.rollback_after_failure(app, context, history, error);
+        }
 
         Ok(DeploymentOutcome {
             deployment_id: context.deployment_id,
@@ -250,8 +252,18 @@ where
         context: &DeploymentContext,
         history: &DeploymentHistory,
     ) -> Result<PathBuf> {
+        // NTFS moves retain security descriptors: extract beneath the protected release
+        // directory so the published tree inherits this app's read-only service ACL.
+        #[cfg(windows)]
+        let staging_parent = ReleaseStore::releases_dir(app).join(format!(".stage-{}", context.deployment_id));
+        #[cfg(not(windows))]
         let staging_parent = self.paths.staging_dir.join(context.deployment_id.to_string());
         let staging = staging_parent.join("release");
+        #[cfg(windows)]
+        crate::platform::windows::administration::ordinary_path(&staging_parent)?;
+        #[cfg(windows)]
+        fs::create_dir(&staging_parent).map_err(|error| io_error(&staging_parent, error))?;
+        #[cfg(not(windows))]
         fs::create_dir_all(&staging_parent)
             .map_err(|error| io_error(&staging_parent, error))?;
 
@@ -614,13 +626,18 @@ where
         let state = AppRuntimeState {
             last_deployment_id: None,
             current_release: Some(target.to_string()),
-            previous_release: current.map(|release| release.to_string()),
+            previous_release: current.as_ref().map(ToString::to_string),
             last_deployment_status: Some("manual_rollback".to_owned()),
             last_deployment_unix_time: Some(AppStateStore::now()),
             degraded: false,
             message: Some(health.message),
         };
-        AppStateStore::new(self.paths.clone()).save(app_name, &state)?;
+        if let Err(error) = AppStateStore::new(self.paths.clone()).save(app_name, &state) {
+            return self.restore_after_manual_rollback_failure(
+                &app, current.as_ref(), &target, &context, &history,
+                format!("failed recording rollback state: {error}"),
+            );
+        }
 
         self.phase(
             &history,

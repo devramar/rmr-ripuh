@@ -19,6 +19,8 @@ impl HealthChecker for HttpHealthChecker {
         }
 
         let client = reqwest::blocking::Client::builder()
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
             .timeout(Duration::from_secs(u64::from(config.timeout_seconds)))
             .build()
             .map_err(|e| RipuhError::Message(format!("failed to build HTTP health client: {e}")))?;

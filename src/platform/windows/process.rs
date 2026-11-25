@@ -43,6 +43,8 @@ fn environment(app: &AppConfig) -> Result<Vec<u16>> {
         let key = OsString::from(key);
         vars.insert(key.to_ascii_uppercase(), (key, value.into()));
     }
+    let data = app.install_root.join("data");
+    vars.insert("RIPUH_DATA_DIR".into(), ("RIPUH_DATA_DIR".into(), data.into_os_string()));
     let mut block = Vec::new();
     for (_, (key, value)) in vars {
         block.extend(key.encode_wide());
@@ -63,9 +65,8 @@ pub(super) struct AppProcess {
 }
 
 impl AppProcess {
-    pub fn launch(app: &AppConfig) -> Result<Self> {
-        let executable = app.executable_path();
-        let working = app.working_directory();
+    pub fn launch(app: &AppConfig, working: &std::path::Path) -> Result<Self> {
+        let executable = working.join(&app.entrypoint);
         let executable_wide = wide(executable.as_os_str());
         let working_wide = wide(working.as_os_str());
         let mut command = wide(OsStr::new(&format!("\"{}\"", executable.display())));

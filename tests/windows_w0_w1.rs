@@ -108,7 +108,7 @@ fn windows_w1_installer_is_fakeable_and_doctor_reports_foundation_healthy() {
         CommandOutput::success(b"19044\n".to_vec()), // Windows floor
         CommandOutput::success(Vec::new()),           // OpenSSH install/start
     ];
-    outputs.extend((0..8).map(|_| CommandOutput::success(Vec::new()))); // protected roots
+    outputs.extend((0..9).map(|_| CommandOutput::success(Vec::new()))); // protected roots
     outputs.push(CommandOutput::success(b"19044\n".to_vec())); // doctor platform
     outputs.extend((0..5).map(|_| CommandOutput::success(Vec::new()))); // where.exe
     outputs.push(CommandOutput::success(
@@ -127,7 +127,7 @@ fn windows_w1_installer_is_fakeable_and_doctor_reports_foundation_healthy() {
 
     let calls = runner.calls();
     assert!(calls.iter().any(|call| call.display().contains("Get-WindowsCapability")));
-    assert_eq!(calls.iter().filter(|call| call.display().contains("SetSecurityDescriptorSddlForm")).count(), 8);
+    assert_eq!(calls.iter().filter(|call| call.display().contains("SetSecurityDescriptorSddlForm")).count(), 9);
 }
 
 #[test]
