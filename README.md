@@ -52,7 +52,7 @@ During development, use the repository wrappers so native and Windows cross-targ
 ./scripts/check                         # full local quality + cross-platform gate
 ```
 
-`scripts/check` cleans first, then short-circuits through whitespace, rustfmt, native check, Clippy, native build/tests, script syntax, Windows `cargo xwin check`, and a linked Windows cross-build. Use `--skip-windows` only when intentionally running a host-only check.
+`scripts/check` cleans first, then short-circuits through whitespace, rustfmt, native check, Clippy, native build/tests, script syntax, Windows `cargo xwin check`, and a linked Windows cross-build. Use `./scripts/check 2 5` for inclusive steps 2–5, `./scripts/check 2` to resume at step 2, or `--skip-windows` to omit steps 9–10 regardless of the requested range. Skipping assumes previous checks have already passed; it does not infer dependencies.
 
 Before a 1.0 release, commit the Cargo-generated `Cargo.lock`, then run the strict gate from a clean checkout:
 

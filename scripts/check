@@ -4,14 +4,20 @@ set -uo pipefail
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." >/dev/null 2>&1 && pwd)"
 WINDOWS_TARGET="x86_64-pc-windows-msvc"
 SKIP_WINDOWS=false
+MIN_STEP=1
+MAX_STEP=10
+BOUNDS=()
 
 usage() {
     cat <<'USAGE'
-Usage: scripts/check [--skip-windows]
+Usage: scripts/check [min-step [max-step]] [--skip-windows]
 
 Runs the full local RIPUH development gate and stops on the first failure.
 On Linux/macOS, Windows target checking and linking are included by default and
 require cargo-xwin.
+
+Bounds are inclusive (1–10); one number runs from that step onward.
+Skipped steps keep their original numbering. --skip-windows overrides bounds.
 
 Options:
   --skip-windows   Skip Windows cross-target verification.
@@ -29,6 +35,10 @@ while (($#)); do
             usage
             exit 0
             ;;
+        [1-9]|10)
+            BOUNDS+=("$1")
+            shift
+            ;;
         *)
             echo "error: unknown argument '$1'" >&2
             usage >&2
@@ -36,6 +46,16 @@ while (($#)); do
             ;;
     esac
 done
+if ((${#BOUNDS[@]} > 2)); then
+    echo 'error: expected at most two step numbers' >&2
+    exit 2
+fi
+MIN_STEP=${BOUNDS[0]:-1}
+MAX_STEP=${BOUNDS[1]:-10}
+if ((MIN_STEP > MAX_STEP)); then
+    echo 'error: minimum step exceeds maximum step' >&2
+    exit 2
+fi
 
 host_platform() {
     case "$(uname -s 2>/dev/null || true)" in
@@ -117,11 +137,16 @@ fi
 
 step_index=0
 step_total=${#steps[@]}
+steps_run=0
 
 run_step() {
     local name="$1"
     shift
     step_index=$((step_index + 1))
+    if ((step_index < MIN_STEP || step_index > MAX_STEP)); then
+        return 0
+    fi
+    steps_run=$((steps_run + 1))
     printf 'step %s [%d/%d]\n' "$name" "$step_index" "$step_total"
     if "$@"; then
         return 0
@@ -146,4 +171,8 @@ if [[ "$SKIP_WINDOWS" == false && "$host" != "windows" ]]; then
     run_step "windows build" windows_build
 fi
 
-printf 'all %d checks passed\n' "$step_total"
+if ((steps_run == 0)); then
+    printf 'no checks selected\n'
+else
+    printf 'all %d selected checks passed\n' "$steps_run"
+fi
