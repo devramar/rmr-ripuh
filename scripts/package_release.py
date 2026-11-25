@@ -63,14 +63,14 @@ def cargo_version() -> str:
     return str(manifest["package"]["version"])
 
 
-def built_binary(name: str) -> Path:
-    suffix = ".exe" if platform.system() == "Windows" else ""
-    return ROOT / "target" / "release" / f"{name}{suffix}"
+def built_binary(name: str, runtime: str, binary_root: Path) -> Path:
+    suffix = ".exe" if runtime.startswith("windows-") else ""
+    return binary_root / f"{name}{suffix}"
 
 
-def build_server(output: Path, version: str, runtime: str) -> dict[str, str]:
+def build_server(output: Path, version: str, runtime: str, binary_root: Path) -> dict[str, str]:
     if runtime.startswith("windows-"):
-        return build_windows_server(output, version, runtime)
+        return build_windows_server(output, version, runtime, binary_root)
     if not runtime.startswith("linux-"):
         raise SystemExit("the RIPUH server product is packageable on Linux or Windows only")
 
@@ -84,8 +84,8 @@ def build_server(output: Path, version: str, runtime: str) -> dict[str, str]:
         stage = Path(temp) / f"ripuh_{version}_{runtime}"
         stage.mkdir()
         for filename, source in [
-            ("ripuh", built_binary("ripuh")),
-            ("ripuh-priv", built_binary("ripuh-priv")),
+            ("ripuh", built_binary("ripuh", runtime, binary_root)),
+            ("ripuh-priv", built_binary("ripuh-priv", runtime, binary_root)),
             ("INSTALL", ROOT / "INSTALL"),
             ("ACCEPTANCE_UBUNTU", ROOT / "scripts/acceptance_ubuntu.sh"),
             ("README.md", ROOT / "README.md"),
@@ -125,7 +125,7 @@ def build_server(output: Path, version: str, runtime: str) -> dict[str, str]:
     }
 
 
-def build_windows_server(output: Path, version: str, runtime: str) -> dict[str, str]:
+def build_windows_server(output: Path, version: str, runtime: str, binary_root: Path) -> dict[str, str]:
     server_dir = output / "ripuh" / version / runtime
     latest_dir = output / "ripuh" / "latest" / runtime
     clean_directory(server_dir)
@@ -136,7 +136,8 @@ def build_windows_server(output: Path, version: str, runtime: str) -> dict[str, 
         stage = Path(temp) / f"ripuh_{version}_{runtime}"
         stage.mkdir()
         for filename, source in [
-            ("ripuh.exe", built_binary("ripuh")),
+            ("ripuh.exe", built_binary("ripuh", runtime, binary_root)),
+            ("ripuh-host.exe", built_binary("ripuh-host", runtime, binary_root)),
             ("INSTALL.ps1", ROOT / "INSTALL.ps1"),
             ("UNINSTALL.ps1", ROOT / "UNINSTALL.ps1"),
             ("README.md", ROOT / "README.md"),
@@ -176,14 +177,14 @@ def build_windows_server(output: Path, version: str, runtime: str) -> dict[str, 
     }
 
 
-def build_dev(output: Path, version: str, runtime: str) -> dict[str, str]:
+def build_dev(output: Path, version: str, runtime: str, binary_root: Path) -> dict[str, str]:
     dev_dir = output / "ripuhdev" / version / runtime
     latest_dir = output / "ripuhdev" / "latest" / runtime
     clean_directory(dev_dir)
     clean_directory(latest_dir)
 
     binary = dev_dir / "ripuhdev"
-    shutil.copy2(built_binary("ripuhdev"), binary)
+    shutil.copy2(built_binary("ripuhdev", runtime, binary_root), binary)
     binary.chmod(0o755)
     write_checksum(binary)
     for script in ["install", "update", "uninstall"]:
@@ -223,33 +224,56 @@ def main() -> int:
     parser.add_argument("--skip-build", action="store_true")
     parser.add_argument("--output", type=Path, default=ROOT / "dist")
     parser.add_argument("--product", choices=["all", "ripuh", "ripuhdev"], default="all")
+    parser.add_argument("--platform", choices=["current", "linux", "windows"], default="current")
     args = parser.parse_args()
 
-    runtime = runtime_name()
+    host = runtime_name()
+    runtime = host
+    target = None
+    if args.platform == "windows":
+        runtime = "windows-x64"
+        target = "x86_64-pc-windows-msvc"
+    elif args.platform == "linux" and not host.startswith("linux-"):
+        raise SystemExit("Linux cross-packaging is not supported")
+    binary_root = ROOT / "target" / (target or "") / "release"
     if runtime.startswith("windows-") and args.product in {"all", "ripuhdev"}:
         raise SystemExit(
-            "W1 packages the Windows RIPUH host product only; use --product ripuh. "
+            "Windows W2 packages the Windows RIPUH host product only; use --product ripuh. "
             "Windows ripuhdev distribution lifecycle is not claimed yet."
         )
     if not args.skip_build:
-        if args.product == "ripuhdev":
-            command = ["cargo", "build", "--release", "--bin", "ripuhdev"]
-        elif args.product == "ripuh":
-            command = ["cargo", "build", "--release", "--bin", "ripuh"]
-            if runtime.startswith("linux-"):
-                command.extend(["--bin", "ripuh-priv"])
-        else:
-            command = ["cargo", "build", "--release", "--all-targets"]
+        command = ["cargo"]
+        if target and not host.startswith("windows-"):
+            command.append("xwin")
+        command.extend(["build", "--release"])
+        if target:
+            command.extend(["--target", target])
+        if args.product in {"all", "ripuh"}:
+            command.extend(["--bin", "ripuh"])
+            command.extend(["--bin", "ripuh-host" if runtime.startswith("windows-") else "ripuh-priv"])
+        if args.product in {"all", "ripuhdev"}:
+            command.extend(["--bin", "ripuhdev"])
         subprocess.run(command, cwd=ROOT, check=True)
+
+    # Check the complete required binary set before replacing distribution directories.
+    binaries = []
+    if args.product in {"all", "ripuh"}:
+        binaries += ["ripuh", "ripuh-host" if runtime.startswith("windows-") else "ripuh-priv"]
+    if args.product in {"all", "ripuhdev"}:
+        binaries.append("ripuhdev")
+    for name in binaries:
+        path = built_binary(name, runtime, binary_root)
+        if not path.is_file():
+            raise SystemExit(f"required binary missing: {path}")
 
     version = cargo_version()
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
     products: dict[str, dict[str, str]] = {}
     if args.product in {"all", "ripuh"}:
-        products["ripuh"] = build_server(output, version, runtime)
+        products["ripuh"] = build_server(output, version, runtime, binary_root)
     if args.product in {"all", "ripuhdev"}:
-        products["ripuhdev"] = build_dev(output, version, runtime)
+        products["ripuhdev"] = build_dev(output, version, runtime, binary_root)
 
     # This index describes the products emitted by this invocation. Each product also
     # has its own `latest.json`, so independently publishing one tree is sufficient.
