@@ -36,17 +36,17 @@ pub struct Cli {
 enum Command {
     /// Print the RIPUH version.
     Version,
-    /// Bootstrap or repair a supported Ubuntu host.
+    /// Bootstrap or repair a supported host.
     Install(InstallArgs),
     /// Remove the RIPUH control plane, optionally purging managed state.
     Uninstall(UninstallArgs),
     /// Inspect the host and RIPUH configuration without changing it.
     Doctor,
-    /// List registered applications and systemd state.
+    /// List registered applications and native service state.
     List,
-    /// Register an existing application and install its systemd unit.
+    /// Register an application and install its native service.
     Add(AddArgs),
-    /// Remove an application registration and generated systemd unit.
+    /// Remove an application registration and generated service.
     Remove(RemoveArgs),
     /// Manage trusted host-side lifecycle hooks.
     Hooks(HooksArgs),
@@ -63,7 +63,7 @@ enum Command {
 
 #[derive(Args, Debug)]
 struct InstallArgs {
-    /// Optional module-only install: nginx or auto-tls.
+    /// Optional module-only install: edge or auto-tls.
     module: Option<String>,
     #[arg(long)]
     deploy_authorized_key: Option<PathBuf>,
@@ -73,10 +73,10 @@ struct InstallArgs {
     skip_system_upgrade: bool,
     #[arg(long)]
     non_interactive: bool,
-    /// Install the optional Nginx edge module during base bootstrap.
-    #[arg(long)]
+    /// Install the optional edge module during base bootstrap.
+    #[arg(long = "edge", alias = "nginx")]
     nginx: bool,
-    /// Install automatic TLS during base bootstrap (implies Nginx).
+    /// Install automatic TLS during base bootstrap (implies edge).
     #[arg(long)]
     auto_tls: bool,
     /// ACME account email for auto-tls.
@@ -285,6 +285,14 @@ struct LogArgs {
 
 pub fn run() -> Result<()> {
     let cli = Cli::parse();
+    #[cfg(windows)]
+    if crate::platform::HostPlatform::current() == crate::platform::HostPlatform::Windows {
+        return run_windows(cli.command);
+    }
+    run_linux(cli.command)
+}
+
+fn run_linux(command: Command) -> Result<()> {
     let runner = ProcessCommandRunner;
     let paths = RipuhPaths::production();
     let registry = AppRegistry::new(paths.clone());
@@ -292,7 +300,7 @@ pub fn run() -> Result<()> {
     let manager = AppManager::new(registry.clone(), services);
     let privileged = PrivilegedClient::production(&runner, &paths);
 
-    match cli.command {
+    match command {
         Command::Version => println!("ripuh {}", crate::VERSION),
         Command::Install(args) => run_install(args, &runner)?,
         Command::Uninstall(args) => {
@@ -334,7 +342,7 @@ fn run_install<R: CommandRunner>(args: InstallArgs, runner: &R) -> Result<()> {
             auto_tls: args.auto_tls,
             tls_email: args.email,
         }),
-        Some("nginx") => installer.install_nginx_module(),
+        Some("edge") | Some("nginx") => installer.install_nginx_module(),
         Some("auto-tls") => {
             let email = args.email.as_deref().ok_or_else(|| {
                 RipuhError::Validation("`ripuh install auto-tls` requires --email".to_owned())
@@ -342,7 +350,7 @@ fn run_install<R: CommandRunner>(args: InstallArgs, runner: &R) -> Result<()> {
             installer.install_auto_tls_module(email)
         }
         Some(other) => Err(RipuhError::Validation(format!(
-            "unknown install module '{other}'; expected nginx or auto-tls"
+            "unknown install module '{other}'; expected edge or auto-tls"
         ))),
     }
 }
@@ -700,7 +708,7 @@ fn print_list(statuses: Vec<crate::app::AppStatus>) {
             status.config.name,
             status.service.display_state(),
             enabled,
-            status.config.service_name(),
+            display_service_name(&status.config),
         );
     }
 }
@@ -723,7 +731,7 @@ fn print_status(status: crate::app::AppStatus, runtime: crate::deployment::AppRu
         .unwrap_or_else(|| "-".to_owned());
 
     println!("Application:    {}", status.config.name);
-    println!("Service:        {}", status.config.service_name());
+    println!("Service:        {}", display_service_name(&status.config));
     println!("State:          {}", status.service.display_state());
     println!("Sub-state:      {sub_state}");
     println!("Enabled:        {enabled}");
@@ -829,6 +837,70 @@ fn run_hooks<R: CommandRunner>(
         }
         HooksCommand::Test { id } => {
             privileged.hook_operation(["test", id.as_str()], None, true)?;
+        }
+    }
+    Ok(())
+}
+
+fn display_service_name(app: &crate::app::AppConfig) -> String {
+    if cfg!(windows) {
+        crate::platform::windows::service_name(&app.name)
+    } else {
+        app.service_name()
+    }
+}
+
+#[cfg(windows)]
+fn run_windows(command: Command) -> Result<()> {
+    use crate::platform::windows::{administration, scm::WindowsServiceManager};
+    let runner = ProcessCommandRunner;
+    let paths = RipuhPaths::production();
+    let registry = AppRegistry::new(paths.clone());
+    let manager = AppManager::new(registry.clone(), WindowsServiceManager::new(&paths));
+    let unsupported = |milestone: &str| RipuhError::UnsupportedPlatform(format!("Windows support for this operation is planned for {milestone}"));
+    match command {
+        Command::Version => println!("ripuh {}", crate::VERSION),
+        Command::Install(args) => run_install(args, &runner)?,
+        Command::Uninstall(args) => Uninstaller::production(&runner).uninstall(UninstallOptions { purge: args.purge })?,
+        Command::Doctor => run_doctor_command(&runner, &paths)?,
+        Command::List => print_list(manager.list()?),
+        Command::Add(args) => {
+            let raw = build_add_config(&paths, args)?;
+            let name = raw.name.clone();
+            administration::register(&runner, &paths, raw)?;
+            println!("registered {name}; stage the executable in current/ before starting");
+        }
+        Command::Remove(args) => {
+            let name = AppName::parse(args.app)?;
+            administration::remove(&runner, &paths, &name)?;
+            println!("removed {name}; application files retained");
+        }
+        Command::Hooks(_) => return Err(unsupported("W7")),
+        Command::DeployKeys(_) => return Err(unsupported("W6")),
+        Command::Updater(_) => return Err(unsupported("W5")),
+        Command::Edge(_) => return Err(unsupported("W8")),
+        Command::App(args) => {
+            let invocation = AppInvocation::try_parse_from(std::iter::once(OsString::from("ripuh-app")).chain(args))
+                .map_err(|e| RipuhError::Message(e.to_string()))?;
+            let name = AppName::parse(invocation.app)?;
+            match invocation.command {
+                AppCommand::Config => print!("{}", registry.raw_text(&name)?),
+                AppCommand::Validate => { registry.load(&name)?; println!("{name}: valid"); }
+                AppCommand::Status => print_status(manager.status(&name)?, AppStateStore::new(paths).load(&name)?),
+                AppCommand::Health => run_health(&name, &registry)?,
+                AppCommand::Start | AppCommand::Stop | AppCommand::Restart => {
+                    administration::ensure_administrator(&runner)?;
+                    let _lock = crate::util::lock::FileLock::acquire(paths.locks_dir.join("windows-apps.lock"))?;
+                    match invocation.command {
+                        AppCommand::Start => manager.start(&name)?,
+                        AppCommand::Stop => manager.stop(&name)?,
+                        AppCommand::Restart => manager.restart(&name)?,
+                        _ => unreachable!(),
+                    }
+                }
+                AppCommand::Logs(_) => return Err(unsupported("W7")),
+                AppCommand::Deploy(_) | AppCommand::Releases | AppCommand::Rollback(_) | AppCommand::Prune => return Err(unsupported("W4")),
+            }
         }
     }
     Ok(())

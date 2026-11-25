@@ -155,8 +155,12 @@ fn check_windows_control_plane<R: CommandRunner>(
         ))),
     }
 
-    // Ripuh.Host and application SCM services intentionally arrive in W2/W3. W1 doctor
-    // reports that boundary without claiming a partially implemented service layer is broken.
+    if paths.program_root.join("ripuh-host.exe").is_file() {
+        checks.push(ok("Windows application service host is installed"));
+    } else {
+        checks.push(error("Windows application service host ripuh-host.exe is missing"));
+    }
+    // The privileged broker is separate from the W2 application wrapper.
     checks.push(warn(
         "Windows Ripuh.Host privileged broker is not installed yet (planned W3)",
     ));
@@ -165,10 +169,22 @@ fn check_windows_control_plane<R: CommandRunner>(
 fn check_windows_registries(checks: &mut Vec<DoctorCheck>, paths: &RipuhPaths) {
     match AppRegistry::new(paths.clone()).list() {
         Ok(apps) if apps.is_empty() => checks.push(ok("application registry is readable and empty")),
-        Ok(apps) => checks.push(warn(format!(
-            "{} application config(s) validate, but Windows SCM lifecycle arrives in W2",
-            apps.len()
-        ))),
+        Ok(apps) => {
+            #[cfg(windows)]
+            {
+                use crate::platform::{ServiceManager, windows::scm::WindowsServiceManager};
+                let manager = WindowsServiceManager::new(paths);
+                for app in &apps {
+                    match manager.status(app) {
+                        Ok(status) if status.active_state != "not-found" => checks.push(ok(format!("{} SCM service: {}", app.name, status.display_state()))),
+                        Ok(_) => checks.push(error(format!("{} SCM service missing", app.name))),
+                        Err(err) => checks.push(error(format!("{} SCM service: {err}", app.name))),
+                    }
+                }
+            }
+            #[cfg(not(windows))]
+            checks.push(warn(format!("{} Windows application config(s) validate; native SCM inspection requires Windows", apps.len())));
+        }
         Err(err) => checks.push(error(format!(
             "application registry validation failed: {err}"
         ))),

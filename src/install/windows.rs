@@ -1,8 +1,6 @@
-//! Windows W1 host bootstrap.
+//! Windows host bootstrap.
 //!
-//! This milestone installs only the platform foundation: the operator binary, trusted
-//! ProgramData layout, and Windows OpenSSH Server. SCM app hosting and the privileged
-//! `Ripuh.Host` broker deliberately arrive in W2/W3.
+//! W2 installs the operator and SCM application host; the privileged broker arrives in W3.
 
 use super::{install_binary, InstallOptions};
 use crate::config::RipuhPaths;
@@ -41,7 +39,7 @@ impl<'a, R: CommandRunner> WindowsInstaller<'a, R> {
     pub(super) fn install(&self, options: &InstallOptions) -> Result<()> {
         if options.deploy_authorized_key.is_some() || options.deploy_identity.is_some() {
             return Err(RipuhError::UnsupportedPlatform(
-                "Windows deploy-account bootstrap is scheduled for W6; install W1 without deployment-key options"
+                "Windows deploy-account bootstrap is scheduled for W6; install without deployment-key options"
                     .to_owned(),
             ));
         }
@@ -53,6 +51,17 @@ impl<'a, R: CommandRunner> WindowsInstaller<'a, R> {
 
         self.ensure_administrator()?;
         self.validate_windows_floor()?;
+        #[cfg(windows)]
+        {
+            use crate::platform::{ServiceManager, windows::scm::WindowsServiceManager};
+            let manager = WindowsServiceManager::new(&self.paths);
+            for app in crate::app::AppRegistry::new(self.paths.clone()).list()? {
+                let status = manager.status(&app)?;
+                if !matches!(status.active_state.as_str(), "inactive" | "not-found" | "failed") {
+                    return Err(RipuhError::Message(format!("stop {} before reinstalling the Windows service host", app.name)));
+                }
+            }
+        }
         self.ensure_openssh_server()?;
         self.initialize_filesystem()?;
         self.install_operator_binary()?;
@@ -94,62 +103,81 @@ impl<'a, R: CommandRunner> WindowsInstaller<'a, R> {
     }
 
     fn initialize_filesystem(&self) -> Result<()> {
+        let host_root = self.paths.config_root.parent().ok_or_else(|| {
+            RipuhError::Message("Windows config root has no parent".into())
+        })?;
+        // Protect the parent before creating descendants. W4 will add a full ACL audit and
+        // reparse-safe release handling; W2 provisions local administrator-owned directories.
         for path in [
+            host_root,
             &self.paths.program_root,
             &self.paths.config_root,
-            &self.paths.apps_dir,
+            &self.paths.apps_root,
+            &self.paths.state_root,
+            &self.paths.logs_root,
+            &self.paths.ingress_root,
             &self.paths.env_dir,
+        ] {
+            #[cfg(windows)]
+            crate::platform::windows::administration::ordinary_path(path)?;
+            fs::create_dir_all(path).map_err(|error| io_error(path, error))?;
+            self.protect_host_root(path, path == self.paths.env_dir.as_path())?;
+        }
+        for path in [
+            &self.paths.apps_dir,
             &self.paths.hooks_dir,
             &self.paths.ssh_dir,
             &self.paths.deploy_keys_dir,
             &self.paths.modules_dir,
             &self.paths.edge_dir,
             &self.paths.edge_routes_dir,
-            &self.paths.apps_root,
-            &self.paths.state_root,
             &self.paths.state_dir,
             &self.paths.staging_dir,
             &self.paths.history_dir,
             &self.paths.locks_dir,
-            &self.paths.logs_root,
-            &self.paths.ingress_root,
             &self.paths.incoming_dir,
             &self.paths.incoming_payloads_dir,
             &self.paths.incoming_ready_dir,
             &self.paths.quarantine_dir,
         ] {
+            #[cfg(windows)]
+            crate::platform::windows::administration::ordinary_path(path)?;
             fs::create_dir_all(path).map_err(|error| io_error(path, error))?;
-        }
-
-        // W1 establishes a conservative baseline. W4 tightens per-app/data ACLs once service
-        // identities exist. SID forms avoid depending on localized group names.
-        for path in [
-            &self.paths.program_root,
-            &self.paths.config_root,
-            &self.paths.apps_root,
-            &self.paths.state_root,
-            &self.paths.logs_root,
-            &self.paths.ingress_root,
-        ] {
-            self.protect_host_root(path)?;
         }
         Ok(())
     }
 
-    fn protect_host_root(&self, path: &Path) -> Result<()> {
-        let spec = CommandSpec::new("icacls.exe")
-            .arg(path.as_os_str())
-            .arg("/inheritance:r")
-            .arg("/grant:r")
-            .arg("*S-1-5-18:(OI)(CI)F")
-            .arg("*S-1-5-32-544:(OI)(CI)F")
-            .arg("*S-1-5-32-545:(OI)(CI)RX");
+    fn protect_host_root(&self, path: &Path, private_env: bool) -> Result<()> {
+        // Replace the DACL rather than preserving any explicit grants on an existing root.
+        // The environment directory permits traversal, but its files inherit only admin/SYSTEM
+        // access. Registration grants the individual service identity access to its own file.
+        let read = if private_env {
+            "(A;;0x1200a9;;;S-1-5-80-0)"
+        } else {
+            "(A;OICI;0x1200a9;;;BU)(A;OICI;0x1200a9;;;S-1-5-80-0)"
+        };
+        let sddl = format!("O:BAG:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA){read}");
+        let literal = path.to_string_lossy().replace('\'', "''");
+        let script = format!(
+            "$ErrorActionPreference='Stop'; $p='{literal}'; \
+             $acl=[System.Security.AccessControl.DirectorySecurity]::new(); \
+             $acl.SetSecurityDescriptorSddlForm('{sddl}'); \
+             Set-Acl -LiteralPath $p -AclObject $acl"
+        );
+        let spec = powershell(&script);
         self.runner.run(&spec)?.ensure_success(&spec)?;
         Ok(())
     }
 
     fn install_operator_binary(&self) -> Result<()> {
         let current = std::env::current_exe()?;
+        let host_target = self.paths.program_root.join("ripuh-host.exe");
+        let host_source = current.with_file_name("ripuh-host.exe");
+        if host_source.is_file() {
+            install_binary(&host_source, &host_target)?;
+        } else if !host_target.is_file() {
+            return Err(RipuhError::Message("ripuh-host.exe is missing; use the complete Windows distribution".into()));
+        }
         install_binary(&current, &self.paths.operator_binary)?;
 
         if let Some(source_dir) = current.parent() {
@@ -185,7 +213,12 @@ impl<'a, R: CommandRunner> WindowsInstaller<'a, R> {
 }
 
 pub(super) fn powershell(script: &str) -> CommandSpec {
-    CommandSpec::new("powershell.exe").args([
+    let executable = if cfg!(windows) {
+        r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe"
+    } else {
+        "powershell.exe"
+    };
+    CommandSpec::new(executable).args([
         "-NoLogo",
         "-NoProfile",
         "-NonInteractive",

@@ -23,7 +23,20 @@ pub(super) fn uninstall<R: CommandRunner>(
 ) -> Result<()> {
     ensure_administrator(runner)?;
 
+    let registry = crate::app::AppRegistry::new(paths.clone());
+    let apps = registry.list()?;
+    if !apps.is_empty() && !options.purge {
+        return Err(RipuhError::Message("Windows replacement uninstall with registered services is not supported until W9; stop services and reinstall in place, or explicitly purge".into()));
+    }
     if options.purge {
+        #[cfg(windows)]
+        for app in &apps {
+            crate::platform::windows::administration::remove(runner, paths, &app.name)?;
+        }
+        #[cfg(not(windows))]
+        if !apps.is_empty() {
+            return Err(RipuhError::UnsupportedPlatform("SCM removal requires Windows".into()));
+        }
         for path in [
             &paths.config_root,
             &paths.apps_root,

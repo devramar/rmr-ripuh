@@ -7,6 +7,7 @@ pub mod host;
 pub mod package_manager;
 pub mod service_manager;
 pub mod user_manager;
+pub mod windows;
 
 pub use host::HostPlatform;
 pub use package_manager::{AptPackageManager, PackageManager};

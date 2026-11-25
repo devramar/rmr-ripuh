@@ -99,12 +99,16 @@ fn windows_w1_installer_is_fakeable_and_doctor_reports_foundation_healthy() {
     let temp = tempfile::tempdir().unwrap();
     let paths = RipuhPaths::isolated_for(temp.path(), HostPlatform::Windows);
 
+    // A fake-backed installer uses an already staged service-host binary.
+    std::fs::create_dir_all(&paths.program_root).unwrap();
+    std::fs::write(paths.program_root.join("ripuh-host.exe"), b"test fixture").unwrap();
+
     let mut outputs = vec![
         CommandOutput::success(Vec::new()),           // admin check
         CommandOutput::success(b"19044\n".to_vec()), // Windows floor
         CommandOutput::success(Vec::new()),           // OpenSSH install/start
     ];
-    outputs.extend((0..6).map(|_| CommandOutput::success(Vec::new()))); // icacls roots
+    outputs.extend((0..8).map(|_| CommandOutput::success(Vec::new()))); // protected roots
     outputs.push(CommandOutput::success(b"19044\n".to_vec())); // doctor platform
     outputs.extend((0..5).map(|_| CommandOutput::success(Vec::new()))); // where.exe
     outputs.push(CommandOutput::success(
@@ -123,7 +127,7 @@ fn windows_w1_installer_is_fakeable_and_doctor_reports_foundation_healthy() {
 
     let calls = runner.calls();
     assert!(calls.iter().any(|call| call.display().contains("Get-WindowsCapability")));
-    assert_eq!(calls.iter().filter(|call| call.program().to_string_lossy() == "icacls.exe").count(), 6);
+    assert_eq!(calls.iter().filter(|call| call.display().contains("SetSecurityDescriptorSddlForm")).count(), 8);
 }
 
 #[test]

@@ -17,7 +17,7 @@ $Candidates = @(
 )
 $Ripuh = $Candidates | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
 if (-not $Ripuh) {
-    throw 'No ripuh.exe was found. Build with `cargo build --release --bin ripuh` or use a packaged Windows distribution.'
+    throw 'No ripuh.exe was found. Build with `cargo build --release --bin ripuh --bin ripuh-host` or use a packaged Windows distribution.'
 }
 
 $Identity = [Security.Principal.WindowsIdentity]::GetCurrent()

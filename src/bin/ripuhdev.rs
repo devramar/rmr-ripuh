@@ -63,10 +63,10 @@ struct InitArgs {
     server_package: Option<PathBuf>,
     #[arg(long)]
     skip_system_upgrade: bool,
-    /// Install RIPUH's optional Nginx edge module.
-    #[arg(long)]
+    /// Install RIPUH's optional edge module.
+    #[arg(long = "edge", alias = "nginx")]
     nginx: bool,
-    /// Install RIPUH automatic TLS management. Implies --nginx.
+    /// Install RIPUH automatic TLS management. Implies --edge.
     #[arg(long)]
     auto_tls: bool,
     /// ACME account email used by Certbot.
@@ -200,7 +200,7 @@ fn run() -> ripuh::Result<()> {
             )?;
             println!("initialising {profile} for deployment identity {identity}");
             if modules.nginx {
-                println!("optional module: nginx");
+                println!("optional module: edge");
             }
             if modules.auto_tls {
                 println!("optional module: auto-tls");
@@ -371,7 +371,7 @@ fn resolve_modules(
     let interactive =
         io::stdin().is_terminal() && io::stdout().is_terminal() && !non_interactive;
     if interactive && !nginx && !auto_tls {
-        nginx = prompt_yes_no("Install RIPUH-managed Nginx edge routing?", false)?;
+        nginx = prompt_yes_no("Install RIPUH-managed edge routing?", false)?;
     }
     if interactive && nginx && !auto_tls {
         auto_tls = prompt_yes_no("Install RIPUH automatic TLS management (Certbot)?", false)?;

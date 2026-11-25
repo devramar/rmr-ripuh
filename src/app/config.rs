@@ -295,7 +295,11 @@ fn validate_absolute_safe_path(field: &str, path: &Path, errors: &mut Vec<String
 }
 
 fn validate_relative_safe_path(field: &str, path: &Path, errors: &mut Vec<String>) {
-    if path.is_absolute() || path.as_os_str().is_empty() {
+    if path.is_absolute()
+        || path.as_os_str().is_empty()
+        || path.has_root()
+        || matches!(path.components().next(), Some(Component::Prefix(_)))
+    {
         errors.push(format!("{field} must be a non-empty relative path: '{}'", path.display()));
         return;
     }
@@ -311,7 +315,9 @@ fn validate_path_components(field: &str, path: &Path, errors: &mut Vec<String>) 
             Component::Normal(part) => {
                 let s = part.to_string_lossy();
                 let safe = !s.is_empty()
-                    && s.chars().all(|c| c.is_ascii_alphanumeric() || "._+-@".contains(c));
+                    && s.chars().all(|c| {
+                        c.is_ascii_alphanumeric() || "._+-@".contains(c) || (cfg!(windows) && c == ' ')
+                    });
                 if !safe {
                     errors.push(format!(
                         "{field} contains a path component outside the allowed [A-Za-z0-9._+@-] set: '{}'",

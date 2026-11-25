@@ -35,8 +35,16 @@ impl AppRegistry {
     }
 
     pub fn validate_raw(&self, raw: RawAppConfig) -> Result<AppConfig> {
-        let config = self.policy.validate(raw)?;
+        let config = self.validate_platform(raw)?;
         self.validate_no_overlap(&config)?;
+        Ok(config)
+    }
+
+    fn validate_platform(&self, raw: RawAppConfig) -> Result<AppConfig> {
+        let config = self.policy.validate(raw)?;
+        if self.paths.platform == crate::platform::HostPlatform::Windows {
+            crate::platform::windows::validate_w2_app(&config, &self.paths.apps_root, &self.paths.env_dir)?;
+        }
         Ok(config)
     }
 
@@ -62,7 +70,7 @@ impl AppRegistry {
             }
         })?;
         let raw: RawAppConfig = toml::from_str(&text)?;
-        let config = self.policy.validate(raw)?;
+        let config = self.validate_platform(raw)?;
         if &config.name != name {
             return Err(RipuhError::Validation(format!(
                 "registry filename '{}' does not match config name '{}'",
@@ -148,7 +156,7 @@ impl AppRegistry {
             let file_name = AppName::parse(stem.to_owned())?;
             let text = fs::read_to_string(&path).map_err(|e| io_error(&path, e))?;
             let raw: RawAppConfig = toml::from_str(&text)?;
-            let config = self.policy.validate(raw)?;
+            let config = self.validate_platform(raw)?;
             if config.name != file_name {
                 return Err(RipuhError::Validation(format!(
                     "registry filename '{}' does not match config name '{}'",
