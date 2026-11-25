@@ -480,7 +480,6 @@ impl WindowsArchivePaths {
     }
 }
 
-
 fn validate_archive_path(path: &Path) -> Result<()> {
     if path.as_os_str().is_empty() || path.is_absolute() {
         return Err(RipuhError::Validation(format!(
