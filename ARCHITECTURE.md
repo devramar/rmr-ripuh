@@ -8,7 +8,7 @@ RIPUH is a small-host deployment supervisor. It owns application registration, i
 
 RIPUH deliberately does not become an init system, shell automation framework, container runtime, secrets manager, DNS provider, certificate authority, or workstation credential broker. Host primitives remain platform-native: Linux uses systemd, `ripuh-priv`, Nginx and Certbot; the Windows roadmap maps the same product concepts to SCM, a `Ripuh.Host` broker, and Caddy rather than emulating Linux.
 
-The product is split into server-side (`ripuh`, `ripuh-priv`) and workstation-side (`ripuhdev`) components. This keeps private developer deployment keys off managed VMs and keeps administrator SSH credentials out of persistent workstation profiles.
+The product is split into server-side (`ripuh`, `ripuh-host`, and Linux `ripuh-priv`) and workstation-side (`ripuhdev`) components. This keeps private developer deployment keys off managed VMs and keeps administrator SSH credentials out of persistent workstation profiles.
 
 ## Data flow
 

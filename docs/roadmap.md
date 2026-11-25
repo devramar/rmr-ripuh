@@ -19,7 +19,7 @@ ripuh install auto-tls --email <address>
 
 `ripuhdev init` can request the same modules through flags or interactive prompts.
 
-Windows is now an active post-1.0 platform workstream. W0 and W1 establish explicit platform selection, trusted Windows paths, Windows installer/doctor foundations, OpenSSH capability bootstrap, remote platform probing and `windows-x64` host packaging. W2 adds native SCM lifecycle, W3 adds the `Ripuh.Host` broker and W4 adds manual immutable NTFS releases with root ACL verification (native acceptance pending); W5–W10 add automatic ingress, SFTP deployment parity, hooks/logs, Caddy edge/TLS, distribution parity and LTSC acceptance. See `docs/windows-support.md`.
+Windows is an active beta-development platform workstream; 1.0 has not been released. W0 and W1 establish explicit platform selection, trusted Windows paths, Windows installer/doctor foundations, OpenSSH capability bootstrap, remote platform probing and `windows-x64` host packaging. W2 adds native SCM lifecycle, W3 adds the `Ripuh.Host` broker and W4 adds manual immutable NTFS releases with root ACL verification (native acceptance pending); W4.1 unifies the application runtime before W5. W5–W10 add automatic ingress, SFTP deployment parity, hooks/logs, Caddy edge/TLS, distribution parity and LTSC acceptance. See `docs/windows-support.md`.
 
 ## 1.1 — signed deployments
 

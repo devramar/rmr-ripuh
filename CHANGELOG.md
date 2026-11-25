@@ -9,7 +9,7 @@ RIPUH 1.0 establishes the supported Ubuntu small-host deployment platform.
 - Validated application registry with deterministic per-app Unix identities.
 - Hardened generated systemd units and journald-based logs/status.
 - SHA-256 checked, hostile archive validation with bounded extraction.
-- Immutable releases, atomic `current` activation, health checks, rollback and retention.
+- Immutable releases, atomic release activation, health checks, rollback and retention.
 - Trusted root-owned lifecycle hooks with gate/observer semantics.
 - Restricted SFTP ingress, `.ready` completion markers, `systemd.path`, quarantine and no-follow opens.
 - Idempotent Ubuntu bootstrap/repair, `doctor`, replacement-safe uninstall and destructive purge.
@@ -47,3 +47,11 @@ RIPUH 1.0 establishes the supported Ubuntu small-host deployment platform.
 - Windows app mutations use the broker, with no direct CLI fallback.
 - Inclusive check-script step ranges, with existing `--skip-windows` precedence.
 - Native LTSC acceptance remains required.
+
+## W4.1 — unified runtime (unreleased beta)
+
+- Shared `active-release` marker and validated launch target on Linux and Windows; no migration or unmanaged-directory fallback.
+- Native Linux `ripuh-host` uses `exec` under systemd's app identity; Linux packages/installers now include it.
+- Private Linux passwd homes and Windows native profile/known-folder verification replace the custom app data variable.
+- Explicit release directory permissions prevent restrictive updater umasks from blocking execution.
+- Runtime acceptance probe, two-account isolation procedure and updated disposable Ubuntu acceptance checks. Developer and native acceptance pending.

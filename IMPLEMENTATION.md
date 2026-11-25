@@ -6,6 +6,7 @@ This is a newcomer index, not a second copy of the Rust source. Start here to fi
 
 - `src/main.rs` + `src/cli/` — **`ripuh`**, the VM/operator CLI.
 - `src/bin/ripuh-priv.rs` + `src/privilege/` — **`ripuh-priv`**, the constrained root helper.
+- `src/bin/ripuh-host.rs` + `src/app/runtime.rs` — shared release resolution and native launch (Unix `exec`, Windows SCM/Job Objects); Windows also hosts the broker.
 - `src/bin/ripuhdev.rs` + `src/dev/` — **`ripuhdev`**, workstation profiles, trust bootstrap and uploads.
 
 ## Server domains

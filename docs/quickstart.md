@@ -162,7 +162,7 @@ checksum     -> /incoming/payloads/
 ready marker -> /incoming/ready/       LAST
 ```
 
-The ready marker activates `ripuh-updater.path`. The server independently validates the upload, installs an immutable release, atomically activates `current`, restarts the app, runs hooks/health checks, and automatically rolls back on failure when a healthy previous release exists.
+The ready marker activates `ripuh-updater.path`. The server independently validates the upload, installs an immutable release, atomically replaces `active-release`, restarts the app, runs hooks/health checks, and automatically rolls back on failure when a healthy previous release exists.
 
 ## 7. Expose through Nginx
 

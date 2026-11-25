@@ -2,7 +2,7 @@
 
 **Ramar IP Update Handler** turns a small Ubuntu host into a guarded application distributor while keeping standard Linux components authoritative. The same repository also builds **`ripuhdev`**, the workstation client used to bootstrap hosts, manage per-workstation deployment identities, and upload release artifacts.
 
-Current package version: **1.0.0**. The implementation covers roadmap **Milestones 0 through 10**: the Ubuntu deployment platform, workstation bootstrap, optional Nginx/TLS modules, production hardening, and the 1.0 release gates.
+Current package version: **1.0.0** (development/beta identifier, not a released or production-certified version). The implementation covers roadmap **Milestones 0 through 10**: the Ubuntu deployment platform, workstation bootstrap, optional Nginx/TLS modules, production hardening, and the 1.0 release gates.
 
 ## Product shape
 
@@ -37,7 +37,8 @@ Responsibilities stay deliberately separate:
 
 - **`ripuhdev`** — workstation profiles, private deployment keys, one-time privileged bootstrap/authorisation, connection tests, and uploads.
 - **`ripuh`** — VM applications, releases, public deployment identities, hooks, health/rollback, optional edge routing/TLS, installation, doctor, and uninstall.
-- **`ripuh-priv`** — fixed root-owned semantic helper. It does not accept arbitrary shell commands or arbitrary systemd unit names.
+- **`ripuh-priv`** — fixed root-owned Linux semantic helper. It does not accept arbitrary shell commands or arbitrary systemd unit names.
+- **`ripuh-host`** — native per-app launcher using the shared release marker; on Windows it also provides the privileged SCM broker.
 
 See [`ARCHITECTURE.md`](ARCHITECTURE.md), [`IMPLEMENTATION.md`](IMPLEMENTATION.md), [`docs/quickstart.md`](docs/quickstart.md), and [`docs/roadmap.md`](docs/roadmap.md).
 
@@ -76,7 +77,7 @@ python3 scripts/package_release.py --product ripuh
 python3 scripts/package_release.py --product ripuhdev
 ```
 
-The server product can now be packaged natively on Linux or Windows. Windows W2 emits a `windows-x64` ZIP containing `ripuh.exe`, `ripuh-host.exe`, `INSTALL.ps1`, and `UNINSTALL.ps1`. W2 adds local SCM lifecycle; W3 adds the persistent Administrator/SYSTEM-only local broker; W4 adds manual immutable release deployment and ACL-isolated data (native acceptance pending). Cross-package from Linux with `python3 scripts/package_release.py --platform windows --product ripuh`. See [Windows support](docs/windows-support.md). The workstation-only `ripuhdev` product can also be packaged on macOS.
+The server product can now be packaged natively on Linux or Windows. Windows W2 emits a `windows-x64` ZIP containing `ripuh.exe`, `ripuh-host.exe`, `INSTALL.ps1`, and `UNINSTALL.ps1`. W2 adds local SCM lifecycle; W3 adds the persistent Administrator/SYSTEM-only local broker; W4 adds manual immutable release deployment; W4.1 unifies release markers, launchers and account-owned persistent storage (native acceptance pending). Linux packages also include `ripuh-host`. See [runtime contract](docs/runtime-contract.md). Cross-package from Linux with `python3 scripts/package_release.py --platform windows --product ripuh`. See [Windows support](docs/windows-support.md). The workstation-only `ripuhdev` product can also be packaged on macOS.
 
 The output is intentionally split:
 
@@ -109,7 +110,7 @@ dist/
 
 ## Windows platform status
 
-Native Windows support is being implemented against Windows 10 Enterprise LTSC 2021 x64 (build 19044) as the compatibility floor. W0/W1 are the current foundation: platform-aware paths, Windows installer/doctor, OpenSSH Server capability setup, remote platform probing, and Windows host packaging.
+Native Windows support is being implemented against Windows 10 Enterprise LTSC 2021 x64 (build 19044) as the compatibility floor. W0/W1 established the foundation: platform-aware paths, Windows installer/doctor, OpenSSH Server capability setup, remote platform probing, and Windows host packaging.
 
 From a Windows server distribution, run an elevated PowerShell session or simply invoke:
 
