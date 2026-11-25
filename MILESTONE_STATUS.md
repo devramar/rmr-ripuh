@@ -75,7 +75,7 @@ Implemented on `feature/2026/11/windows-w0-w1`:
 - native PowerShell install/uninstall wrappers and `windows-x64` server ZIP packaging;
 - Unix-only `libc` dependency gating so shared code is cleaner for Windows target checks.
 
-W2 is the next Windows boundary: SCM application lifecycle and the service-host adapter.
+W2 adds native SCM application lifecycle, a per-app virtual service account and `ripuh-host.exe` with Job Object containment. Administrator-staged executables only; native Windows verification is pending. W3 (privileged broker) is next. See `docs/windows-support.md` for the acceptance sequence.
 
 ## Developer verification tooling
 

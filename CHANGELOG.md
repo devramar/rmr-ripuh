@@ -34,3 +34,9 @@ RIPUH 1.0 establishes the supported Ubuntu small-host deployment platform.
 ## 1.1 — planned
 
 - Cryptographic deployment signing, separate from SSH transport authentication.
+
+## Windows W2 development increment
+
+- Native SCM app lifecycle and virtual service identities; local manual staging only.
+- Cross-target Windows server ZIP packaging from Linux.
+- Fixed noninteractive Git checks and per-file shell syntax verification.

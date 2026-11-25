@@ -76,7 +76,7 @@ python3 scripts/package_release.py --product ripuh
 python3 scripts/package_release.py --product ripuhdev
 ```
 
-The server product can now be packaged natively on Linux or Windows. Windows W1 emits a `windows-x64` ZIP containing `ripuh.exe`, `INSTALL.ps1`, and `UNINSTALL.ps1`; application SCM lifecycle starts in W2. The workstation-only `ripuhdev` product can also be packaged on macOS.
+The server product can now be packaged natively on Linux or Windows. Windows W2 emits a `windows-x64` ZIP containing `ripuh.exe`, `ripuh-host.exe`, `INSTALL.ps1`, and `UNINSTALL.ps1`. W2 adds local SCM lifecycle (native acceptance pending). Cross-package from Linux with `python3 scripts/package_release.py --platform windows --product ripuh`. See [Windows support](docs/windows-support.md). The workstation-only `ripuhdev` product can also be packaged on macOS.
 
 The output is intentionally split:
 
@@ -117,7 +117,7 @@ From a Windows server distribution, run an elevated PowerShell session or simply
 .\INSTALL.ps1
 ```
 
-The script elevates through UAC when necessary and delegates host mutation to `ripuh.exe install`. At W1, application SCM services, automatic ingress and Caddy are intentionally not claimed yet. See [`docs/windows-support.md`](docs/windows-support.md).
+The script elevates through UAC when necessary and delegates host mutation to `ripuh.exe install`. W2 adds application SCM services and manual staging. Automatic ingress and Caddy are intentionally not claimed yet. See [`docs/windows-support.md`](docs/windows-support.md).
 
 `ripuhdev host probe <profile> ...` can already detect and cache whether a configured administrator SSH endpoint is Linux or Windows; fully platform-blind Windows `ripuhdev init` arrives with the restricted OpenSSH deployment flow in W6.
 
@@ -170,13 +170,13 @@ ripuhdev init sportsfix-prod \
   --identity devramar \
   --admin-user usr-ramar \
   --admin-identity ~/.ssh/azure-admin.pem \
-  --nginx \
+  --edge \
   --auto-tls \
   --tls-email ops@example.com \
   --non-interactive
 ```
 
-`--auto-tls` implies `--nginx`.
+`--auto-tls` implies `--edge`.
 
 `init` creates the workstation profile and an Ed25519 deployment identity, locates/uploads the server release, invokes the remote `INSTALL`, registers only the public key, removes temporary bootstrap material, and verifies the restricted `deploy` connection. Administrator SSH credentials are never persisted.
 
@@ -194,7 +194,7 @@ The base RIPUH host does not require a reverse proxy or Certbot.
 Install Nginx later:
 
 ```bash
-sudo ripuh install nginx
+sudo ripuh install edge
 ```
 
 Install automatic TLS later (installs Nginx if necessary):

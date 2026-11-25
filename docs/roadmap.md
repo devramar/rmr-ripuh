@@ -13,13 +13,13 @@ RIPUH 1.0 is the Ubuntu small-host deployment platform targeted by the original 
 Nginx and automatic TLS remain optional modules:
 
 ```text
-ripuh install nginx
+ripuh install edge
 ripuh install auto-tls --email <address>
 ```
 
 `ripuhdev init` can request the same modules through flags or interactive prompts.
 
-Windows is now an active post-1.0 platform workstream. W0 and W1 establish explicit platform selection, trusted Windows paths, Windows installer/doctor foundations, OpenSSH capability bootstrap, remote platform probing and `windows-x64` host packaging. W2–W10 then add SCM lifecycle, the `Ripuh.Host` broker, NTFS release isolation, automatic ingress, SFTP deployment parity, hooks/logs, Caddy edge/TLS, distribution parity and LTSC acceptance. See `docs/windows-support.md`.
+Windows is now an active post-1.0 platform workstream. W0 and W1 establish explicit platform selection, trusted Windows paths, Windows installer/doctor foundations, OpenSSH capability bootstrap, remote platform probing and `windows-x64` host packaging. W2 adds native SCM lifecycle (implementation pending native acceptance); W3–W10 add the `Ripuh.Host` broker, NTFS release isolation, automatic ingress, SFTP deployment parity, hooks/logs, Caddy edge/TLS, distribution parity and LTSC acceptance. See `docs/windows-support.md`.
 
 ## 1.1 — signed deployments
 
