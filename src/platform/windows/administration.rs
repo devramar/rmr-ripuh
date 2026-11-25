@@ -99,36 +99,24 @@ fn verify<R: CommandRunner>(runner: &R, path: &Path, account: &str, directory: b
     Ok(())
 }
 
-/// W2's manually staged directory is not an immutable release. Refuse to silently
-/// convert a nonempty directory; the operator must stop and archive it first.
+/// Prepare only the trusted immutable release store. Persistent app data lives in
+/// the account profile managed by Windows, not underneath the installation root.
 pub fn prepare_release_layout<R: CommandRunner>(runner: &R, app: &crate::app::AppConfig) -> Result<()> {
     let account = service_account(&app.name);
-    let legacy = app.working_directory();
-    ordinary_path(&legacy)?;
-    if legacy.exists() && fs::read_dir(&legacy)?.next().is_some() {
-        return Err(RipuhError::Validation("archive the W2 current directory before using managed releases".into()));
-    }
     verify(runner, &app.install_root, &account, true, false)?;
     verify(runner, &app.environment_file, &account, false, false)?;
-    for (path, writable) in [(app.install_root.join("releases"), false), (app.install_root.join("data"), true)] {
-        ordinary_path(&path)?;
-        if path.exists() {
-            verify(runner, &path, &account, true, writable)?;
-        } else {
-            fs::create_dir(&path).map_err(|e| io_error(&path, e))?;
-            protect(runner, &path, &account, true, writable)?;
-        }
-    }
-    Ok(())
+    let path = app.install_root.join("releases");
+    ordinary_path(&path)?;
+    fs::create_dir(&path).map_err(|e| io_error(&path, e))?;
+    protect(runner, &path, &account, true, false)
 }
 
-/// Read-only doctor check; do not auto-migrate old W2 installations.
+/// Read-only doctor check of the immutable release store.
 pub fn verify_release_layout<R: CommandRunner>(runner: &R, app: &crate::app::AppConfig) -> Result<()> {
     let account = service_account(&app.name);
     verify(runner, &app.install_root, &account, true, false)?;
     verify(runner, &app.environment_file, &account, false, false)?;
     verify(runner, &app.install_root.join("releases"), &account, true, false)?;
-    verify(runner, &app.install_root.join("data"), &account, true, true)?;
     crate::deployment::ReleaseStore::current_release(app)?;
     Ok(())
 }
@@ -142,7 +130,7 @@ pub fn register<R: CommandRunner>(runner: &R, paths: &RipuhPaths, raw: RawAppCon
     for path in [&app.install_root, &app.environment_file, &registry.config_path(&app.name)] {
         ordinary_path(path)?;
         if path.exists() {
-            return Err(RipuhError::Validation(format!("W2 registration requires a fresh destination: {}", path.display())));
+            return Err(RipuhError::Validation(format!("registration requires a fresh destination: {}", path.display())));
         }
     }
     let scm = WindowsServiceManager::new(paths);

@@ -23,15 +23,14 @@ impl SystemdUnitRenderer {
         };
         format!(
             "[Unit]\nDescription=RIPUH application: {description}\nAfter=network.target\n\n\
-             [Service]\nType=simple\nUser={user}\nGroup={user}\nWorkingDirectory={working}\n\
-             ExecStart={executable}\nEnvironmentFile={env}\nRestart=always\nRestartSec=5\n\
+             [Service]\nType=simple\nUser={user}\nGroup={user}\nWorkingDirectory=/\n\
+             ExecStart=/usr/lib/ripuh/ripuh-host app {app}\nEnvironmentFile={env}\nRestart=always\nRestartSec=5\n\
              NoNewPrivileges=true\nPrivateTmp=true\nPrivateDevices=true\nProtectSystem=full\nProtectHome=true\n\
              ProtectKernelTunables=true\nProtectKernelModules=true\nProtectKernelLogs=true\n\
              ProtectControlGroups=true\nProtectClock=true\nLockPersonality=true\nRestrictSUIDSGID=true\n\
              RestrictRealtime=true\nRemoveIPC=true\nUMask=0077\n\n[Install]\nWantedBy=multi-user.target\n",
             user = config.service_user.as_str(),
-            working = config.working_directory().display(),
-            executable = config.executable_path().display(),
+            app = config.name,
             env = config.environment_file.display(),
         )
     }

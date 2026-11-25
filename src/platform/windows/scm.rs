@@ -163,12 +163,8 @@ impl ServiceManager for WindowsServiceManager {
     }
 
     fn start(&self, app: &AppConfig) -> Result<()> {
-        let executable = super::deployment::launch_directory(app)?.join(&app.entrypoint);
-        super::administration::ordinary_path(&executable)?;
+        crate::app::runtime::resolve(app)?;
         super::administration::ordinary_path(&app.environment_file)?;
-        if !executable.is_file() {
-            return Err(RipuhError::Message(format!("Windows entrypoint missing: {}", executable.display())));
-        }
         let service = self.open(app, ServiceAccess::START | ServiceAccess::QUERY_STATUS)?;
         match service.query_status().map_err(scm_error)?.current_state {
             ServiceState::Running => return Ok(()),

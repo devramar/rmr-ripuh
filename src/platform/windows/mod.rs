@@ -21,6 +21,8 @@ pub mod administration;
 #[cfg(windows)]
 mod process;
 #[cfg(windows)]
+mod profile;
+#[cfg(windows)]
 pub mod deployment;
 
 pub fn service_name(name: &AppName) -> String {
@@ -47,7 +49,7 @@ pub fn validate_w2_app(app: &AppConfig, apps_root: &Path, env_root: &Path) -> Re
     let components = app.entrypoint.components().map(|part| part.as_os_str());
     for part in std::iter::once(app_name).chain(components) {
         let name = part.to_string_lossy();
-        crate::deployment::windows_release::validate_component(&name)?;
+        crate::deployment::activation::validate_component(&name)?;
     }
     Ok(())
 }

@@ -80,11 +80,22 @@ impl<'a, R: CommandRunner> PrivilegedOperations<'a, R> {
             return Err(RipuhError::AppAlreadyExists(config.name.to_string()));
         }
 
-        UbuntuUserManager::new(self.runner).ensure_system_user(&config.service_user)?;
+        let home = self.paths.linux_homes_root().join(config.name.as_str());
+        UbuntuUserManager::new(self.runner).ensure_system_user(&config.service_user, &home)?;
+        crate::deployment::activation::check_ordinary(&config.install_root)?;
+        crate::deployment::activation::check_ordinary(&config.install_root.join("releases"))?;
         fs::create_dir_all(&config.install_root)
             .map_err(|err| io_error(&config.install_root, err))?;
         let releases = config.install_root.join("releases");
         fs::create_dir_all(&releases).map_err(|err| io_error(&releases, err))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            for path in [&config.install_root, &releases] {
+                fs::set_permissions(path, fs::Permissions::from_mode(0o755))
+                    .map_err(|err| io_error(path, err))?;
+            }
+        }
         fs::create_dir_all(&self.paths.env_dir)
             .map_err(|err| io_error(&self.paths.env_dir, err))?;
         if !config.environment_file.exists() {

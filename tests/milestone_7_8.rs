@@ -144,6 +144,7 @@ fn plain_uninstall_preserves_managed_data_for_replacement() {
     fs::write(paths.apps_dir.join("kept.toml"), b"preserve me").unwrap();
     fs::write(paths.operator_binary.clone(), b"ripuh").unwrap();
     fs::write(paths.privileged_binary.clone(), b"ripuh-priv").unwrap();
+    fs::write(paths.launcher_binary(), b"ripuh-host").unwrap();
     fs::write(paths.sudoers_file.clone(), b"sudoers").unwrap();
     fs::write(paths.sshd_dropin_file.clone(), b"sshd").unwrap();
     fs::write(paths.systemd_unit_dir.join("ripuh-updater.path"), b"unit").unwrap();
@@ -160,6 +161,7 @@ fn plain_uninstall_preserves_managed_data_for_replacement() {
     );
     assert!(!paths.operator_binary.exists());
     assert!(!paths.privileged_binary.exists());
+    assert!(paths.launcher_binary().is_file());
 }
 
 #[test]

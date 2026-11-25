@@ -182,14 +182,9 @@ fn check_windows_registries<R: CommandRunner>(checks: &mut Vec<DoctorCheck>, pat
                 use crate::platform::{ServiceManager, windows::scm::WindowsServiceManager};
                 let manager = WindowsServiceManager::new(paths);
                 for app in &apps {
-                    let releases = crate::deployment::ReleaseStore::releases_dir(app);
-                    if releases.exists() {
-                        match crate::platform::windows::administration::verify_release_layout(runner, app) {
-                            Ok(()) => checks.push(ok(format!("{} release layout and root ACLs validate", app.name))),
-                            Err(err) => checks.push(error(format!("{} release layout: {err}", app.name))),
-                        }
-                    } else {
-                        checks.push(warn(format!("{} uses legacy W2 staging; migrate before deploying", app.name)));
+                    match crate::platform::windows::administration::verify_release_layout(runner, app) {
+                        Ok(()) => checks.push(ok(format!("{} release layout and root ACLs validate", app.name))),
+                        Err(err) => checks.push(error(format!("{} release layout: {err}", app.name))),
                     }
                     match manager.status(app) {
                         Ok(status) if status.active_state != "not-found" => checks.push(ok(format!("{} SCM service: {}", app.name, status.display_state()))),
@@ -258,6 +253,7 @@ fn check_required_commands(checks: &mut Vec<DoctorCheck>) {
         "apt-get",
         "visudo",
         "useradd",
+        "getent",
         "install",
     ] {
         if find_on_path(command).is_some() {
@@ -290,6 +286,8 @@ fn check_directories(checks: &mut Vec<DoctorCheck>, paths: &RipuhPaths) {
 }
 
 fn check_linux_directory_permissions(checks: &mut Vec<DoctorCheck>, paths: &RipuhPaths) {
+    let homes = paths.linux_homes_root();
+    checks.push(check_root_owned_not_writable(&homes, "application homes root"));
     for (path, label) in [
         (&paths.config_root, "configuration root"),
         (&paths.apps_dir, "application registry"),
@@ -318,6 +316,12 @@ fn check_control_plane<R: CommandRunner>(
     runner: &R,
     paths: &RipuhPaths,
 ) {
+    let launcher = paths.launcher_binary();
+    if launcher.is_file() {
+        checks.push(check_root_owned_not_writable(&launcher, "application launcher"));
+    } else {
+        checks.push(error(format!("application launcher is missing: {}", launcher.display())));
+    }
     if paths.privileged_binary.is_file() {
         checks.push(check_root_owned_not_writable(
             &paths.privileged_binary,
@@ -438,6 +442,13 @@ fn check_applications<R: CommandRunner>(
             checks.push(ok(format!("{} registered application(s) validated", apps.len())));
             let units = SystemdUnitStore::new(runner, paths.systemd_unit_dir.clone());
             for app in apps {
+                #[cfg(unix)]
+                checks.push(check_linux_app_home(runner, paths, &app));
+                match crate::deployment::ReleaseStore::current_release(&app) {
+                    Ok(Some(id)) => checks.push(ok(format!("{} active release: {id}", app.name))),
+                    Ok(None) => checks.push(warn(format!("{} has no active release", app.name))),
+                    Err(err) => checks.push(error(format!("{} activation marker: {err}", app.name))),
+                }
                 match units.matches(&app) {
                     Ok(true) => checks.push(ok(format!(
                         "{} systemd unit matches generated config",
@@ -457,6 +468,31 @@ fn check_applications<R: CommandRunner>(
         Err(err) => checks.push(error(format!(
             "application registry validation failed: {err}"
         ))),
+    }
+}
+
+#[cfg(unix)]
+fn check_linux_app_home<R: CommandRunner>(runner: &R, paths: &RipuhPaths, app: &crate::app::AppConfig) -> DoctorCheck {
+    use std::os::unix::fs::MetadataExt;
+    let home = paths.linux_homes_root().join(app.name.as_str());
+    let spec = CommandSpec::new("getent").args(["passwd", app.service_user.as_str()]);
+    let result = (|| -> Result<()> {
+        let text = runner.run(&spec)?.ensure_success(&spec)?.stdout_string();
+        let fields: Vec<_> = text.split(':').collect();
+        let metadata = fs::symlink_metadata(&home)?;
+        if fields.len() != 7 || fields[0] != app.service_user.as_str()
+            || Path::new(fields[5]) != home || fields[6] != "/usr/sbin/nologin"
+            || fields[2].parse::<u32>().ok() != Some(metadata.uid())
+            || fields[3].parse::<u32>().ok() != Some(metadata.gid())
+            || metadata.uid() == 0 || !metadata.is_dir() || metadata.mode() & 0o777 != 0o700
+        {
+            return Err(crate::RipuhError::Validation("account home, ownership, mode or shell differs from RIPUH policy".into()));
+        }
+        Ok(())
+    })();
+    match result {
+        Ok(()) => ok(format!("{} private account home validates", app.name)),
+        Err(err) => error(format!("{} account home: {err}", app.name)),
     }
 }
 

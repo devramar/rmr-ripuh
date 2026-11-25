@@ -1,4 +1,4 @@
-use ripuh::deployment::{ReleaseId, windows_release};
+use ripuh::deployment::{ReleaseId, activation};
 use ripuh::platform::windows::protocol::{self, Operation, Request};
 use std::fs;
 
@@ -13,17 +13,17 @@ fn marker_switches_between_immutable_directories_and_can_be_cleared() {
     }
     let v1 = ReleaseId::parse("v1").unwrap();
     let v2 = ReleaseId::parse("v2").unwrap();
-    assert_eq!(windows_release::current(root).unwrap(), None);
-    windows_release::activate(root, &v1).unwrap();
-    let previous = windows_release::installed(root, &v1).unwrap();
-    windows_release::activate(root, &v2).unwrap();
-    assert_eq!(windows_release::current(root).unwrap(), Some(v2));
+    assert_eq!(activation::current(root).unwrap(), None);
+    activation::activate(root, &v1).unwrap();
+    let previous = activation::installed(root, &v1).unwrap();
+    activation::activate(root, &v2).unwrap();
+    assert_eq!(activation::current(root).unwrap(), Some(v2));
     assert_eq!(fs::read(previous.join("App.exe")).unwrap(), b"v1");
-    windows_release::activate(root, &v1).unwrap();
-    assert_eq!(windows_release::current(root).unwrap(), Some(v1));
-    windows_release::clear(root).unwrap();
-    assert_eq!(windows_release::current(root).unwrap(), None);
-    assert!(!windows_release::marker(root).exists());
+    activation::activate(root, &v1).unwrap();
+    assert_eq!(activation::current(root).unwrap(), Some(v1));
+    activation::clear(root).unwrap();
+    assert_eq!(activation::current(root).unwrap(), None);
+    assert!(!activation::marker(root).exists());
     assert!(previous.exists());
 }
 
@@ -33,14 +33,14 @@ fn invalid_targets_and_case_aliases_cannot_replace_marker() {
     let root = temp.path();
     fs::create_dir_all(root.join("releases/v1")).unwrap();
     let v1 = ReleaseId::parse("v1").unwrap();
-    windows_release::activate(root, &v1).unwrap();
+    activation::activate(root, &v1).unwrap();
     for name in ["V1", "missing", "COM1", "foo."] {
-        assert!(windows_release::activate(root, &ReleaseId::parse(name).unwrap()).is_err());
+        assert!(activation::activate(root, &ReleaseId::parse(name).unwrap()).is_err());
     }
-    assert_eq!(windows_release::current(root).unwrap(), Some(v1));
-    fs::write(windows_release::marker(root), b"../outside\n").unwrap();
-    assert!(windows_release::current(root).is_err());
-    assert!(windows_release::clear(root).is_err());
+    assert_eq!(activation::current(root).unwrap(), Some(v1));
+    fs::write(activation::marker(root), b"../outside\n").unwrap();
+    assert!(activation::current(root).is_err());
+    assert!(activation::clear(root).is_err());
 }
 
 #[cfg(unix)]
@@ -52,10 +52,10 @@ fn marker_never_adopts_symlinked_release_or_marker() {
     fs::create_dir_all(root.join("releases")).unwrap();
     fs::create_dir(root.join("outside")).unwrap();
     symlink(root.join("outside"), root.join("releases/v1")).unwrap();
-    assert!(windows_release::activate(root, &ReleaseId::parse("v1").unwrap()).is_err());
+    assert!(activation::activate(root, &ReleaseId::parse("v1").unwrap()).is_err());
     fs::write(root.join("outside/id"), "v1").unwrap();
-    symlink(root.join("outside/id"), windows_release::marker(root)).unwrap();
-    assert!(windows_release::clear(root).is_err());
+    symlink(root.join("outside/id"), activation::marker(root)).unwrap();
+    assert!(activation::clear(root).is_err());
     assert_eq!(fs::read(root.join("outside/id")).unwrap(), b"v1");
 }
 

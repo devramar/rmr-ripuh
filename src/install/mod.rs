@@ -166,8 +166,14 @@ impl<'a, R: CommandRunner> Installer<'a, R> {
     fn install_binaries(&self) -> Result<()> {
         let current = std::env::current_exe()?;
         let helper = locate_companion_helper(&current, &self.paths)?;
+        let launcher = current.with_file_name("ripuh-host");
+        let launcher = if launcher.is_file() { launcher } else { self.paths.launcher_binary() };
+        if !launcher.is_file() {
+            return Err(RipuhError::Message("ripuh-host is missing; use the complete Linux distribution".into()));
+        }
         install_binary(&current, &self.paths.operator_binary)?;
-        install_binary(&helper, &self.paths.privileged_binary)
+        install_binary(&helper, &self.paths.privileged_binary)?;
+        install_binary(&launcher, &self.paths.launcher_binary())
     }
 
     fn initialize_filesystem(&self) -> Result<()> {
@@ -197,7 +203,7 @@ impl<'a, R: CommandRunner> Installer<'a, R> {
         for (path, owner, group, mode) in directories {
             self.install_dir(path, owner, group, mode)?;
         }
-        Ok(())
+        self.install_dir(&self.paths.linux_homes_root(), "root", "root", "0755")
     }
 
     fn install_dir(&self, path: &Path, owner: &str, group: &str, mode: &str) -> Result<()> {

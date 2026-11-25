@@ -205,9 +205,9 @@ pub fn inspect_artifact(
     let mut seen = HashSet::new();
     let mut manifest: Option<ArtifactManifest> = None;
     let mut windows_paths = WindowsArchivePaths::default();
-    if expected_name.runtime.starts_with("windows-") {
-        super::windows_release::validate_component(expected_name.release.as_str())?;
-    }
+    // Release IDs use the same portable rules on both hosts; archive member
+    // filename restrictions still depend on the artifact's target runtime.
+    super::activation::validate_component(expected_name.release.as_str())?;
 
     for item in archive.entries().map_err(RipuhError::PlainIo)? {
         let mut entry = item.map_err(RipuhError::PlainIo)?;
@@ -310,6 +310,7 @@ pub fn extract_artifact(path: &Path, destination: &Path) -> Result<()> {
         )));
     }
     fs::create_dir_all(destination).map_err(|error| io_error(destination, error))?;
+    set_mode(destination, 0o755)?;
 
     let result = extract_artifact_inner(path, destination);
     if result.is_err() {
@@ -335,13 +336,12 @@ fn extract_artifact_inner(path: &Path, destination: &Path) -> Result<()> {
         let target = destination.join(&relative);
 
         if kind == b'5' {
-            fs::create_dir_all(&target).map_err(|error| io_error(&target, error))?;
-            set_mode(&target, 0o755)?;
+            create_release_directories(destination, &target)?;
             continue;
         }
 
         if let Some(parent) = target.parent() {
-            fs::create_dir_all(parent).map_err(|error| io_error(parent, error))?;
+            create_release_directories(destination, parent)?;
         }
         let mut output = OpenOptions::new()
             .write(true)
@@ -353,6 +353,17 @@ fn extract_artifact_inner(path: &Path, destination: &Path) -> Result<()> {
         let source_mode = entry.header().mode().unwrap_or(0o644);
         let target_mode = if source_mode & 0o111 != 0 { 0o755 } else { 0o644 };
         set_mode(&target, target_mode)?;
+    }
+    Ok(())
+}
+
+// The updater may inherit UMask=0077. Explicitly grant traversal/read on every
+// directory inside the staged release, including implicit parents of files.
+// On Windows set_mode is a no-op; NTFS inheritance provides the equivalent ACL.
+fn create_release_directories(root: &Path, directory: &Path) -> Result<()> {
+    fs::create_dir_all(directory).map_err(|error| io_error(directory, error))?;
+    for path in directory.ancestors().take_while(|path| *path != root) {
+        set_mode(path, 0o755)?;
     }
     Ok(())
 }
@@ -415,7 +426,7 @@ fn validate_windows_archive_path(bytes: &[u8], directory: bool) -> Result<&str> 
         return Err(RipuhError::Validation("Windows artifact path exceeds supported depth or length".into()));
     }
     for part in text.split('/') {
-        super::windows_release::validate_component(part)?;
+        super::activation::validate_component(part)?;
     }
     Ok(text)
 }

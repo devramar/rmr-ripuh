@@ -111,7 +111,7 @@ fn artifact(path: &Path, app: &str, version: &str) {
 }
 
 #[test]
-fn valid_artifact_deploys_to_immutable_release_and_current_symlink() {
+fn valid_artifact_deploys_to_immutable_release_and_active_marker() {
     let temp = tempfile::tempdir().unwrap();
     let paths = RipuhPaths::isolated(temp.path());
     AppRegistry::new(paths.clone())
@@ -151,6 +151,14 @@ fn valid_artifact_deploys_to_immutable_release_and_current_symlink() {
             .is_file()
     );
     assert_eq!(services.actions.lock().unwrap().as_slice(), &["restart"]);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        for relative in ["releases/2026-10-16_0800", "releases/2026-10-16_0800/bin"] {
+            let mode = std::fs::metadata(config.install_root.join(relative)).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o755);
+        }
+    }
 }
 
 #[test]

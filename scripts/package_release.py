@@ -86,6 +86,7 @@ def build_server(output: Path, version: str, runtime: str, binary_root: Path) ->
         for filename, source in [
             ("ripuh", built_binary("ripuh", runtime, binary_root)),
             ("ripuh-priv", built_binary("ripuh-priv", runtime, binary_root)),
+            ("ripuh-host", built_binary("ripuh-host", runtime, binary_root)),
             ("INSTALL", ROOT / "INSTALL"),
             ("ACCEPTANCE_UBUNTU", ROOT / "scripts/acceptance_ubuntu.sh"),
             ("README.md", ROOT / "README.md"),
@@ -93,7 +94,7 @@ def build_server(output: Path, version: str, runtime: str, binary_root: Path) ->
             ("LICENSE", ROOT / "LICENSE"),
         ]:
             shutil.copy2(source, stage / filename)
-        for executable in ["ripuh", "ripuh-priv", "INSTALL", "ACCEPTANCE_UBUNTU"]:
+        for executable in ["ripuh", "ripuh-priv", "ripuh-host", "INSTALL", "ACCEPTANCE_UBUNTU"]:
             (stage / executable).chmod(0o755)
         (stage / "manifest.json").write_text(
             json.dumps(
@@ -250,7 +251,9 @@ def main() -> int:
             command.extend(["--target", target])
         if args.product in {"all", "ripuh"}:
             command.extend(["--bin", "ripuh"])
-            command.extend(["--bin", "ripuh-host" if runtime.startswith("windows-") else "ripuh-priv"])
+            command.extend(["--bin", "ripuh-host"])
+            if not runtime.startswith("windows-"):
+                command.extend(["--bin", "ripuh-priv"])
         if args.product in {"all", "ripuhdev"}:
             command.extend(["--bin", "ripuhdev"])
         subprocess.run(command, cwd=ROOT, check=True)
@@ -258,7 +261,9 @@ def main() -> int:
     # Check the complete required binary set before replacing distribution directories.
     binaries = []
     if args.product in {"all", "ripuh"}:
-        binaries += ["ripuh", "ripuh-host" if runtime.startswith("windows-") else "ripuh-priv"]
+        binaries += ["ripuh", "ripuh-host"]
+        if not runtime.startswith("windows-"):
+            binaries.append("ripuh-priv")
     if args.product in {"all", "ripuhdev"}:
         binaries.append("ripuhdev")
     for name in binaries:

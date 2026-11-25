@@ -38,13 +38,16 @@ fn environment(app: &AppConfig) -> Result<Vec<u16>> {
     // No shell expansion or executable statements. Windows environment keys are case insensitive.
     let mut vars: BTreeMap<OsString, (OsString, OsString)> = std::env::vars_os()
         .map(|(k, v)| (k.to_ascii_uppercase(), (k, v))).collect();
+    // SCM loads the service identity's profile. Read standard OS paths from the
+    // current token, not from a machine/global environment inherited from services.exe.
+    for (key, path) in super::profile::standard_environment()? {
+        vars.insert(key.into(), (key.into(), path.into_os_string()));
+    }
     let text = std::fs::read_to_string(&app.environment_file)?;
     for (key, value) in super::parse_environment(&text)? {
         let key = OsString::from(key);
         vars.insert(key.to_ascii_uppercase(), (key, value.into()));
     }
-    let data = app.install_root.join("data");
-    vars.insert("RIPUH_DATA_DIR".into(), ("RIPUH_DATA_DIR".into(), data.into_os_string()));
     let mut block = Vec::new();
     for (_, (key, value)) in vars {
         block.extend(key.encode_wide());

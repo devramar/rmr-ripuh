@@ -221,6 +221,17 @@ impl RipuhPaths {
         }
     }
 
+    pub fn launcher_binary(&self) -> PathBuf {
+        match self.platform {
+            HostPlatform::Linux => self.privileged_binary.with_file_name("ripuh-host"),
+            HostPlatform::Windows => self.program_root.join("ripuh-host.exe"),
+        }
+    }
+
+    pub fn linux_homes_root(&self) -> PathBuf {
+        self.state_root.join("homes")
+    }
+
     pub fn module_marker(&self, name: &str) -> PathBuf {
         self.modules_dir.join(format!("{name}.toml"))
     }

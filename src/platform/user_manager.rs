@@ -1,12 +1,13 @@
 //! Host user-management seam.
 
 use crate::app::ServiceUser;
+use std::path::Path;
 use crate::error::{Result, RipuhError};
 use crate::util::command::{CommandRunner, CommandSpec};
 
 pub trait UserManager {
     fn exists(&self, user: &ServiceUser) -> Result<bool>;
-    fn ensure_system_user(&self, user: &ServiceUser) -> Result<()>;
+    fn ensure_system_user(&self, user: &ServiceUser, home: &Path) -> Result<()>;
 }
 
 pub struct UbuntuUserManager<'a, R: CommandRunner> {
@@ -49,8 +50,39 @@ impl<R: CommandRunner> UserManager for UbuntuUserManager<'_, R> {
         self.named_user_exists(user.as_str())
     }
 
-    fn ensure_system_user(&self, user: &ServiceUser) -> Result<()> {
-        self.ensure_named_system_user(user.as_str(), "/usr/sbin/nologin")
+    fn ensure_system_user(&self, user: &ServiceUser, home: &Path) -> Result<()> {
+        crate::deployment::activation::check_ordinary(home)?;
+        let name = user.as_str();
+        let shell = "/usr/sbin/nologin";
+        if self.exists(user)? {
+            // An existing account must already have the exact app home and nologin shell.
+            // Do not silently adopt or repurpose unrelated accounts.
+            let spec = CommandSpec::new("getent").args(["passwd", name]);
+            let output = self.runner.run(&spec)?.ensure_success(&spec)?.stdout_string();
+            let fields: Vec<_> = output.split(':').collect();
+            if fields.len() != 7 || fields[0] != name || !fields[2].parse::<u32>().is_ok_and(|uid| uid != 0) || Path::new(fields[5]) != home || fields[6] != shell {
+                return Err(RipuhError::Validation(format!("existing account '{name}' does not match its RIPUH home and shell")));
+            }
+        } else {
+            let spec = CommandSpec::new("useradd")
+                .args(["--system", "--no-create-home", "--user-group", "--shell", shell, "--home-dir"])
+                .arg(home.as_os_str()).args(["--", name]);
+            self.runner.run(&spec)?.ensure_success(&spec)?;
+        }
+        // Parent is root-owned. Never traverse application-owned descendants as root.
+        match std::fs::symlink_metadata(home) {
+            Ok(meta) if !meta.is_dir() || meta.file_type().is_symlink() => {
+                return Err(RipuhError::Validation(format!("invalid application home: {}", home.display())));
+            }
+            Ok(_) => {},
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {},
+            Err(e) => return Err(e.into()),
+        }
+        let spec = CommandSpec::new("install")
+            .args(["-d", "-o", name, "-g", name, "-m", "0700"])
+            .arg(home.as_os_str());
+        self.runner.run(&spec)?.ensure_success(&spec)?;
+        Ok(())
     }
 }
 

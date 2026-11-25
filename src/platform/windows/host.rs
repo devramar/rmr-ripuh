@@ -70,10 +70,9 @@ fn run_app(name: &AppName) -> Result<()> {
         let paths = RipuhPaths::production();
         let app = AppRegistry::new(paths.clone()).load(name)?;
         validate_w2_app(&app, &paths.apps_root, &paths.env_dir)?;
-        let working = super::deployment::launch_directory(&app)?;
-        super::administration::ordinary_path(&working.join(&app.entrypoint))?;
+        let target = crate::app::runtime::resolve(&app)?;
         super::administration::ordinary_path(&app.environment_file)?;
-        let child = AppProcess::launch(&app, &working)?;
+        let child = AppProcess::launch(&app, &target.directory)?;
         report(&handle, ServiceState::Running, 0)?;
         loop {
             if stopping.load(Ordering::Acquire) {

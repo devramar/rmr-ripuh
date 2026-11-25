@@ -152,14 +152,6 @@ pub struct AppConfig {
 }
 
 impl AppConfig {
-    pub fn working_directory(&self) -> PathBuf {
-        self.install_root.join("current")
-    }
-
-    pub fn executable_path(&self) -> PathBuf {
-        self.working_directory().join(&self.entrypoint)
-    }
-
     pub fn service_name(&self) -> String {
         self.name.service_name()
     }

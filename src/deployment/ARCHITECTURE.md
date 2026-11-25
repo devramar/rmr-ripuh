@@ -2,7 +2,7 @@
 
 ARCH_NODE:Deployment Engine
 
-The deployment engine converts an untrusted application archive into an immutable validated release, atomically activates it through the platform release pointer (Linux `current` symlink, Windows `active-release` ID file), and coordinates service restart, health policy, rollback, and history.
+The deployment engine converts an untrusted application archive into an immutable validated release, atomically activates it through the shared `active-release` ID file, and coordinates service restart, health policy, rollback, and history.
 
 ## Invariants
 

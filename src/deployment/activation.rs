@@ -1,4 +1,4 @@
-//! Windows activation uses a small trusted release-ID file, not an NTFS junction.
+//! Shared activation uses a small trusted release-ID file, not a link.
 //! The service resolves it once at launch; already-running processes keep their old directory.
 use crate::deployment::ReleaseId;
 use crate::error::{Result, RipuhError, io_error};
@@ -83,12 +83,12 @@ pub fn clear(root: &Path) -> Result<()> {
 }
 
 #[cfg(windows)]
-fn check_ordinary(path: &Path) -> Result<()> {
+pub(crate) fn check_ordinary(path: &Path) -> Result<()> {
     crate::platform::windows::administration::ordinary_path(path)
 }
 
 #[cfg(not(windows))]
-fn check_ordinary(path: &Path) -> Result<()> {
+pub(crate) fn check_ordinary(path: &Path) -> Result<()> {
     // Portable tests use an isolated real directory; never follow a symbolic link there either.
     for ancestor in path.ancestors() {
         match fs::symlink_metadata(ancestor) {

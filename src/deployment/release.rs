@@ -1,12 +1,10 @@
-//! Immutable release directories and platform-native atomic activation.
+//! Immutable release directories and shared atomic activation.
 
 use crate::app::AppConfig;
 use crate::deployment::artifact::ReleaseId;
 use crate::error::{io_error, Result, RipuhError};
 use std::fs;
 use std::path::{Path, PathBuf};
-#[cfg(unix)]
-use uuid::Uuid;
 
 #[derive(Clone, Debug)]
 pub struct ReleaseInfo {
@@ -23,7 +21,7 @@ impl ReleaseStore {
     }
 
     pub fn current_path(app: &AppConfig) -> PathBuf {
-        app.install_root.join("current")
+        super::activation::marker(&app.install_root)
     }
 
     pub fn release_path(app: &AppConfig, release: &ReleaseId) -> PathBuf {
@@ -36,18 +34,15 @@ impl ReleaseStore {
         staged: &Path,
     ) -> Result<PathBuf> {
         let releases = Self::releases_dir(app);
-        #[cfg(windows)]
-        {
-            super::windows_release::validate_component(release.as_str())?;
-            crate::platform::windows::administration::ordinary_path(&releases)?;
-            crate::platform::windows::administration::ordinary_path(staged)?;
-            for entry in fs::read_dir(&releases)? {
-                if entry?.file_name().to_string_lossy().eq_ignore_ascii_case(release.as_str()) {
-                    return Err(RipuhError::Validation(format!("release '{release}' already exists or aliases another release")));
-                }
+        super::activation::validate_component(release.as_str())?;
+        super::activation::check_ordinary(&releases)?;
+        super::activation::check_ordinary(staged)?;
+        fs::create_dir_all(&releases).map_err(|error| io_error(&releases, error))?;
+        for entry in fs::read_dir(&releases)? {
+            if entry?.file_name().to_string_lossy().eq_ignore_ascii_case(release.as_str()) {
+                return Err(RipuhError::Validation(format!("release '{release}' already exists or aliases another release")));
             }
         }
-        fs::create_dir_all(&releases).map_err(|error| io_error(&releases, error))?;
         let target = Self::release_path(app, release);
         if target.exists() {
             return Err(RipuhError::Validation(format!(
@@ -60,97 +55,37 @@ impl ReleaseStore {
         Ok(target)
     }
 
-    #[cfg(not(windows))]
     pub fn current_release(app: &AppConfig) -> Result<Option<ReleaseId>> {
-        let current = Self::current_path(app);
-        match fs::symlink_metadata(&current) {
-            Ok(metadata) => {
-                if !metadata.file_type().is_symlink() {
-                    return Err(RipuhError::Validation(format!(
-                        "'{}' exists but is not a RIPUH-managed symlink",
-                        current.display()
-                    )));
-                }
-
-                let target = fs::read_link(&current).map_err(|error| io_error(&current, error))?;
-                let name = target
-                    .file_name()
-                    .and_then(|value| value.to_str())
-                    .ok_or_else(|| {
-                        RipuhError::Validation(format!(
-                            "current symlink target '{}' has no valid release name",
-                            target.display()
-                        ))
-                    })?;
-                Ok(Some(ReleaseId::parse(name)?))
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-            Err(error) => Err(io_error(&current, error)),
-        }
+        super::activation::current(&app.install_root)
     }
 
-    #[cfg(not(windows))]
     pub fn activate(app: &AppConfig, release: &ReleaseId) -> Result<()> {
-        let target = Self::release_path(app, release);
-        if !target.is_dir() {
-            return Err(RipuhError::Validation(format!(
-                "release '{release}' does not exist for {}",
-                app.name
-            )));
+        #[cfg(windows)]
+        {
+            let target = super::activation::installed(&app.install_root, release)?;
+            crate::platform::windows::administration::ordinary_tree(&target)?;
         }
-
-        let current = Self::current_path(app);
-        if let Ok(metadata) = fs::symlink_metadata(&current) {
-            if !metadata.file_type().is_symlink() {
-                return Err(RipuhError::Validation(format!(
-                    "refusing to replace non-symlink current path '{}'",
-                    current.display()
-                )));
-            }
-        }
-
-        atomic_symlink(&target, &current)
+        super::activation::activate(&app.install_root, release)
     }
 
-    #[cfg(not(windows))]
     pub fn clear_current(app: &AppConfig) -> Result<()> {
-        let current = Self::current_path(app);
-        match fs::symlink_metadata(&current) {
-            Ok(metadata) if metadata.file_type().is_symlink() => {
-                fs::remove_file(&current).map_err(|error| io_error(&current, error))
-            }
-            Ok(_) => Err(RipuhError::Validation(format!(
-                "refusing to remove non-symlink current path '{}'",
-                current.display()
-            ))),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-            Err(error) => Err(io_error(&current, error)),
-        }
+        super::activation::clear(&app.install_root)
     }
 
-    #[cfg(windows)]
-    pub fn current_release(app: &AppConfig) -> Result<Option<ReleaseId>> {
-        super::windows_release::current(&app.install_root)
-    }
-
-    #[cfg(windows)]
-    pub fn activate(app: &AppConfig, release: &ReleaseId) -> Result<()> {
-        let target = super::windows_release::installed(&app.install_root, release)?;
-        crate::platform::windows::administration::ordinary_tree(&target)?;
-        super::windows_release::activate(&app.install_root, release)
-    }
-
-    #[cfg(windows)]
-    pub fn clear_current(app: &AppConfig) -> Result<()> {
-        super::windows_release::clear(&app.install_root)
+    /// Both native launchers resolve the marker at each start. Never fall back to
+    /// an unversioned directory, even after a failed first deployment.
+    pub fn launch_directory(app: &AppConfig) -> Result<PathBuf> {
+        let id = Self::current_release(app)?.ok_or_else(|| {
+            RipuhError::Message(format!("{} has no active release; deploy an artifact first", app.name))
+        })?;
+        super::activation::installed(&app.install_root, &id)
     }
 
     pub fn list(app: &AppConfig) -> Result<Vec<ReleaseInfo>> {
         let current = Self::current_release(app)?;
         let releases = Self::releases_dir(app);
         let mut out = Vec::new();
-        #[cfg(windows)]
-        crate::platform::windows::administration::ordinary_path(&releases)?;
+        super::activation::check_ordinary(&releases)?;
         let entries = match fs::read_dir(&releases) {
             Ok(entries) => entries,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(out),
@@ -168,11 +103,8 @@ impl ReleaseStore {
             let Ok(id) = ReleaseId::parse(name) else {
                 continue;
             };
-            #[cfg(windows)]
-            {
-                super::windows_release::validate_component(id.as_str())?;
-                crate::platform::windows::administration::ordinary_path(&entry.path())?;
-            }
+            super::activation::validate_component(id.as_str())?;
+            super::activation::check_ordinary(&entry.path())?;
 
             out.push(ReleaseInfo {
                 current: current.as_ref() == Some(&id),
@@ -216,30 +148,4 @@ impl ReleaseStore {
 
         Ok(removed)
     }
-}
-
-#[cfg(unix)]
-fn atomic_symlink(target: &Path, link: &Path) -> Result<()> {
-    use std::os::unix::fs::symlink;
-
-    let parent = link.parent().ok_or_else(|| {
-        RipuhError::Message(format!("link has no parent: {}", link.display()))
-    })?;
-    fs::create_dir_all(parent).map_err(|error| io_error(parent, error))?;
-
-    let temporary = parent.join(format!(".current.next-{}", Uuid::new_v4()));
-    symlink(target, &temporary).map_err(|error| io_error(&temporary, error))?;
-
-    let result = fs::rename(&temporary, link).map_err(|error| io_error(link, error));
-    if result.is_err() {
-        let _ = fs::remove_file(&temporary);
-    }
-    result
-}
-
-#[cfg(not(any(unix, windows)))]
-fn atomic_symlink(_target: &Path, _link: &Path) -> Result<()> {
-    Err(RipuhError::UnsupportedPlatform(
-        "release activation currently requires Unix symlinks".to_owned(),
-    ))
 }

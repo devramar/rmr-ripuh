@@ -28,4 +28,4 @@ Registration and unit installation are host mutations and therefore cross the co
 
 ARCH_REFERENCE:Deployment Engine
 
-The deployment engine trusts only validated `AppConfig` and derives the release root, `current` path, entrypoint, health policy, and retention from it.
+The deployment engine trusts only validated `AppConfig` and derives the release root, `active-release` marker, entrypoint, health policy, and retention from it.

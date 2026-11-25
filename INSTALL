@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 
 # RIPUH source archives and release distributions use the same entrypoint. A packaged
-# distribution has ./ripuh + ./ripuh-priv; a development checkout can use target/release.
+# distribution has ./ripuh + ./ripuh-priv + ./ripuh-host; a development checkout can use target/release.
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" >/dev/null 2>&1 && pwd)"
 
 for candidate in \
@@ -12,8 +12,8 @@ for candidate in \
 do
     if [[ -x "$candidate" ]]; then
         companion="$(dirname -- "$candidate")/ripuh-priv"
-        if [[ ! -x "$companion" ]]; then
-            echo "error: found $candidate but companion ripuh-priv is missing beside it" >&2
+        if [[ ! -x "$companion" || ! -x "$(dirname -- "$candidate")/ripuh-host" ]]; then
+            echo "error: found $candidate but companion ripuh-priv or ripuh-host is missing beside it" >&2
             exit 2
         fi
         if [[ "$(id -u)" == "0" ]]; then
@@ -30,7 +30,7 @@ done
 cat >&2 <<'MSG'
 error: no RIPUH binary was found.
 
-For a release distribution, keep INSTALL, ripuh and ripuh-priv in the same directory.
+For a release distribution, keep INSTALL, ripuh, ripuh-host and ripuh-priv in the same directory.
 For a development checkout, build first with:
 
   cargo build --release --all-targets

@@ -33,9 +33,10 @@ PACKAGE_DIR="${1:-$default_package_dir}"
 INSTALL="$PACKAGE_DIR/INSTALL"
 RIPUH_BIN="$PACKAGE_DIR/ripuh"
 RIPUH_PRIV="$PACKAGE_DIR/ripuh-priv"
+RIPUH_HOST="$PACKAGE_DIR/ripuh-host"
 
-if [[ ! -x "$INSTALL" || ! -x "$RIPUH_BIN" || ! -x "$RIPUH_PRIV" ]]; then
-  echo "Expected INSTALL, ripuh, and ripuh-priv under: $PACKAGE_DIR" >&2
+if [[ ! -x "$INSTALL" || ! -x "$RIPUH_BIN" || ! -x "$RIPUH_PRIV" || ! -x "$RIPUH_HOST" ]]; then
+  echo "Expected INSTALL, ripuh, ripuh-host, and ripuh-priv under: $PACKAGE_DIR" >&2
   echo "Run this against an extracted server distribution directory." >&2
   exit 2
 fi
@@ -58,6 +59,12 @@ make_artifact() {
   mkdir -p "$dir"
   cat > "$dir/acceptance-app" <<'EOF'
 #!/usr/bin/env bash
+set -euo pipefail
+# Exercise conventional user paths under the actual service identity.
+mkdir -p "$HOME/.config/ripuh-acceptance"
+if touch ./must-not-write 2>/dev/null; then exit 1; fi
+printf '%s\n' "$PWD" > "$HOME/.config/ripuh-acceptance/cwd"
+printf 'started\n' >> "$HOME/.config/ripuh-acceptance/starts"
 exec sleep infinity
 EOF
   chmod 0755 "$dir/acceptance-app"
@@ -100,17 +107,39 @@ ripuh doctor
 echo "[2/8] Registering acceptance application"
 ripuh add acceptance-app --from "$work/acceptance-app.toml"
 
+home=/var/lib/ripuh/homes/acceptance-app
+report="$home/.config/ripuh-acceptance/cwd"
+wait_for_probe() {
+  local version="$1" expected_starts="$2"
+  for attempt in {1..30}; do
+    if [[ -f "$report" && -f "$home/.config/ripuh-acceptance/starts" ]] \
+      && [[ "$(cat "$report")" == "/opt/ripuh/apps/acceptance-app/releases/$version" ]] \
+      && [[ "$(wc -l < "$home/.config/ripuh-acceptance/starts")" -ge "$expected_starts" ]]; then
+      return 0
+    fi
+    sleep 1
+  done
+  echo "Runtime probe failed to report $version after $expected_starts starts" >&2
+  return 1
+}
+
 echo "[3/8] Deploying two immutable releases"
 ripuh acceptance-app deploy "$artifact_one" --checksum "$artifact_one.sha256"
+wait_for_probe "$version_one" 1
 ripuh acceptance-app deploy "$artifact_two" --checksum "$artifact_two.sha256"
+wait_for_probe "$version_two" 2
 
 echo "[4/8] Rolling back to the first release"
 ripuh acceptance-app rollback "$version_one"
-current="$(readlink -f /opt/ripuh/apps/acceptance-app/current)"
-[[ "$current" == */releases/"$version_one" ]] || {
+current="$(cat /opt/ripuh/apps/acceptance-app/active-release)"
+[[ "$current" == "$version_one" ]] || {
   echo "Rollback did not activate $version_one: $current" >&2
   exit 1
 }
+
+wait_for_probe "$version_one" 3
+[[ "$(stat -c %a "$home")" == 700 ]]
+[[ ! -e /opt/ripuh/apps/acceptance-app/releases/$version_one/must-not-write ]]
 
 echo "[5/8] Removing only the control plane"
 ripuh uninstall

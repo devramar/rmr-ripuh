@@ -64,7 +64,7 @@ fn registry_round_trip_uses_isolated_paths() {
     registry.register(raw(&paths, "test-app")).unwrap();
     let loaded = registry.load(&AppName::parse("test-app").unwrap()).unwrap();
     assert_eq!(loaded.name.as_str(), "test-app");
-    assert_eq!(loaded.executable_path(), paths.apps_root.join("test-app/current/bin/app"));
+    assert_eq!(loaded.entrypoint, std::path::PathBuf::from("bin/app"));
 }
 
 #[test]
@@ -79,14 +79,14 @@ fn registry_rejects_overlapping_install_roots() {
 }
 
 #[test]
-fn generated_unit_is_hardened_and_uses_current() {
+fn generated_unit_is_hardened_and_uses_launcher() {
     let temp = tempfile::tempdir().unwrap();
     let paths = RipuhPaths::isolated(temp.path());
     let config = ValidationPolicy::production(&paths).validate(raw(&paths, "test-app")).unwrap();
     let unit = SystemdUnitRenderer::render(&config);
     assert!(unit.contains("NoNewPrivileges=true"));
     assert!(unit.contains("PrivateTmp=true"));
-    assert!(unit.contains("/test-app/current"));
+    assert!(unit.contains("ExecStart=/usr/lib/ripuh/ripuh-host app test-app"));
     assert!(unit.contains("User=ripuh-test-app"));
 }
 
@@ -194,6 +194,8 @@ fn privileged_install_orchestration_is_fake_backed_and_isolated() {
         CommandOutput::failure(1, b"no such user".to_vec()),
         // useradd
         CommandOutput::success(b"".to_vec()),
+        // install private home
+        CommandOutput::success(b"".to_vec()),
         // systemctl daemon-reload after unit install
         CommandOutput::success(b"".to_vec()),
         // systemctl enable after registry commit
@@ -211,16 +213,18 @@ fn privileged_install_orchestration_is_fake_backed_and_isolated() {
 
     let calls = runner.calls();
     assert_eq!(calls[0].display(), "id -u ripuh-test-app");
-    assert_eq!(
-        calls[1].display(),
-        "useradd --system --no-create-home --user-group --shell /usr/sbin/nologin -- ripuh-test-app"
-    );
-    assert_eq!(calls[2].display(), "systemctl daemon-reload");
-    assert_eq!(calls[3].display(), "systemctl enable ripuh-test-app.service");
+    let home = paths.linux_homes_root().join("test-app");
+    assert_eq!(calls[1].program(), "useradd");
+    assert!(calls[1].args_ref().windows(2).any(|pair| pair[0] == "--home-dir" && pair[1] == home.as_os_str()));
+    assert_eq!(calls[2].program(), "install");
+    assert!(calls[2].args_ref().iter().any(|arg| arg == "0700"));
+    assert_eq!(calls[2].args_ref().last().unwrap(), home.as_os_str());
+    assert_eq!(calls[3].display(), "systemctl daemon-reload");
+    assert_eq!(calls[4].display(), "systemctl enable ripuh-test-app.service");
 
     let unit = fs::read_to_string(paths.systemd_unit_dir.join("ripuh-test-app.service")).unwrap();
     assert!(unit.contains("ExecStart="));
-    assert!(unit.contains("/test-app/current/bin/app"));
+    assert!(unit.contains("ExecStart=/usr/lib/ripuh/ripuh-host app test-app"));
 }
 
 #[test]

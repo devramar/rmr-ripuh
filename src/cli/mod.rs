@@ -734,10 +734,7 @@ fn print_status(status: crate::app::AppStatus, runtime: crate::deployment::AppRu
     println!("Enabled:        {enabled}");
     println!("PID:            {pid}");
     println!("Install root:   {}", status.config.install_root.display());
-    #[cfg(not(windows))]
-    println!("Working dir:    {}", status.config.working_directory().display());
-    #[cfg(windows)]
-    match crate::platform::windows::deployment::launch_directory(&status.config) {
+    match crate::deployment::ReleaseStore::launch_directory(&status.config) {
         Ok(path) => println!("Working dir:    {}", path.display()),
         Err(error) => println!("Working dir:    unavailable ({error})"),
     }

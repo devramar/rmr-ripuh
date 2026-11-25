@@ -97,6 +97,9 @@ impl<'a, R: CommandRunner> Uninstaller<'a, R> {
         self.runner.run(&reload)?.ensure_success(&reload)?;
 
         // Unlink last: the current process can safely finish after its executable is removed.
+        // Replacement uninstall leaves app units usable across restarts; only purge
+        // removes the runtime launcher after stopping the managed services.
+        if purge { remove_if_exists(&self.paths.launcher_binary())?; }
         remove_if_exists(&self.paths.privileged_binary)?;
         remove_if_exists(&self.paths.operator_binary)?;
         Ok(())
