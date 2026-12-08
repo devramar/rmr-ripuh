@@ -30,16 +30,20 @@ impl AdminAccess {
     /// endpoint selector; do not send a stored key to that alias implicitly.
     pub fn resolve(&self, profile: &HostProfile) -> Result<Self> {
         let mut resolved = self.clone();
-        let stored = profile.credentials.admin.as_ref().filter(|_| {
-            !self.no_stored_credentials && self.ssh_host.is_none()
-        });
+        let stored = profile
+            .credentials
+            .admin
+            .as_ref()
+            .filter(|_| !self.no_stored_credentials && self.ssh_host.is_none());
         if let Some(stored) = stored {
             resolved.user = resolved.user.or_else(|| Some(stored.user.clone()));
             resolved.identity = resolved.identity.or_else(|| Some(stored.identity.clone()));
         }
         resolved.target(profile)?;
         if resolved.port == Some(0) {
-            return Err(RipuhError::Validation("administrator SSH port must not be zero".to_owned()));
+            return Err(RipuhError::Validation(
+                "administrator SSH port must not be zero".to_owned(),
+            ));
         }
         // Missing or insecure keys must fail locally rather than fall back to other auth.
         if let Some(key) = &resolved.identity {
@@ -61,7 +65,8 @@ impl AdminAccess {
 
         let user = self.user.as_deref().ok_or_else(|| {
             RipuhError::Validation(
-                "provide --admin-user or --admin-ssh-host, or store administrator credentials".to_owned(),
+                "provide --admin-user or --admin-ssh-host, or store administrator credentials"
+                    .to_owned(),
             )
         })?;
         validate_ssh_user(user)?;
@@ -71,8 +76,14 @@ impl AdminAccess {
     fn with_identity(&self, spec: CommandSpec) -> CommandSpec {
         match &self.identity {
             Some(key) => spec.arg("-i").arg(key.as_os_str()).args([
-                "-o", "IdentitiesOnly=yes", "-o", "PreferredAuthentications=publickey",
-                "-o", "PasswordAuthentication=no", "-o", "KbdInteractiveAuthentication=no",
+                "-o",
+                "IdentitiesOnly=yes",
+                "-o",
+                "PreferredAuthentications=publickey",
+                "-o",
+                "PasswordAuthentication=no",
+                "-o",
+                "KbdInteractiveAuthentication=no",
             ]),
             None => spec,
         }
@@ -145,10 +156,17 @@ impl<'a, R: CommandRunner> RipuhDev<'a, R> {
         self.registry.load(name)
     }
 
-    pub fn store_credentials(&self, name: &HostProfileName, user: String, identity: &Path) -> Result<()> {
+    pub fn store_credentials(
+        &self,
+        name: &HostProfileName,
+        user: String,
+        identity: &Path,
+    ) -> Result<()> {
         validate_ssh_user(&user)?;
         let mut profile = self.registry.load(name)?;
-        let identity = identity.canonicalize().map_err(|error| io_error(identity, error))?;
+        let identity = identity
+            .canonicalize()
+            .map_err(|error| io_error(identity, error))?;
         super::credentials::verify_admin_key(&identity)?;
         profile.credentials.admin = Some(AdminCredentials { user, identity });
         self.registry.save(&profile)

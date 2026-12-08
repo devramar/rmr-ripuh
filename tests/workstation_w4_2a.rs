@@ -46,7 +46,11 @@ fn help_is_available_offline_at_all_scopes() {
     ];
     for scope in scopes {
         let output = invoke(scope, root.path());
-        assert!(output.status.success(), "{scope:?}: {}", text(&output.stderr));
+        assert!(
+            output.status.success(),
+            "{scope:?}: {}",
+            text(&output.stderr)
+        );
         assert!(text(&output.stdout).contains("Usage:"), "{scope:?}");
     }
     assert!(!root.path().join("ripuh").exists());
@@ -65,7 +69,15 @@ fn help_is_available_offline_at_all_scopes() {
 #[test]
 fn local_profiles_are_compatible_and_reserved_names_are_rejected() {
     let root = tempfile::tempdir().unwrap();
-    let args = ["servers", "add", "my-server", "--host", "192.0.2.1", "--identity", "dev-pc"];
+    let args = [
+        "servers",
+        "add",
+        "my-server",
+        "--host",
+        "192.0.2.1",
+        "--identity",
+        "dev-pc",
+    ];
     let output = invoke(&args, root.path());
     assert!(output.status.success(), "{}", text(&output.stderr));
     let output = invoke(&["my-server", "status"], root.path());
@@ -80,7 +92,18 @@ fn local_profiles_are_compatible_and_reserved_names_are_rejected() {
     assert_eq!(parsed.schema, 1);
     assert_eq!(parsed.default_identity, "dev-pc");
     for name in ["util", "servers", "Help", "../bad"] {
-        let output = invoke(&["servers", "add", name, "--host", "192.0.2.1", "--identity", "dev-pc"], root.path());
+        let output = invoke(
+            &[
+                "servers",
+                "add",
+                name,
+                "--host",
+                "192.0.2.1",
+                "--identity",
+                "dev-pc",
+            ],
+            root.path(),
+        );
         assert!(!output.status.success(), "accepted {name}");
     }
     let output = invoke(&["my-server", "service", "create", "status"], root.path());
@@ -97,17 +120,46 @@ fn pending_and_invalid_operations_fail_without_remote_access() {
     for args in [
         vec!["util", "bootstrap"],
         vec!["my-server", "service", "create", "my-api"],
-        vec!["my-server", "my-api", "version", "set", "1.0.0", "--restart-now"],
+        vec![
+            "my-server",
+            "my-api",
+            "version",
+            "set",
+            "1.0.0",
+            "--restart-now",
+        ],
         vec!["my-server", "my-api", "upload", "-", "--version", "1.0.0"],
     ] {
         let output = invoke(&args, root.path());
         assert!(!output.status.success(), "{args:?}");
-        assert!(text(&output.stderr).contains("not yet implemented"), "{args:?}: {}", text(&output.stderr));
+        assert!(
+            text(&output.stderr).contains("not yet implemented"),
+            "{args:?}: {}",
+            text(&output.stderr)
+        );
     }
-    let output = invoke(&["my-server", "my-api", "upload", "wrong-api_1.0.0_linux-x64.tar.gz"], root.path());
+    let output = invoke(
+        &[
+            "my-server",
+            "my-api",
+            "upload",
+            "wrong-api_1.0.0_linux-x64.tar.gz",
+        ],
+        root.path(),
+    );
     assert!(!output.status.success());
     assert!(text(&output.stderr).contains("artifact application mismatch"));
-    let output = invoke(&["my-server", "my-api", "upload", "artifact.tar.gz", "--admin-user", "root"], root.path());
+    let output = invoke(
+        &[
+            "my-server",
+            "my-api",
+            "upload",
+            "artifact.tar.gz",
+            "--admin-user",
+            "root",
+        ],
+        root.path(),
+    );
     assert_eq!(output.status.code(), Some(2));
     let output = invoke(&["my-server", "my-api", "health"], root.path());
     assert_eq!(output.status.code(), Some(2));

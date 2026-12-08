@@ -6,8 +6,8 @@ mod model;
 mod paths;
 mod registry;
 
-pub use manager::{AdminAccess, InitOptions, RemoteModules, RipuhDev};
 pub use credentials::{create_admin_keypair, default_ssh_directory};
+pub use manager::{AdminAccess, InitOptions, RemoteModules, RipuhDev};
 pub use model::{AdminCredentials, Credentials, HostProfile, HostProfileName};
 pub use paths::DevPaths;
 pub use registry::HostRegistry;

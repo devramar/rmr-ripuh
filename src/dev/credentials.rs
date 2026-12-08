@@ -19,7 +19,9 @@ pub fn default_ssh_directory() -> Result<PathBuf> {
 pub(super) fn verify_admin_key(path: &Path) -> Result<()> {
     let metadata = fs::metadata(path).map_err(|error| io_error(path, error))?;
     if !metadata.is_file() {
-        return Err(RipuhError::Validation("administrator key must be a regular file".to_owned()));
+        return Err(RipuhError::Validation(
+            "administrator key must be a regular file".to_owned(),
+        ));
     }
     #[cfg(unix)]
     {
@@ -48,13 +50,20 @@ pub fn create_admin_keypair<R: CommandRunner>(
         // Do not chmod an existing user-selected directory.
         secure_dir(directory)?;
     }
-    let directory = directory.canonicalize().map_err(|error| io_error(directory, error))?;
+    let directory = directory
+        .canonicalize()
+        .map_err(|error| io_error(directory, error))?;
     let private = directory.join(name);
     let public = directory.join(format!("{name}.pub"));
     for path in [&private, &public] {
         match fs::symlink_metadata(path) {
-            Ok(_) => return Err(RipuhError::Message(format!("credential destination already exists: {}", path.display()))),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {},
+            Ok(_) => {
+                return Err(RipuhError::Message(format!(
+                    "credential destination already exists: {}",
+                    path.display()
+                )));
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
             Err(error) => return Err(io_error(path, error)),
         }
     }
@@ -67,7 +76,9 @@ pub fn create_admin_keypair<R: CommandRunner>(
         builder.mode(0o700);
         builder
     };
-    builder.create(&staging).map_err(|error| io_error(&staging, error))?;
+    builder
+        .create(&staging)
+        .map_err(|error| io_error(&staging, error))?;
     let result = (|| -> Result<()> {
         secure_dir(&staging)?;
         let staged_private = staging.join("key");
@@ -82,7 +93,9 @@ pub fn create_admin_keypair<R: CommandRunner>(
         secure_file(&staged_private)?;
         verify_admin_key(&staged_private)?;
         if !staged_public.is_file() {
-            return Err(RipuhError::Message("ssh-keygen did not create a public key".to_owned()));
+            return Err(RipuhError::Message(
+                "ssh-keygen did not create a public key".to_owned(),
+            ));
         }
         // Hard links are atomic no-clobber publications on the same filesystem.
         fs::hard_link(&staged_public, &public).map_err(|error| io_error(&public, error))?;

@@ -101,7 +101,11 @@ fn set_mode(path: &Path, mode: u32) -> Result<()> {
 fn set_mode(path: &Path, mode: u32) -> Result<()> {
     // Restrict RIPUH-owned paths to the current user and privileged OS accounts.
     // Pass the literal path through the environment, never through script interpolation.
-    let kind = if mode == 0o700 { "DirectorySecurity" } else { "FileSecurity" };
+    let kind = if mode == 0o700 {
+        "DirectorySecurity"
+    } else {
+        "FileSecurity"
+    };
     let flags = if mode == 0o700 { "OICI" } else { "" };
     let script = format!(
         "$ErrorActionPreference='Stop'; $p=$env:RIPUH_ACL_PATH; \
@@ -113,13 +117,16 @@ fn set_mode(path: &Path, mode: u32) -> Result<()> {
          Set-Acl -LiteralPath $p -AclObject $acl; \
          if (!(Get-Acl -LiteralPath $p).AreAccessRulesProtected) {{ throw 'ACL inheritance not disabled' }}"
     );
-    let output = std::process::Command::new(r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe")
-        .args(["-NoProfile", "-NonInteractive", "-Command", &script])
-        .env("RIPUH_ACL_PATH", path)
-        .output()?;
+    let output =
+        std::process::Command::new(r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe")
+            .args(["-NoProfile", "-NonInteractive", "-Command", &script])
+            .env("RIPUH_ACL_PATH", path)
+            .output()?;
     if !output.status.success() {
         return Err(RipuhError::Message(format!(
-            "could not protect {}: {}", path.display(), String::from_utf8_lossy(&output.stderr).trim()
+            "could not protect {}: {}",
+            path.display(),
+            String::from_utf8_lossy(&output.stderr).trim()
         )));
     }
     Ok(())

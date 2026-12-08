@@ -5,7 +5,10 @@ use clap::{Args, CommandFactory, FromArgMatches, Parser, Subcommand};
 use ripuh::app::AppName;
 use ripuh::deploy_keys::DeployIdentityName;
 use ripuh::deployment::{ArtifactName, ReleaseId, artifact::inspect_artifact, sha256_file};
-use ripuh::dev::{AdminAccess, DevPaths, HostProfileName, InitOptions, RemoteModules, RipuhDev, create_admin_keypair, default_ssh_directory};
+use ripuh::dev::{
+    AdminAccess, DevPaths, HostProfileName, InitOptions, RemoteModules, RipuhDev,
+    create_admin_keypair, default_ssh_directory,
+};
 use ripuh::edge::validate_email;
 use ripuh::util::command::ProcessCommandRunner;
 use std::ffi::OsString;
@@ -17,7 +20,14 @@ Application scope: ripuhdev <server> <app> <command>
 
 Append --help at any command level for context-specific guidance.\nFor a guide on quickstarting RIPUH, run `ripuhdev --quickstart`.\n\nW4.2 is in development. Commands marked pending are not yet available.\nThe former flat CLI has been replaced.";
 const ROOT_RESERVED: &[&str] = &["util", "servers", "help"];
-const SERVER_RESERVED: &[&str] = &["status", "doctor", "credentials", "identity", "service", "help"];
+const SERVER_RESERVED: &[&str] = &[
+    "status",
+    "doctor",
+    "credentials",
+    "identity",
+    "service",
+    "help",
+];
 
 #[derive(Parser, Debug)]
 #[command(name = "ripuhdev", version = ripuh::VERSION, about = "RIPUH workstation management client", after_help = ROOT_GUIDANCE, arg_required_else_help = true, args_conflicts_with_subcommands = true, disable_help_subcommand = true)]
@@ -47,7 +57,10 @@ enum RootCommand {
 }
 
 #[derive(Subcommand, Debug)]
-#[allow(dead_code, reason = "W4.2a parses arguments for explicitly pending operations")]
+#[allow(
+    dead_code,
+    reason = "W4.2a parses arguments for explicitly pending operations"
+)]
 enum UtilCommand {
     /// Bootstrap with explicit flags; interactive password-first wizard pending W4.2c.
     Bootstrap(BootstrapArgs),
@@ -153,14 +166,21 @@ enum ServersCommand {
 }
 
 #[derive(Parser, Debug)]
-#[command(about = "Manage a RIPUH server", after_help = "Application commands: ripuhdev <server> <app> --help\nAdministrative operations use stored credentials or explicit overrides.", disable_help_subcommand = true)]
+#[command(
+    about = "Manage a RIPUH server",
+    after_help = "Application commands: ripuhdev <server> <app> --help\nAdministrative operations use stored credentials or explicit overrides.",
+    disable_help_subcommand = true
+)]
 struct ServerCli {
     #[command(subcommand)]
     command: ServerCommand,
 }
 
 #[derive(Subcommand, Debug)]
-#[allow(dead_code, reason = "W4.2a parses arguments for explicitly pending operations")]
+#[allow(
+    dead_code,
+    reason = "W4.2a parses arguments for explicitly pending operations"
+)]
 enum ServerCommand {
     /// Show local profile information; optionally detect the remote platform.
     Status {
@@ -234,7 +254,10 @@ enum IdentityCommand {
 }
 
 #[derive(Subcommand, Debug)]
-#[allow(dead_code, reason = "W4.2a parses arguments for explicitly pending operations")]
+#[allow(
+    dead_code,
+    reason = "W4.2a parses arguments for explicitly pending operations"
+)]
 enum ServiceCommand {
     /// List registered applications.
     List(AdminArgs),
@@ -263,14 +286,21 @@ enum ServiceCommand {
 }
 
 #[derive(Parser, Debug)]
-#[command(about = "Manage a RIPUH application", after_help = "Uploads use restricted deploy credentials. Other application operations are pending W4.2d/e/g.", disable_help_subcommand = true)]
+#[command(
+    about = "Manage a RIPUH application",
+    after_help = "Uploads use restricted deploy credentials. Other application operations are pending W4.2d/e/g.",
+    disable_help_subcommand = true
+)]
 struct AppCli {
     #[command(subcommand)]
     command: AppCommand,
 }
 
 #[derive(Subcommand, Debug)]
-#[allow(dead_code, reason = "W4.2a parses arguments for explicitly pending operations")]
+#[allow(
+    dead_code,
+    reason = "W4.2a parses arguments for explicitly pending operations"
+)]
 enum AppCommand {
     /// Report native service state (pending W4.2e).
     Status(AdminArgs),
@@ -330,7 +360,10 @@ struct UploadArgs {
 }
 
 #[derive(Subcommand, Debug)]
-#[allow(dead_code, reason = "W4.2a parses arguments for explicitly pending operations")]
+#[allow(
+    dead_code,
+    reason = "W4.2a parses arguments for explicitly pending operations"
+)]
 enum ConfigCommand {
     /// Show trusted server-side configuration.
     Show(AdminArgs),
@@ -339,7 +372,10 @@ enum ConfigCommand {
 }
 
 #[derive(Subcommand, Debug)]
-#[allow(dead_code, reason = "W4.2a parses arguments for explicitly pending operations")]
+#[allow(
+    dead_code,
+    reason = "W4.2a parses arguments for explicitly pending operations"
+)]
 enum VersionCommand {
     /// List retained releases (execution history pending W4.2h).
     List(AdminArgs),
@@ -426,11 +462,16 @@ fn run() -> ripuh::Result<()> {
     // This includes help on unregistered servers and machines without HOME/APPDATA.
     match command {
         RootCommand::Server(args) => {
-            let (name, cli) = dynamic_scope::<ServerCli>(args, "ripuhdev", |name| server_name(name).map(|name| name.to_string()))?;
+            let (name, cli) = dynamic_scope::<ServerCli>(args, "ripuhdev", |name| {
+                server_name(name).map(|name| name.to_string())
+            })?;
             let host = server_name(name)?;
             match cli.command {
                 ServerCommand::App(args) => {
-                    let (name, cli) = dynamic_scope::<AppCli>(args, &format!("ripuhdev {host}"), |name| app_name(name).map(|name| name.to_string()))?;
+                    let (name, cli) =
+                        dynamic_scope::<AppCli>(args, &format!("ripuhdev {host}"), |name| {
+                            app_name(name).map(|name| name.to_string())
+                        })?;
                     let app = app_name(name)?;
                     run_app(&host, &app, cli.command)
                 }
@@ -443,9 +484,12 @@ fn run() -> ripuh::Result<()> {
                 "W4.2c; use util bootstrap <profile> with explicit flags for now",
             ),
             UtilCommand::Bootstrap(args) => with_dev(|dev| run_bootstrap(dev, args)),
-            UtilCommand::CreateCredentials { name, directory, no_passphrase, non_interactive } => {
-                run_create_credentials(name, directory, no_passphrase, non_interactive)
-            }
+            UtilCommand::CreateCredentials {
+                name,
+                directory,
+                no_passphrase,
+                non_interactive,
+            } => run_create_credentials(name, directory, no_passphrase, non_interactive),
         },
         RootCommand::Servers { command } => with_dev(|dev| run_servers(dev, command)),
     }
@@ -456,7 +500,11 @@ fn show_quickstart() -> ripuh::Result<()> {
     const GUIDE: &str = include_str!("../../docs/workstation-setup.txt");
     // Don't page redirected or piped output; scripts and offline tests get plain text.
     if io::stdin().is_terminal() && io::stdout().is_terminal() {
-        let pagers: &[&str] = if cfg!(windows) { &["less", "more.com"] } else { &["less", "more"] };
+        let pagers: &[&str] = if cfg!(windows) {
+            &["less", "more.com"]
+        } else {
+            &["less", "more"]
+        };
         for pager in pagers {
             let mut command = Command::new(pager);
             if *pager == "less" {
@@ -467,14 +515,24 @@ fn show_quickstart() -> ripuh::Result<()> {
                 Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
                 Err(error) => return Err(error.into()),
             };
-            let write = child.stdin.take().ok_or_else(|| ripuh::RipuhError::Message("pager stdin unavailable".to_owned()))?.write_all(GUIDE.as_bytes());
+            let write = child
+                .stdin
+                .take()
+                .ok_or_else(|| ripuh::RipuhError::Message("pager stdin unavailable".to_owned()))?
+                .write_all(GUIDE.as_bytes());
             let status = child.wait()?;
             // Quitting early is normal, including a closed pager pipe.
             write.or_else(|error| {
-                if error.kind() == io::ErrorKind::BrokenPipe { Ok(()) } else { Err(error) }
+                if error.kind() == io::ErrorKind::BrokenPipe {
+                    Ok(())
+                } else {
+                    Err(error)
+                }
             })?;
             if !status.success() {
-                return Err(ripuh::RipuhError::Message(format!("pager exited with {status}")));
+                return Err(ripuh::RipuhError::Message(format!(
+                    "pager exited with {status}"
+                )));
             }
             return Ok(());
         }
@@ -508,16 +566,24 @@ fn run_create_credentials(
                 io::stdout().flush()?;
                 let mut line = String::new();
                 if io::stdin().read_line(&mut line)? == 0 {
-                    return Err(ripuh::RipuhError::Message("key generation cancelled".to_owned()));
+                    return Err(ripuh::RipuhError::Message(
+                        "key generation cancelled".to_owned(),
+                    ));
                 }
-                if line.trim().is_empty() { default } else { PathBuf::from(line.trim()) }
+                if line.trim().is_empty() {
+                    default
+                } else {
+                    PathBuf::from(line.trim())
+                }
             } else {
                 default
             }
         }
     };
-    let no_passphrase = no_passphrase || (interactive && !prompt_yes_no("Protect private key with a passphrase?", true)?);
-    let (private, public) = create_admin_keypair(&ProcessCommandRunner, &name, &directory, no_passphrase)?;
+    let no_passphrase = no_passphrase
+        || (interactive && !prompt_yes_no("Protect private key with a passphrase?", true)?);
+    let (private, public) =
+        create_admin_keypair(&ProcessCommandRunner, &name, &directory, no_passphrase)?;
     println!("Private key: {}", private.display());
     println!("Public key:  {}", public.display());
     println!("Authorise only the public key on the server. Keep the private key local.");
@@ -537,12 +603,19 @@ fn run_bootstrap<R: ripuh::util::command::CommandRunner>(
     args: BootstrapArgs,
 ) -> ripuh::Result<()> {
     let required = |value: Option<String>, flag: &str| {
-        value.ok_or_else(|| ripuh::RipuhError::Validation(format!("explicit bootstrap requires {flag}")))
+        value.ok_or_else(|| {
+            ripuh::RipuhError::Validation(format!("explicit bootstrap requires {flag}"))
+        })
     };
     let profile = server_name(required(args.profile, "a profile name")?)?;
     let host = required(args.host, "--host")?;
     let identity = DeployIdentityName::parse(required(args.identity, "--identity")?)?;
-    let modules = resolve_modules(args.nginx, args.auto_tls, args.tls_email, args.non_interactive)?;
+    let modules = resolve_modules(
+        args.nginx,
+        args.auto_tls,
+        args.tls_email,
+        args.non_interactive,
+    )?;
     println!("initialising {profile} for deployment identity {identity}");
     dev.init(
         &profile,
@@ -571,20 +644,39 @@ fn run_servers<R: ripuh::util::command::CommandRunner>(
                 println!("no RIPUH host profiles configured");
             }
             for host in hosts {
-                println!("{:<24} {:<32} identity={}", host.name, format!("{}:{}", host.host, host.port), host.default_identity);
+                println!(
+                    "{:<24} {:<32} identity={}",
+                    host.name,
+                    format!("{}:{}", host.host, host.port),
+                    host.default_identity
+                );
             }
         }
-        ServersCommand::Add { profile, host, port, identity } => {
+        ServersCommand::Add {
+            profile,
+            host,
+            port,
+            identity,
+        } => {
             let name = server_name(profile)?;
             let identity = DeployIdentityName::parse(identity)?;
             let profile = dev.add_host(&name, host, port, &identity)?;
-            println!("added {} -> {}:{}", profile.name, profile.host, profile.port);
+            println!(
+                "added {} -> {}:{}",
+                profile.name, profile.host, profile.port
+            );
         }
-        ServersCommand::Remove { profile, purge_keys } => {
+        ServersCommand::Remove {
+            profile,
+            purge_keys,
+        } => {
             // Allow removal of legacy profiles whose names now collide with namespaces.
             let name = HostProfileName::parse(profile)?;
             dev.remove_host(&name, purge_keys)?;
-            println!("removed host profile {name}{}", if purge_keys { " and local keys" } else { "" });
+            println!(
+                "removed host profile {name}{}",
+                if purge_keys { " and local keys" } else { "" }
+            );
         }
     }
     Ok(())
@@ -614,7 +706,13 @@ fn run_server<R: ripuh::util::command::CommandRunner>(
             println!("Host:             {}:{}", profile.host, profile.port);
             println!("Deploy user:      {}", profile.deploy_user);
             println!("Default identity: {}", profile.default_identity);
-            println!("Platform:         {}", profile.platform.map(|v| v.to_string()).unwrap_or_else(|| "unknown".to_owned()));
+            println!(
+                "Platform:         {}",
+                profile
+                    .platform
+                    .map(|v| v.to_string())
+                    .unwrap_or_else(|| "unknown".to_owned())
+            );
         }
         ServerCommand::Identity { command } => run_identity(dev, host, command)?,
         ServerCommand::Credentials { command } => match command {
@@ -632,7 +730,9 @@ fn run_server<R: ripuh::util::command::CommandRunner>(
             }
             CredentialsCommand::Forget => {
                 dev.forget_credentials(host)?;
-                println!("{host}: administrator credential references forgotten; SSH keys and remote access unchanged");
+                println!(
+                    "{host}: administrator credential references forgotten; SSH keys and remote access unchanged"
+                );
             }
         },
         ServerCommand::Doctor(_) => return pending("remote host doctor", "W4.2d"),
@@ -710,13 +810,17 @@ fn run_app(host: &HostProfileName, app: &AppName, command: AppCommand) -> ripuh:
                 ripuh::RipuhError::Validation("W4.2a requires a canonical <app>_<version>_<runtime>.tar.gz artifact; ordinary archive preparation is pending W4.2f".to_owned())
             })?;
             if &name.app != app {
-                return Err(ripuh::RipuhError::Validation(format!("artifact application mismatch: target {app}, artifact {}", name.app)));
+                return Err(ripuh::RipuhError::Validation(format!(
+                    "artifact application mismatch: target {app}, artifact {}",
+                    name.app
+                )));
             }
             // Resolve aliases before transport, which uses the canonical filename.
             // A symlink cannot silently change the application/release being uploaded.
-            let path = args.artifact.canonicalize().map_err(|error| {
-                ripuh::error::io_error(&args.artifact, error)
-            })?;
+            let path = args
+                .artifact
+                .canonicalize()
+                .map_err(|error| ripuh::error::io_error(&args.artifact, error))?;
             if ArtifactName::from_archive_path(&path)? != name {
                 return Err(ripuh::RipuhError::Validation(
                     "canonical artifact path has different release metadata".to_owned(),
@@ -728,19 +832,41 @@ fn run_app(host: &HostProfileName, app: &AppName, command: AppCommand) -> ripuh:
             // and metadata injection belong to W4.2f, never silently rewrite it.
             let manifest = inspected.manifest;
             for (label, supplied, actual) in [
-                ("version", args.version.as_deref(), Some(manifest.version.as_str())),
-                ("runtime", args.runtime.as_deref(), Some(manifest.runtime.as_str())),
-                ("configuration", args.configuration.as_deref(), Some(manifest.configuration.as_str())),
-                ("git-commit", args.git_commit.as_deref(), manifest.git_commit.as_deref()),
+                (
+                    "version",
+                    args.version.as_deref(),
+                    Some(manifest.version.as_str()),
+                ),
+                (
+                    "runtime",
+                    args.runtime.as_deref(),
+                    Some(manifest.runtime.as_str()),
+                ),
+                (
+                    "configuration",
+                    args.configuration.as_deref(),
+                    Some(manifest.configuration.as_str()),
+                ),
+                (
+                    "git-commit",
+                    args.git_commit.as_deref(),
+                    manifest.git_commit.as_deref(),
+                ),
             ] {
                 if supplied.is_some() && supplied != actual {
-                    return Err(ripuh::RipuhError::Validation(format!("--{label} conflicts with canonical artifact manifest")));
+                    return Err(ripuh::RipuhError::Validation(format!(
+                        "--{label} conflicts with canonical artifact manifest"
+                    )));
                 }
             }
             let identity = parse_optional_identity(args.identity.identity)?;
             with_dev(|dev| {
                 let artifact = dev.upload(host, &path, identity.as_ref())?;
-                println!("{host}/{app}: uploaded {} and published {}", args.artifact.display(), artifact.ready_filename());
+                println!(
+                    "{host}/{app}: uploaded {} and published {}",
+                    args.artifact.display(),
+                    artifact.ready_filename()
+                );
                 Ok(())
             })
         }
