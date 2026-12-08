@@ -123,11 +123,23 @@ wait_for_probe() {
   return 1
 }
 
-echo "[3/8] Deploying two immutable releases"
+echo "[3/8] Deploying manually and through sandboxed automatic ingress"
 ripuh acceptance-app deploy "$artifact_one" --checksum "$artifact_one.sha256"
 wait_for_probe "$version_one" 1
-ripuh acceptance-app deploy "$artifact_two" --checksum "$artifact_two.sha256"
-wait_for_probe "$version_two" 2
+# Exercise the real systemd.path / sandboxed updater, not just the manual
+# root-side deployment path. The ready marker is published last.
+systemctl is-active --quiet ripuh-updater.path
+base="$(basename "$artifact_two" .tar.gz)"
+install -o deploy -g deploy -m 0640 "$artifact_two" "/srv/ripuh/incoming/payloads/$base.tar.gz"
+install -o deploy -g deploy -m 0640 "$artifact_two.sha256" "/srv/ripuh/incoming/payloads/$base.tar.gz.sha256"
+install -o deploy -g deploy -m 0640 /dev/null "/srv/ripuh/incoming/ready/$base.ready"
+if ! wait_for_probe "$version_two" 2; then
+  ripuh acceptance-app status || true
+  journalctl -u ripuh-updater.service -n 100 --no-pager || true
+  exit 1
+fi
+[[ "$(cat /opt/ripuh/apps/acceptance-app/active-release)" == "$version_two" ]]
+[[ -z "$(find /opt/ripuh/apps/acceptance-app/releases -maxdepth 1 -name '.stage-*' -print -quit)" ]]
 
 echo "[4/8] Rolling back to the first release"
 ripuh acceptance-app rollback "$version_one"

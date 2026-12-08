@@ -6,7 +6,7 @@ The deployment engine converts an untrusted application archive into an immutabl
 
 ## Invariants
 
-A release directory is only created by moving a fully extracted and validated staging directory. Activation pointers are managed atomically. Windows extracts within the protected release parent so NTFS ACL inheritance follows the app identity; the service resolves the marker to a concrete immutable directory at launch. Uploaded archives never control destination paths, systemd unit names, hooks, users, or host configuration.
+A release directory is only created by moving a fully extracted and validated staging directory. Activation pointers are managed atomically. Both platforms extract beneath the protected release parent, ensuring atomic publication never crosses the updater sandbox mount boundaries or separate filesystems. On Windows this also preserves inherited NTFS ACLs. On Linux the temporary parent is created with mode 0700. The global staging directory remains for stabilising uploaded archives, not extracted releases. The service resolves the marker to a concrete immutable directory at launch. Uploaded archives never control destination paths, systemd unit names, hooks, users, or host configuration.
 
 ## Trust boundary
 

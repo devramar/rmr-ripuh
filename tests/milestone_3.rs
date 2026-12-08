@@ -362,3 +362,57 @@ fn state_write_failure_after_activation_restores_previous_release() {
         &["restart", "restart", "restart"]
     );
 }
+
+
+#[test]
+fn extracted_releases_do_not_depend_on_global_staging() {
+    let temp = tempfile::tempdir().unwrap();
+    let paths = RipuhPaths::isolated(temp.path());
+    let registry = AppRegistry::new(paths.clone());
+    let config = registry.register(raw(&paths)).unwrap();
+    // The global staging path is deliberately unusable as a directory. The
+    // engine receives an already-stabilised archive and must extract locally.
+    fs::create_dir_all(paths.staging_dir.parent().unwrap()).unwrap();
+    fs::write(&paths.staging_dir, b"not a directory").unwrap();
+    let (archive, name) = artifact_for(&temp, "v1");
+    let services = Services::default();
+    let health = SequencedHealth::new([true]);
+    let engine = DeploymentEngine::new(paths, &services, &health, &NoopDeploymentEvents);
+    engine
+        .deploy(&name.app, &name, &archive, &sha256_file(&archive).unwrap())
+        .unwrap();
+    let releases = ReleaseStore::releases_dir(&config);
+    assert!(releases.join("v1/app").is_file());
+    assert_eq!(fs::read_dir(&releases).unwrap().count(), 1);
+    assert_eq!(
+        ReleaseStore::current_release(&config).unwrap(),
+        Some(name.release)
+    );
+}
+
+#[test]
+fn failed_release_validation_cleans_destination_staging() {
+    let temp = tempfile::tempdir().unwrap();
+    let paths = RipuhPaths::isolated(temp.path());
+    let registry = AppRegistry::new(paths.clone());
+    let mut definition = raw(&paths);
+    definition.entrypoint = PathBuf::from("missing-entrypoint");
+    let config = registry.register(definition).unwrap();
+    let (archive, name) = artifact_for(&temp, "v1");
+    let services = Services::default();
+    let health = SequencedHealth::new([true]);
+    let engine = DeploymentEngine::new(paths, &services, &health, &NoopDeploymentEvents);
+    assert!(
+        engine
+            .deploy(&name.app, &name, &archive, &sha256_file(&archive).unwrap())
+            .is_err()
+    );
+    assert_eq!(
+        fs::read_dir(ReleaseStore::releases_dir(&config))
+            .unwrap()
+            .count(),
+        0
+    );
+    assert!(ReleaseStore::current_release(&config).unwrap().is_none());
+    assert!(services.actions.lock().unwrap().is_empty());
+}

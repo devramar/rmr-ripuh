@@ -244,23 +244,25 @@ where
         context: &DeploymentContext,
         history: &DeploymentHistory,
     ) -> Result<PathBuf> {
-        // NTFS moves retain security descriptors: extract beneath the protected release
-        // directory so the published tree inherits this app's read-only service ACL.
-        #[cfg(windows)]
-        let staging_parent =
-            ReleaseStore::releases_dir(app).join(format!(".stage-{}", context.deployment_id));
-        #[cfg(not(windows))]
-        let staging_parent = self
-            .paths
-            .staging_dir
-            .join(context.deployment_id.to_string());
+        // Publish by rename within the destination filesystem. On Linux, even
+        // directories on the same disk may be separate mounts in the updater's
+        // systemd sandbox. On Windows, staging here also preserves inherited ACLs.
+        let releases = ReleaseStore::releases_dir(app);
+        super::activation::check_ordinary(&releases)?;
+        fs::create_dir_all(&releases).map_err(|error| io_error(&releases, error))?;
+        let staging_parent = releases.join(format!(".stage-{}", context.deployment_id));
         let staging = staging_parent.join("release");
-        #[cfg(windows)]
-        crate::platform::windows::administration::ordinary_path(&staging_parent)?;
-        #[cfg(windows)]
+        super::activation::check_ordinary(&staging_parent)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            fs::DirBuilder::new()
+                .mode(0o700)
+                .create(&staging_parent)
+                .map_err(|error| io_error(&staging_parent, error))?;
+        }
+        #[cfg(not(unix))]
         fs::create_dir(&staging_parent).map_err(|error| io_error(&staging_parent, error))?;
-        #[cfg(not(windows))]
-        fs::create_dir_all(&staging_parent).map_err(|error| io_error(&staging_parent, error))?;
 
         let prepared = (|| -> Result<PathBuf> {
             self.phase(history, DeploymentPhase::Extracting, context, None);
