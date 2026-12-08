@@ -111,6 +111,20 @@ impl<'a, R: CommandRunner> PrivilegedClient<'a, R> {
         Ok(())
     }
 
+    pub fn set_version(&self, app: &str, release: &ReleaseId, restart_now: bool) -> Result<()> {
+        let mut args = vec!["deployment", "set-version", app, release.as_str()];
+        if restart_now { args.push("--restart-now"); }
+        self.run_privileged(args, None, true)?;
+        Ok(())
+    }
+
+    pub fn report_versions(&self, app: &str, list: bool) -> Result<()> {
+        let mut args = vec!["deployment", "report-versions", app];
+        if list { args.push("--list"); }
+        self.run_privileged(args, None, true)?;
+        Ok(())
+    }
+
     pub fn prune(&self, app: &str) -> Result<()> {
         self.run_privileged(["deployment", "prune", app], None, true)?;
         Ok(())
@@ -263,6 +277,14 @@ impl<'a, R: CommandRunner> PrivilegedServiceManager<'a, R> {
 impl<R: CommandRunner> ServiceManager for PrivilegedServiceManager<'_, R> {
     fn status(&self, app: &AppConfig) -> Result<ServiceStatus> {
         self.direct.status(app)
+    }
+
+    fn invocation_id(&self, app: &AppConfig) -> Result<Option<String>> {
+        self.direct.invocation_id(app)
+    }
+
+    fn observe_selected_invocation(&self, app: &AppConfig, selected: &ReleaseId) -> Result<Option<String>> {
+        self.direct.observe_selected_invocation(app, selected)
     }
 
     fn start(&self, app: &AppConfig) -> Result<()> {

@@ -132,6 +132,10 @@ pub fn rollback(paths: &RipuhPaths, app: &AppName, release: Option<&ReleaseId>) 
     })
 }
 
+pub fn set_version(paths: &RipuhPaths, app: &AppName, release: &ReleaseId, restart_now: bool) -> Result<()> {
+    with_engine(paths, app, |engine| engine.set_version(app, release, restart_now))
+}
+
 pub fn prune(paths: &RipuhPaths, app: &AppName) -> Result<()> {
     with_engine(paths, app, |engine| engine.prune(app).map(|_| ()))
 }

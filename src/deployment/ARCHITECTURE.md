@@ -2,7 +2,7 @@
 
 ARCH_NODE:Deployment Engine
 
-The deployment engine converts an untrusted application archive into an immutable validated release, atomically activates it through the shared `active-release` ID file, and coordinates service restart, health policy, rollback, and history.
+The deployment engine converts an untrusted application archive into an immutable validated release, atomically activates it through the shared `active-release` ID file, and coordinates native service restart, rollback, and history. Production does not probe application endpoints.
 
 ## Invariants
 
@@ -23,3 +23,5 @@ Deployment phases expose injected gate/observer events so trusted host hooks can
 ARCH_REFERENCE:Automatic Ingress
 
 Automatic ingress supplies the same deployment engine with a no-follow, root-controlled copy of the uploaded artifact after the ready-marker protocol completes.
+
+W4.2g adds explicit version selection. `selection-pins.json` lives beside `active-release`, in the trusted installation root. Record every possible live release before changing the marker; only clear pins after a successful managed restart or stop. Pruning preserves the selected, recovery and pinned versions. See `docs/version-management.md` for native identity inference and limitations.

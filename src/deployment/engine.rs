@@ -10,6 +10,7 @@ use crate::config::RipuhPaths;
 use crate::deployment::artifact::{ArtifactName, ReleaseId, extract_artifact, inspect_artifact};
 use crate::deployment::history::DeploymentHistory;
 use crate::deployment::release::ReleaseStore;
+use crate::deployment::selection::SelectionPins;
 use crate::deployment::state::{AppRuntimeState, AppStateStore};
 use crate::error::{Result, RipuhError, io_error};
 use crate::platform::ServiceManager;
@@ -159,7 +160,8 @@ where
 
         let _lock = FileLock::acquire(self.app_lock_path(app_name))?;
         let app = self.registry.load(app_name)?;
-        let previous_release = ReleaseStore::current_release(&app)?;
+        let selected = ReleaseStore::current_release(&app)?;
+        let previous_release = SelectionPins::recovery_target(&app, self.services, selected.as_ref())?;
         let context = DeploymentContext {
             deployment_id: Uuid::new_v4(),
             app: app_name.clone(),
@@ -204,6 +206,7 @@ where
         self.phase(history, DeploymentPhase::PreActivate, context, None);
 
         self.phase(history, DeploymentPhase::Activating, context, None);
+        SelectionPins::before_selection(app, self.services, &artifact_name.release)?;
         ReleaseStore::activate(app, &artifact_name.release)?;
 
         self.phase(history, DeploymentPhase::Restarting, context, None);
@@ -359,7 +362,10 @@ where
 
         self.phase(history, DeploymentPhase::Succeeded, context, None);
         let _ = self.events.observe("deploy.succeeded", context, None);
-        let _ = ReleaseStore::prune(app, context.previous_release.as_ref());
+        // Do not prune if pin cleanup fails: an old process may still need its files.
+        if SelectionPins::clear(app).is_ok() {
+            let _ = ReleaseStore::prune(app, context.previous_release.as_ref());
+        }
         Ok(())
     }
 
@@ -486,7 +492,9 @@ where
             degraded: false,
             message: Some(original.to_string()),
         };
-        let _ = AppStateStore::new(self.paths.clone()).save(&app.name, &state);
+        if AppStateStore::new(self.paths.clone()).save(&app.name, &state).is_ok() {
+            let _ = SelectionPins::clear(app);
+        }
 
         self.phase(
             history,
@@ -547,18 +555,59 @@ where
         let app = self.registry.load(app_name)?;
         let current = ReleaseStore::current_release(&app)?;
         let target = self.resolve_rollback_target(&app, app_name, current.as_ref(), target)?;
-
         if current.as_ref() == Some(&target) {
-            return Err(RipuhError::Validation(format!(
-                "release '{target}' is already current"
-            )));
+            return Err(RipuhError::Validation(format!("release '{target}' is already current")));
         }
-        if !ReleaseStore::release_path(&app, &target).is_dir() {
-            return Err(RipuhError::Validation(format!(
-                "release '{target}' does not exist for {app_name}"
-            )));
-        }
+        self.activate_existing(&app, current, target, true)
+    }
 
+    /// Select an installed release without touching the running process, or reuse
+    /// the native activation/recovery transaction for an immediate restart.
+    pub fn set_version(&self, app_name: &AppName, target: &ReleaseId, restart_now: bool) -> Result<()> {
+        let _lock = FileLock::acquire(self.app_lock_path(app_name))?;
+        let app = self.registry.load(app_name)?;
+        let current = ReleaseStore::current_release(&app)?;
+        if restart_now {
+            return self.activate_existing(&app, current, target.clone(), false).map(|_| ());
+        }
+        self.validate_installed(&app, target)?;
+        if current.as_ref() == Some(target) { return Ok(()); }
+        let store = AppStateStore::new(self.paths.clone());
+        let mut state = store.load(app_name)?;
+        SelectionPins::before_selection(&app, self.services, target)?;
+        ReleaseStore::activate(&app, target)?;
+        state.current_release = Some(target.to_string());
+        state.previous_release = current.as_ref().map(ToString::to_string);
+        if let Err(error) = store.save(app_name, &state) {
+            let restore = match &current {
+                Some(id) => ReleaseStore::activate(&app, id),
+                None => ReleaseStore::clear_current(&app),
+            };
+            return match restore {
+                Ok(()) => Err(error),
+                Err(restore) => Err(RipuhError::Message(format!("selection state update failed: {error}; marker restoration failed: {restore}"))),
+            };
+        }
+        let _ = self.history().append(Uuid::new_v4(), app_name, target, "version_selected", None);
+        Ok(())
+    }
+
+    fn validate_installed(&self, app: &AppConfig, target: &ReleaseId) -> Result<()> {
+        let directory = super::activation::installed(&app.install_root, target)?;
+        let executable = directory.join(&app.entrypoint);
+        super::activation::check_ordinary(&executable)?;
+        if !executable.is_file() {
+            return Err(RipuhError::Validation(format!("release '{target}' has no configured entrypoint")));
+        }
+        ensure_executable(&executable)
+    }
+
+    fn activate_existing(&self, app: &AppConfig, current: Option<ReleaseId>, target: ReleaseId, legacy: bool) -> Result<ReleaseId> {
+        self.validate_installed(app, &target)?;
+        let app_name = &app.name;
+        let current = SelectionPins::recovery_target(app, self.services, current.as_ref())?;
+        let store = AppStateStore::new(self.paths.clone());
+        let previous = store.load(app_name)?.previous_release;
         let context = DeploymentContext {
             deployment_id: Uuid::new_v4(),
             app: app_name.clone(),
@@ -567,22 +616,24 @@ where
             artifact: None,
         };
         let history = self.history();
+        let requested = if legacy { "manual rollback requested" } else { "manual version activation requested" };
         self.phase(
             &history,
             DeploymentPhase::RollingBack,
             &context,
-            Some("manual rollback requested"),
+            Some(requested),
         );
         let _ = self.events.observe(
             "rollback.started",
             &context,
-            Some("manual rollback requested"),
+            Some(requested),
         );
 
-        ReleaseStore::activate(&app, &target)?;
-        if let Err(error) = self.services.restart(&app) {
+        SelectionPins::before_selection(app, self.services, &target)?;
+        ReleaseStore::activate(app, &target)?;
+        if let Err(error) = self.services.restart(app) {
             return self.restore_after_manual_rollback_failure(
-                &app,
+                app,
                 current.as_ref(),
                 &target,
                 &context,
@@ -591,7 +642,7 @@ where
             );
         }
 
-        let health = match self.health.check(&app) {
+        let health = match self.health.check(app) {
             Ok(result) => result,
             Err(error) => HealthResult {
                 healthy: false,
@@ -603,7 +654,7 @@ where
                 .events
                 .observe("health.failed", &context, Some(&health.message));
             return self.restore_after_manual_rollback_failure(
-                &app,
+                app,
                 current.as_ref(),
                 &target,
                 &context,
@@ -618,15 +669,15 @@ where
         let state = AppRuntimeState {
             last_deployment_id: None,
             current_release: Some(target.to_string()),
-            previous_release: current.as_ref().map(ToString::to_string),
-            last_deployment_status: Some("manual_rollback".to_owned()),
+            previous_release: if current.as_ref() == Some(&target) { previous } else { current.as_ref().map(ToString::to_string) },
+            last_deployment_status: Some(if legacy { "manual_rollback" } else { "manual_activation" }.to_owned()),
             last_deployment_unix_time: Some(AppStateStore::now()),
             degraded: false,
             message: Some(health.message),
         };
-        if let Err(error) = AppStateStore::new(self.paths.clone()).save(app_name, &state) {
+        if let Err(error) = store.save(app_name, &state) {
             return self.restore_after_manual_rollback_failure(
-                &app,
+                app,
                 current.as_ref(),
                 &target,
                 &context,
@@ -635,17 +686,19 @@ where
             );
         }
 
+        let succeeded = if legacy { "manual rollback succeeded" } else { "manual version activation succeeded" };
         self.phase(
             &history,
             DeploymentPhase::RolledBack,
             &context,
-            Some("manual rollback succeeded"),
+            Some(succeeded),
         );
         let _ = self.events.observe(
             "rollback.succeeded",
             &context,
-            Some("manual rollback succeeded"),
+            Some(succeeded),
         );
+        let _ = SelectionPins::clear(app);
         Ok(target)
     }
 
@@ -724,7 +777,9 @@ where
                     degraded: false,
                     message: Some(message.clone()),
                 };
-                let _ = store.save(&app.name, &state);
+                if store.save(&app.name, &state).is_ok() {
+                    let _ = SelectionPins::clear(app);
+                }
                 self.phase(
                     history,
                     DeploymentPhase::RollbackFailed,
@@ -827,7 +882,9 @@ where
     pub fn prune(&self, app_name: &AppName) -> Result<Vec<ReleaseId>> {
         let _lock = FileLock::acquire(self.app_lock_path(app_name))?;
         let app = self.registry.load(app_name)?;
-        ReleaseStore::prune(&app, None)
+        let state = AppStateStore::new(self.paths.clone()).load(app_name)?;
+        let previous = state.previous_release.map(ReleaseId::parse).transpose()?;
+        ReleaseStore::prune(&app, previous.as_ref())
     }
 
     fn app_lock_path(&self, app_name: &AppName) -> PathBuf {

@@ -127,6 +127,7 @@ impl ReleaseStore {
         additionally_protect: Option<&ReleaseId>,
     ) -> Result<Vec<ReleaseId>> {
         let current = Self::current_release(app)?;
+        let pins = super::selection::SelectionPins::load(app)?;
         let mut releases = Self::list(app)?;
         let keep = app.keep_releases as usize;
         let mut retained_nonprotected = 0usize;
@@ -134,7 +135,7 @@ impl ReleaseStore {
 
         for release in releases.drain(..) {
             let protected =
-                current.as_ref() == Some(&release.id) || additionally_protect == Some(&release.id);
+                current.as_ref() == Some(&release.id) || additionally_protect == Some(&release.id) || pins.protects(&release.id);
             if protected {
                 continue;
             }

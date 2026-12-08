@@ -138,11 +138,25 @@ if ! wait_for_probe "$version_two" 2; then
   journalctl -u ripuh-updater.service -n 100 --no-pager || true
   exit 1
 fi
+# The probe can report before the updater releases the per-app transaction lock.
+for attempt in {1..30}; do
+  if ripuh acceptance-app version current > "$work/versions.txt" 2>/dev/null; then break; fi
+  sleep 1
+done
+grep -F "Selected release: $version_two" "$work/versions.txt"
 [[ "$(cat /opt/ripuh/apps/acceptance-app/active-release)" == "$version_two" ]]
 [[ -z "$(find /opt/ripuh/apps/acceptance-app/releases -maxdepth 1 -name '.stage-*' -print -quit)" ]]
 
-echo "[4/8] Rolling back to the first release"
-ripuh acceptance-app rollback "$version_one"
+echo "[4/8] Selecting the first release without restart, then activating it"
+old_pid="$(systemctl show -p MainPID --value ripuh-acceptance-app.service)"
+ripuh acceptance-app version set "$version_one"
+[[ "$(systemctl show -p MainPID --value ripuh-acceptance-app.service)" == "$old_pid" ]]
+[[ "$(cat "$report")" == "/opt/ripuh/apps/acceptance-app/releases/$version_two" ]]
+ripuh acceptance-app version current | grep -F "Selected release: $version_one"
+ripuh acceptance-app version list | grep -F "Running release:  $version_two"
+ripuh acceptance-app prune
+[[ -d "/opt/ripuh/apps/acceptance-app/releases/$version_two" ]]
+ripuh acceptance-app version set "$version_one" --restart-now
 current="$(cat /opt/ripuh/apps/acceptance-app/active-release)"
 [[ "$current" == "$version_one" ]] || {
   echo "Rollback did not activate $version_one: $current" >&2

@@ -281,8 +281,24 @@ enum AppCommand {
     Releases,
     /// Activate a previous or explicitly named release.
     Rollback(RollbackArgs),
+    /// Inspect or select an installed immutable release.
+    Version {
+        #[command(subcommand)]
+        command: VersionCommand,
+    },
     /// Apply release-retention policy immediately.
     Prune,
+}
+
+#[derive(Subcommand, Debug)]
+enum VersionCommand {
+    List,
+    Current,
+    Set {
+        release: String,
+        #[arg(long)]
+        restart_now: bool,
+    },
 }
 
 #[derive(Args, Debug)]
@@ -629,6 +645,15 @@ fn run_app_command<S: crate::platform::ServiceManager, R: CommandRunner>(
             privileged.rollback(name.as_str(), release.as_ref())?;
             println!("rollback requested for {name}");
         }
+        AppCommand::Version { command } => match command {
+            VersionCommand::List => privileged.report_versions(name.as_str(), true)?,
+            VersionCommand::Current => privileged.report_versions(name.as_str(), false)?,
+            VersionCommand::Set { release, restart_now } => {
+                let release = ReleaseId::parse(release)?;
+                privileged.set_version(name.as_str(), &release, restart_now)?;
+                print_version_selected(&release, restart_now);
+            }
+        },
         AppCommand::Prune => {
             privileged.prune(name.as_str())?;
             println!("pruned releases for {name}");
@@ -764,6 +789,11 @@ fn print_list(statuses: Vec<crate::app::AppStatus>) {
     }
 }
 
+fn print_version_selected(release: &ReleaseId, restart_now: bool) {
+    if restart_now { println!("Selected {release} and completed native restart transaction"); }
+    else { println!("Selected {release} for the next service start (no restart requested)"); }
+}
+
 fn print_status(status: crate::app::AppStatus, runtime: crate::deployment::AppRuntimeState) {
     let sub_state = if status.service.sub_state.is_empty() {
         "-"
@@ -789,13 +819,13 @@ fn print_status(status: crate::app::AppStatus, runtime: crate::deployment::AppRu
     println!("PID:            {pid}");
     println!("Install root:   {}", status.config.install_root.display());
     match crate::deployment::ReleaseStore::launch_directory(&status.config) {
-        Ok(path) => println!("Working dir:    {}", path.display()),
-        Err(error) => println!("Working dir:    unavailable ({error})"),
+        Ok(path) => println!("Selected dir:   {}", path.display()),
+        Err(error) => println!("Selected dir:   unavailable ({error})"),
     }
     println!("Entrypoint:     {}", status.config.entrypoint.display());
     println!(
         "Current:        {}",
-        runtime.current_release.as_deref().unwrap_or("-")
+        crate::deployment::ReleaseStore::current_release(&status.config).map(|id| id.map_or_else(|| "-".to_owned(), |id| id.to_string())).unwrap_or_else(|_| "unknown".to_owned())
     );
     println!(
         "Previous:       {}",
@@ -1012,6 +1042,19 @@ fn run_windows(command: Command) -> Result<()> {
                     )?;
                     println!("rollback requested for {name}");
                 }
+                AppCommand::Version { command } => match command {
+                    VersionCommand::Set { release, restart_now } => {
+                        let release = ReleaseId::parse(release)?;
+                        broker::request(&paths, Operation::SetVersion { app: name.to_string(), release: release.to_string(), restart_now })?;
+                        print_version_selected(&release, restart_now);
+                    }
+                    other => {
+                        let _lock = crate::util::lock::FileLock::acquire(paths.locks_dir.join(format!("app-{name}.lock")))?;
+                        let app = registry.load(&name)?;
+                        let state = AppStateStore::new(paths.clone()).load(&name)?;
+                        crate::deployment::selection::print_versions(&app, &WindowsServiceManager::new(&paths), state.previous_release.as_deref(), matches!(other, VersionCommand::List))?;
+                    }
+                },
                 AppCommand::Prune => {
                     broker::request(&paths, Operation::Prune(name.to_string()))?;
                     println!("pruned releases for {name}");

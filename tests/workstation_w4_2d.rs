@@ -52,6 +52,9 @@ fn typed_operations_use_admin_endpoint_and_native_cli() {
         (AdminRequest::Remove { app: AppName::parse("my-api").unwrap() }, "'remove' 'my-api'", true),
         (app(ApplicationRequest::Config), "'my-api' 'config'", false),
         (app(ApplicationRequest::Validate), "'my-api' 'validate'", false),
+        (app(ApplicationRequest::VersionList), "'my-api' 'version' 'list'", true),
+        (app(ApplicationRequest::VersionCurrent), "'my-api' 'version' 'current'", true),
+        (app(ApplicationRequest::VersionSet { release: ripuh::deployment::ReleaseId::parse("v1").unwrap(), restart_now: true }), "'my-api' 'version' 'set' 'v1' '--restart-now'", true),
     ];
     for (request, expected, elevated) in &requests {
         dev.administer(&host, &access(), request, true).unwrap();

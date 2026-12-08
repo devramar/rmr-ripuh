@@ -292,7 +292,7 @@ enum ServiceCommand {
 #[derive(Parser, Debug)]
 #[command(
     about = "Manage a RIPUH application",
-    after_help = "Uploads use restricted deploy credentials. Administrative operations use admin SSH. Version selection is pending W4.2g.",
+    after_help = "Uploads use restricted deploy credentials. Administrative operations use admin SSH. Version selection uses administrative SSH.",
     disable_help_subcommand = true
 )]
 struct AppCli {
@@ -340,7 +340,7 @@ enum AppCommand {
         #[command(subcommand)]
         command: ConfigCommand,
     },
-    /// Inspect and select immutable releases (pending W4.2g).
+    /// Inspect and select immutable releases.
     Version {
         #[command(subcommand)]
         command: VersionCommand,
@@ -412,12 +412,6 @@ fn main() {
         };
         std::process::exit(code);
     }
-}
-
-fn pending<T>(feature: &str, milestone: &str) -> ripuh::Result<T> {
-    Err(ripuh::RipuhError::Message(format!(
-        "{feature} is not yet implemented (pending {milestone})"
-    )))
 }
 
 fn reject_reserved(name: &str, reserved: &[&str], scope: &str) -> ripuh::Result<()> {
@@ -1017,12 +1011,11 @@ fn run_app(host: &HostProfileName, app: &AppName, command: AppCommand) -> ripuh:
                 edit_service(dev, host, &access, app, &current.stdout, true)
             })
         }
-        AppCommand::Version { command } => {
-            if let VersionCommand::Set { version, .. } = command {
-                ReleaseId::parse(version)?;
-            }
-            pending("remote version management", "W4.2g")
-        }
+        AppCommand::Version { command } => match command {
+            VersionCommand::List(admin) => remote_application(host, app, admin, ApplicationRequest::VersionList),
+            VersionCommand::Current(admin) => remote_application(host, app, admin, ApplicationRequest::VersionCurrent),
+            VersionCommand::Set { version, restart_now, admin } => remote_application(host, app, admin, ApplicationRequest::VersionSet { release: ReleaseId::parse(version)?, restart_now }),
+        },
     }
 }
 

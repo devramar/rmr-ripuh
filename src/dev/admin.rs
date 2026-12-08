@@ -1,6 +1,7 @@
 //! Typed remote administration. No public arbitrary-shell or privileged-exec interface.
 
 use crate::app::AppName;
+use crate::deployment::ReleaseId;
 use crate::error::{Result, RipuhError};
 use crate::platform::HostPlatform;
 use crate::util::command::CommandOutput;
@@ -16,6 +17,9 @@ pub enum ApplicationRequest {
     Logs { follow: bool, lines: Option<u32>, since: Option<String> },
     Config,
     Validate,
+    VersionList,
+    VersionCurrent,
+    VersionSet { release: ReleaseId, restart_now: bool },
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -29,7 +33,7 @@ pub enum AdminRequest {
 
 impl AdminRequest {
     pub(super) fn needs_elevation(&self) -> bool {
-        matches!(self, Self::Doctor | Self::Remove { .. } | Self::Application { operation: ApplicationRequest::Start | ApplicationRequest::Stop | ApplicationRequest::Restart | ApplicationRequest::Enable | ApplicationRequest::Disable | ApplicationRequest::Logs { .. }, .. })
+        matches!(self, Self::Doctor | Self::Remove { .. } | Self::Application { operation: ApplicationRequest::Start | ApplicationRequest::Stop | ApplicationRequest::Restart | ApplicationRequest::Enable | ApplicationRequest::Disable | ApplicationRequest::Logs { .. } | ApplicationRequest::VersionList | ApplicationRequest::VersionCurrent | ApplicationRequest::VersionSet { .. }, .. })
     }
 
     pub(super) fn can_capture(&self) -> bool {
@@ -54,11 +58,21 @@ impl AdminRequest {
                     ApplicationRequest::Logs { .. } => "logs",
                     ApplicationRequest::Config => "config",
                     ApplicationRequest::Validate => "validate",
+                    ApplicationRequest::VersionList | ApplicationRequest::VersionCurrent | ApplicationRequest::VersionSet { .. } => "version",
                 }.to_owned());
                 if let ApplicationRequest::Logs { follow, lines, since } = operation {
                     if *follow { args.push("--follow".to_owned()); }
                     if let Some(lines) = lines { args.extend(["--lines".to_owned(), lines.to_string()]); }
                     if let Some(since) = since { args.push(format!("--since={since}")); }
+                }
+                match operation {
+                    ApplicationRequest::VersionList => args.push("list".into()),
+                    ApplicationRequest::VersionCurrent => args.push("current".into()),
+                    ApplicationRequest::VersionSet { release, restart_now } => {
+                        args.extend(["set".into(), release.to_string()]);
+                        if *restart_now { args.push("--restart-now".into()); }
+                    }
+                    _ => {}
                 }
                 args
             }

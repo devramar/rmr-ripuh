@@ -1,6 +1,6 @@
 # RIPUH 1.0 quickstart — W4.2c transition
 
-This guide describes the implemented CLI routing, not the final W4.2 workflow. The guided password-first Ubuntu bootstrap is implemented in W4.2c; remote service administration, ordinary archive/stdin preparation and version management are pending. W4.1 server-side HTTP checks still exist until W4.2e; they are optional and not part of the target experience.
+This guide describes the W4.2 workstation workflow through explicit version selection (W4.2g). Application-level health probes were retired in W4.2e; native execution history remains W4.2h.
 
 Append `--help` at any command level for contextual guidance.
 
@@ -292,7 +292,7 @@ RIPUH 1.0 includes the hardened deployment, workstation, Nginx, automatic-TLS, d
 
 Existing profile files and deployment keys remain readable; no automatic schema migration or key regeneration. Reserved server names (case-insensitive): `util`, `servers`, `help`. Reserved application names: `status`, `doctor`, `credentials`, `identity`, `service`, `help`. For a conflicting existing server profile, create a new non-reserved profile pointing to the same endpoint with a **new unique deployment identity**, create and authorise that identity, test it, then revoke the old identity on the server if no longer needed. Remove the old profile only when ready (`servers remove`, without `--purge-keys` to retain keys). Existing applications with conflicting names remain accessible through the server-side `ripuh` CLI; plan a separate application migration before changing an installed application's identity or persistent data. No automatic renaming or deletion is performed.
 
-## Target W4.2 workflow (version commands pending)
+## W4.2 workstation workflow
 
 ```bash
 ripuhdev util bootstrap
@@ -303,4 +303,4 @@ ripuhdev my-server my-api version list
 ripuhdev my-server my-api version set 1.0.0 --restart-now
 ```
 
-Bootstrap, service creation, transparent uploads and status are implemented. Version selection and execution history remain later W4.2 milestones.
+Bootstrap, service creation, transparent uploads, status and version selection are implemented; native execution history remains W4.2h.

@@ -199,9 +199,15 @@ impl<'a, R: CommandRunner> PrivilegedOperations<'a, R> {
     }
 
     pub fn service_action(&self, name: &AppName, action: &str) -> Result<()> {
+        let lock = crate::util::lock::FileLock::acquire(self.paths.locks_dir.join(format!("app-{name}.lock")))?;
         let registry = AppRegistry::new(self.paths.clone());
         let config = registry.load(name)?;
         let services = SystemdServiceManager::new(self.runner);
+        let recovery = if matches!(action, "stop" | "restart") {
+            let selected = crate::deployment::ReleaseStore::current_release(&config)?;
+            let recovery = crate::deployment::selection::SelectionPins::recovery_target(&config, &services, selected.as_ref())?;
+            recovery.filter(|id| Some(id) != selected.as_ref())
+        } else { None };
         let result = match action {
             "start" => services.start(&config),
             "stop" => services.stop(&config),
@@ -213,6 +219,16 @@ impl<'a, R: CommandRunner> PrivilegedOperations<'a, R> {
             ))),
         };
 
+        if result.is_ok() && matches!(action, "stop" | "restart") {
+            if let Some(recovery) = recovery {
+                let store = crate::deployment::AppStateStore::new(self.paths.clone());
+                let mut state = store.load(name)?;
+                state.previous_release = Some(recovery.to_string());
+                store.save(name, &state)?;
+            }
+            crate::deployment::selection::SelectionPins::clear(&config)?;
+        }
+        drop(lock);
         let hooks = HookDispatcher::new(self.runner, self.paths.clone(), self.hook_depth);
         match result {
             Ok(()) => {
@@ -316,6 +332,20 @@ impl<'a, R: CommandRunner> PrivilegedOperations<'a, R> {
         let hooks = HookDispatcher::new(self.runner, self.paths.clone(), self.hook_depth);
         DeploymentEngine::new(self.paths.clone(), &services, &health, &hooks)
             .rollback(name, release)
+    }
+
+    pub fn set_version(&self, name: &AppName, release: &ReleaseId, restart_now: bool) -> Result<()> {
+        let services = SystemdServiceManager::new(self.runner);
+        let health = AssumeHealthy;
+        let hooks = HookDispatcher::new(self.runner, self.paths.clone(), self.hook_depth);
+        DeploymentEngine::new(self.paths.clone(), &services, &health, &hooks).set_version(name, release, restart_now)
+    }
+
+    pub fn report_versions(&self, name: &AppName, list: bool) -> Result<()> {
+        let _lock = crate::util::lock::FileLock::acquire(self.paths.locks_dir.join(format!("app-{name}.lock")))?;
+        let app = AppRegistry::new(self.paths.clone()).load(name)?;
+        let state = crate::deployment::AppStateStore::new(self.paths.clone()).load(name)?;
+        crate::deployment::selection::print_versions(&app, &SystemdServiceManager::new(self.runner), state.previous_release.as_deref(), list)
     }
 
     pub fn prune(&self, name: &AppName) -> Result<Vec<ReleaseId>> {

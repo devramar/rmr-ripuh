@@ -84,6 +84,17 @@ enum DeploymentCommand {
         app: String,
         release: Option<String>,
     },
+    SetVersion {
+        app: String,
+        release: String,
+        #[arg(long)]
+        restart_now: bool,
+    },
+    ReportVersions {
+        app: String,
+        #[arg(long)]
+        list: bool,
+    },
     Prune {
         app: String,
     },
@@ -249,6 +260,10 @@ fn run_deployment<R: ripuh::util::command::CommandRunner>(
             println!("{}", operations.rollback(&app, release.as_ref())?);
             Ok(())
         }
+        DeploymentCommand::SetVersion { app, release, restart_now } => {
+            operations.set_version(&AppName::parse(app)?, &ReleaseId::parse(release)?, restart_now)
+        }
+        DeploymentCommand::ReportVersions { app, list } => operations.report_versions(&AppName::parse(app)?, list),
         DeploymentCommand::Prune { app } => {
             for release in operations.prune(&AppName::parse(app)?)? {
                 println!("{release}");

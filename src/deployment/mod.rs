@@ -6,6 +6,7 @@ pub mod engine;
 pub mod history;
 pub mod release;
 pub mod state;
+pub mod selection;
 
 pub use artifact::{
     ArtifactManifest, ArtifactName, ReleaseId, host_runtime, parse_checksum, read_checksum_file,
