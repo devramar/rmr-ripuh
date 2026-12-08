@@ -1,6 +1,6 @@
-# RIPUH 1.0 quickstart — W4.2b transition
+# RIPUH 1.0 quickstart — W4.2c transition
 
-This guide describes the implemented CLI routing, not the final W4.2 workflow. The password-first wizard, remote service administration, ordinary archive/stdin preparation and version management are pending. W4.1 server-side HTTP checks still exist until W4.2e; they are optional and not part of the target experience.
+This guide describes the implemented CLI routing, not the final W4.2 workflow. The guided password-first Ubuntu bootstrap is implemented in W4.2c; remote service administration, ordinary archive/stdin preparation and version management are pending. W4.1 server-side HTTP checks still exist until W4.2e; they are optional and not part of the target experience.
 
 Append `--help` at any command level for contextual guidance.
 
@@ -31,6 +31,8 @@ Later:
 ```
 
 ## 2. Bootstrap the VM
+
+For a new Ubuntu host with SSH password access, use `ripuhdev util bootstrap` and follow the prompts (local distribution required). For an existing authorised administrator key, use explicit flags:
 
 Minimal host:
 

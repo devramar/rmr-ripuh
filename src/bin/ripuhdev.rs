@@ -6,8 +6,8 @@ use ripuh::app::AppName;
 use ripuh::deploy_keys::DeployIdentityName;
 use ripuh::deployment::{ArtifactName, ReleaseId, artifact::inspect_artifact, sha256_file};
 use ripuh::dev::{
-    AdminAccess, DevPaths, HostProfileName, InitOptions, RemoteModules, RipuhDev,
-    create_admin_keypair, default_ssh_directory,
+    AdminAccess, AdminCredentials, DevPaths, HostProfile, HostProfileName, InitialAuth, InitOptions, RemoteModules, RipuhDev,
+    authorise_admin_key, create_admin_keypair, default_ssh_directory, inspect_bootstrap_package, probe_bootstrap, verify_bootstrap_key, verify_bootstrap_sudo,
 };
 use ripuh::edge::validate_email;
 use ripuh::util::command::ProcessCommandRunner;
@@ -62,7 +62,7 @@ enum RootCommand {
     reason = "W4.2a parses arguments for explicitly pending operations"
 )]
 enum UtilCommand {
-    /// Bootstrap with explicit flags; interactive password-first wizard pending W4.2c.
+    /// Guide a new Ubuntu server through SSH trust and installation, or use explicit flags.
     Bootstrap(BootstrapArgs),
     /// Generate an administrator Ed25519 SSH keypair.
     CreateCredentials {
@@ -82,7 +82,7 @@ enum UtilCommand {
 
 #[derive(Args, Debug)]
 struct BootstrapArgs {
-    /// Local server profile. Omit for the planned interactive wizard.
+    /// Local server profile. Omit to start the interactive wizard.
     profile: Option<String>,
     #[arg(long, requires = "profile")]
     host: Option<String>,
@@ -138,6 +138,7 @@ impl AdminArgs {
             identity: self.admin_identity,
             port: self.admin_port,
             no_stored_credentials: self.no_stored_credentials,
+            direct: false,
         }
     }
 }
@@ -479,10 +480,6 @@ fn run() -> ripuh::Result<()> {
             }
         }
         RootCommand::Util { command } => match command {
-            UtilCommand::Bootstrap(args) if args.profile.is_none() => pending(
-                "interactive bootstrap",
-                "W4.2c; use util bootstrap <profile> with explicit flags for now",
-            ),
             UtilCommand::Bootstrap(args) => with_dev(|dev| run_bootstrap(dev, args)),
             UtilCommand::CreateCredentials {
                 name,
@@ -598,10 +595,20 @@ fn with_dev<T>(
     operation(&dev)
 }
 
-fn run_bootstrap<R: ripuh::util::command::CommandRunner>(
-    dev: &RipuhDev<'_, R>,
+fn run_bootstrap(
+    dev: &RipuhDev<'_, ProcessCommandRunner>,
     args: BootstrapArgs,
 ) -> ripuh::Result<()> {
+    if args.profile.is_none() {
+        if args.non_interactive || args.admin.admin_user.is_some() || args.admin.admin_identity.is_some()
+            || args.admin.admin_ssh_host.is_some() || args.admin.admin_port.is_some()
+            || args.admin.no_stored_credentials || args.server_package.is_some()
+            || args.nginx || args.auto_tls || args.tls_email.is_some()
+            || args.skip_system_upgrade || args.port != 22 {
+            return Err(ripuh::RipuhError::Validation("explicit bootstrap flags require a profile name; run util bootstrap without arguments for the wizard".to_owned()));
+        }
+        return run_interactive_bootstrap(dev);
+    }
     let required = |value: Option<String>, flag: &str| {
         value.ok_or_else(|| {
             ripuh::RipuhError::Validation(format!("explicit bootstrap requires {flag}"))
@@ -630,6 +637,139 @@ fn run_bootstrap<R: ripuh::util::command::CommandRunner>(
         },
     )?;
     println!("{profile}: RIPUH host ready");
+    Ok(())
+}
+
+fn prompt_default(label: &str, default: &str) -> ripuh::Result<String> {
+    print!("{label} [{default}]: ");
+    io::stdout().flush()?;
+    let mut line = String::new();
+    if io::stdin().read_line(&mut line)? == 0 {
+        return Err(ripuh::RipuhError::Message("input cancelled".to_owned()));
+    }
+    let value = line.trim();
+    Ok(if value.is_empty() { default.to_owned() } else { value.to_owned() })
+}
+
+fn choose(label: &str, default: &str, available: &[&str]) -> ripuh::Result<String> {
+    loop {
+        let value = prompt_default(label, default)?;
+        if available.contains(&value.as_str()) {
+            return Ok(value);
+        }
+        println!("That option is unavailable. Select {}.", available.join(" or "));
+    }
+}
+
+fn existing_key() -> ripuh::Result<PathBuf> {
+    let path = PathBuf::from(prompt_line("Existing private key path (absolute or relative; no shell expansion)")?);
+    path.canonicalize().map_err(|error| ripuh::error::io_error(path, error))
+}
+
+fn public_path(private: &std::path::Path) -> PathBuf {
+    let mut public = private.as_os_str().to_owned();
+    public.push(".pub");
+    PathBuf::from(public)
+}
+
+fn run_interactive_bootstrap(dev: &RipuhDev<'_, ProcessCommandRunner>) -> ripuh::Result<()> {
+    if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
+        return Err(ripuh::RipuhError::Validation("interactive bootstrap requires a terminal; use util bootstrap <profile> with explicit flags for automation".to_owned()));
+    }
+    // Guided SSH and key creation use the same real OpenSSH process boundary as
+    // the explicit installer. OpenSSH prompts directly on the terminal.
+    let runner = ProcessCommandRunner;
+    println!("RIPUH Server Bootstrap\n----------------------");
+    let name = server_name(prompt_line("Server name")?)?;
+    if dev.paths().host_file(&name).exists() {
+        return Err(ripuh::RipuhError::Validation(format!("server profile '{name}' already exists; use explicit bootstrap to reinstall or select a new profile")));
+    }
+    let host = prompt_line("Hostname or IP")?;
+    let port = prompt_default("SSH port", "22")?.parse::<u16>().map_err(|_| ripuh::RipuhError::Validation("invalid SSH port".to_owned()))?;
+    let user = prompt_line("Administrator username")?;
+    let identity = DeployIdentityName::parse(prompt_default("Deployment identity", "default")?)?;
+    let mut profile = HostProfile::new(&name, host, port, &identity)?;
+    println!("Initial authentication:\n  1. Username and password\n  2. Existing SSH keypair\n  3. SSH agent");
+    let auth = match choose("Select", "1", &["1", "2", "3"])?.as_str() {
+        "1" => InitialAuth::Password,
+        "2" => InitialAuth::Key(existing_key()?),
+        _ => InitialAuth::Agent,
+    };
+    println!("Connecting to {}. Verify the SSH host fingerprint against the server console before accepting it.", profile.host);
+    let runtime = probe_bootstrap(&runner, &profile, &user, &auth)?;
+    profile.platform = Some(ripuh::platform::HostPlatform::Linux);
+    profile.runtime = Some(runtime.clone());
+    println!("Detected server: Ubuntu ({runtime})");
+    println!("Administrative keypair:\n  1. Generate new credentials\n  2. Use existing credentials");
+    let default = if matches!(&auth, InitialAuth::Key(_)) { "2" } else { "1" };
+    let generate = choose("Select", default, &["1", "2"])? == "1";
+    let mut generation = None;
+    let private = if generate {
+        let default_name = format!("{name}-admin");
+        let key_name = prompt_default("Credential name", &default_name)?;
+        HostProfileName::parse(key_name.clone())?;
+        let default_directory = default_ssh_directory()?;
+        let directory = PathBuf::from(prompt_default("Storage directory", &default_directory.to_string_lossy())?);
+        let private = directory.join(&key_name);
+        if private.exists() || public_path(&private).exists() {
+            return Err(ripuh::RipuhError::Validation("credential already exists; rerun bootstrap and select existing credentials to retry without regenerating keys".to_owned()));
+        }
+        let no_passphrase = !prompt_yes_no("Protect private key with a passphrase?", true)?;
+        generation = Some((key_name, directory, no_passphrase));
+        private
+    } else if let InitialAuth::Key(key) = &auth {
+        if prompt_yes_no("Reuse the initial administrator key?", true)? { key.clone() } else { existing_key()? }
+    } else {
+        existing_key()?
+    };
+    let already_authorised = matches!(&auth, InitialAuth::Key(key) if key == &private);
+    if !generate && !already_authorised && !public_path(&private).is_file() {
+        return Err(ripuh::RipuhError::Validation("existing administrator key requires its adjacent .pub file".to_owned()));
+    }
+    println!("RIPUH distribution:\n  1. Latest stable release (not yet implemented)\n  2. Specific release      (not yet implemented)\n  3. Local distribution package");
+    choose("Select", "3", &["3"])?;
+    let package = PathBuf::from(prompt_line("Package path")?);
+    let package = package.canonicalize().map_err(|error| ripuh::error::io_error(package, error))?;
+    let version = inspect_bootstrap_package(&package, &runtime)?;
+    let modules = resolve_modules(false, false, None, false)?;
+    let skip_system_upgrade = !prompt_yes_no("Upgrade system packages?", false)?;
+    let store = prompt_yes_no("Store administrator credential references?", true)?;
+    println!("\nServer bootstrap transaction:");
+    println!("  Server:        {name}\n  Address:       {}:{}\n  Administrator: {user}\n  Runtime:       {runtime}\n  Distribution:  RIPUH {version} ({})\n  Admin key:     {}\n  Deploy key:    {identity}\n  Edge:          {}\n  Auto TLS:      {}\n  Upgrade:       {}\n  Store refs:    {}", profile.host, profile.port, package.display(), private.display(), modules.nginx, modules.auto_tls, !skip_system_upgrade, store);
+    if let Some(email) = &modules.tls_email { println!("  ACME email:    {email}"); }
+    if !already_authorised { println!("  Authorise administrator public key: yes"); }
+    println!("Host trust may already have been recorded by OpenSSH; no installation or key authorisation has occurred.");
+    if !prompt_yes_no("Confirm:\n", false)? {
+        println!("Bootstrap cancelled. No server installation or key authorisation performed.");
+        return Ok(());
+    }
+    let private = if let Some((key_name, directory, no_passphrase)) = generation {
+        let (private, _) = create_admin_keypair(&runner, &key_name, &directory, no_passphrase)?;
+        println!("Administrator key created: {}", private.display());
+        private
+    } else { private };
+    let result = (|| -> ripuh::Result<()> {
+        if !already_authorised {
+            println!("Authorising administrator public key (initial authentication may prompt again)...");
+            authorise_admin_key(&runner, &profile, &user, &auth, &public_path(&private))?;
+        }
+        println!("Verifying independent administrator key authentication...");
+        verify_bootstrap_key(&runner, &profile, &user, &private)?;
+        println!("Verifying administrator sudo access...");
+        verify_bootstrap_sudo(&runner, &profile, &user, &private)?;
+        if store {
+            profile.credentials.admin = Some(AdminCredentials { user: user.clone(), identity: private.clone() });
+        }
+        let admin = AdminAccess { user: Some(user), identity: Some(private.clone()), direct: true, ..Default::default() };
+        println!("Installing RIPUH; SSH passphrase and sudo prompts may follow...");
+        dev.init_prepared(profile, &admin, InitOptions { server_package: Some(&package), skip_system_upgrade, modules })?;
+        Ok(())
+    })();
+    if result.is_err() {
+        eprintln!("Bootstrap did not complete. Keep the administrator key at {} and retry with existing credentials. Any remote public-key authorisation or partial installation is retained; no new ready profile was published.", private.display());
+    }
+    result?;
+    println!("{name}: RIPUH host ready");
     Ok(())
 }
 
@@ -706,6 +846,7 @@ fn run_server<R: ripuh::util::command::CommandRunner>(
             println!("Host:             {}:{}", profile.host, profile.port);
             println!("Deploy user:      {}", profile.deploy_user);
             println!("Default identity: {}", profile.default_identity);
+            println!("Runtime:          {}", profile.runtime.as_deref().unwrap_or("unknown"));
             println!(
                 "Platform:         {}",
                 profile

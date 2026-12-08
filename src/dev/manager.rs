@@ -23,6 +23,8 @@ pub struct AdminAccess {
     pub identity: Option<PathBuf>,
     pub port: Option<u16>,
     pub no_stored_credentials: bool,
+    /// Guided bootstrap uses a direct endpoint and pinned host trust.
+    pub direct: bool,
 }
 
 impl AdminAccess {
@@ -74,6 +76,7 @@ impl AdminAccess {
     }
 
     fn with_identity(&self, spec: CommandSpec) -> CommandSpec {
+        let spec = if self.direct { super::bootstrap::direct_ssh(spec, false) } else { spec };
         match &self.identity {
             Some(key) => spec.arg("-i").arg(key.as_os_str()).args([
                 "-o",
@@ -207,6 +210,9 @@ impl<'a, R: CommandRunner> RipuhDev<'a, R> {
             HostPlatform::parse_probe(&windows.stdout_string())?
         };
 
+        if profile.platform != Some(platform) {
+            profile.runtime = None;
+        }
         profile.platform = Some(platform);
         self.registry.save(&profile)?;
         Ok(platform)
@@ -349,9 +355,8 @@ impl<'a, R: CommandRunner> RipuhDev<'a, R> {
         port: u16,
         identity: &DeployIdentityName,
         admin: &AdminAccess,
-        mut options: InitOptions<'_>,
+        options: InitOptions<'_>,
     ) -> Result<()> {
-        options.modules = options.modules.validated()?;
         let mut profile = if self.paths.host_file(name).exists() {
             let profile = self.registry.load(name)?;
             if profile.host != host || profile.port != port {
@@ -365,13 +370,28 @@ impl<'a, R: CommandRunner> RipuhDev<'a, R> {
             HostProfile::new(name, host, port, identity)?
         };
 
-        let admin = &admin.resolve(&profile)?;
         profile.default_identity = identity.as_str().to_owned();
-        self.registry.save(&profile)?;
-        self.ensure_identity(name, identity)?;
+        self.init_prepared(profile, admin, options)
+    }
+
+    /// Install using an in-memory profile. Only publish after restricted access succeeds.
+    pub fn init_prepared(&self, profile: HostProfile, admin: &AdminAccess, mut options: InitOptions<'_>) -> Result<()> {
+        profile.validate()?;
+        options.modules = options.modules.validated()?;
+        let name = HostProfileName::parse(profile.name.clone())?;
+        let identity = profile.default_identity()?;
+        if self.paths.host_file(&name).exists() {
+            let existing = self.registry.load(&name)?;
+            if existing.host != profile.host || existing.port != profile.port {
+                return Err(RipuhError::Validation(format!("existing profile '{name}' points to a different endpoint")));
+            }
+        }
+        let admin = admin.resolve(&profile)?;
         let package = self.resolve_server_package(options.server_package)?;
-        self.bootstrap_remote(name, &profile, identity, admin, &package, &options)?;
-        self.test(name, Some(identity))
+        self.ensure_identity(&name, &identity)?;
+        self.bootstrap_remote(&name, &profile, &identity, &admin, &package, &options)?;
+        self.test_profile(&profile, &identity, admin.direct)?;
+        self.registry.save(&profile)
     }
 
     pub fn authorise(
@@ -430,11 +450,17 @@ impl<'a, R: CommandRunner> RipuhDev<'a, R> {
     ) -> Result<()> {
         let profile = self.registry.load(host)?;
         let identity = resolve_identity(&profile, identity)?;
-        let key = self.paths.private_key(host, &identity);
-        verify_private_key_permissions(&key)?;
+        self.test_profile(&profile, &identity, false)
+    }
 
+    fn test_profile(&self, profile: &HostProfile, identity: &DeployIdentityName, direct: bool) -> Result<()> {
+        let host = HostProfileName::parse(profile.name.clone())?;
+        let key = self.paths.private_key(&host, identity);
+        verify_private_key_permissions(&key)?;
         let target = ssh_target(&profile.deploy_user, &profile.host);
-        let spec = CommandSpec::new("sftp")
+        let spec = CommandSpec::new("sftp");
+        let spec = if direct { super::bootstrap::direct_ssh(spec, false) } else { spec };
+        let spec = spec
             .arg("-q")
             .arg("-P")
             .arg(profile.port.to_string())
@@ -646,7 +672,9 @@ impl<'a, R: CommandRunner> RipuhDev<'a, R> {
             self.admin_command(profile, admin, &command, true)
         })();
 
-        let _ = self.admin_command(profile, admin, &format!("rm -rf {remote_tmp}"), false);
+        if let Err(error) = self.admin_command(profile, admin, &format!("rm -rf {remote_tmp}"), false) {
+            eprintln!("warning: remote bootstrap cleanup failed for {remote_tmp}: {error}");
+        }
         result
     }
 
@@ -708,7 +736,7 @@ impl<'a, R: CommandRunner> RipuhDev<'a, R> {
     }
 }
 
-fn reject_ssh_transport_failure(output: &crate::util::command::CommandOutput) -> Result<()> {
+pub(super) fn reject_ssh_transport_failure(output: &crate::util::command::CommandOutput) -> Result<()> {
     if output.code == Some(255) {
         let stderr = output.stderr_string();
         let message = if stderr.contains("Permission denied") {
@@ -771,7 +799,7 @@ fn collect_server_packages(root: &Path, depth: u8, out: &mut Vec<PathBuf>) {
     }
 }
 
-fn sha256_file(path: &Path) -> Result<String> {
+pub(super) fn sha256_file(path: &Path) -> Result<String> {
     let mut file = fs::File::open(path).map_err(|err| io_error(path, err))?;
     let mut hasher = Sha256::new();
     let mut buffer = [0u8; 1024 * 1024];

@@ -55,3 +55,10 @@ RIPUH 1.0 establishes the supported Ubuntu small-host deployment platform.
 - Private Linux passwd homes and Windows native profile/known-folder verification replace the custom app data variable.
 - Explicit release directory permissions prevent restrictive updater umasks from blocking execution.
 - Runtime acceptance probe, two-account isolation procedure and updated disposable Ubuntu acceptance checks. Developer and native acceptance pending.
+
+## W4.2c — guided workstation bootstrap (unreleased beta)
+
+- Password-first guided Ubuntu bootstrap with OpenSSH host trust, optional existing key or agent authentication and key/sudo verification.
+- Local package manifest/runtime/checksum preflight, disabled remote download choices and explicit transaction confirmation.
+- Delayed profile publication until restricted SFTP verification; optional cached runtime and administrator references.
+- Updated offline machine-setup guide; explicit flag-based bootstrap preserved.

@@ -70,6 +70,8 @@ pub struct HostProfile {
     pub default_identity: String,
     #[serde(default)]
     pub platform: Option<HostPlatform>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runtime: Option<String>,
     #[serde(default, skip_serializing_if = "Credentials::is_empty")]
     pub credentials: Credentials,
 }
@@ -97,6 +99,7 @@ impl HostProfile {
             deploy_user: default_deploy_user(),
             default_identity: identity.as_str().to_owned(),
             platform: None,
+            runtime: None,
             credentials: Credentials::default(),
         };
         profile.validate()?;
@@ -119,6 +122,13 @@ impl HostProfile {
         }
         validate_host(&self.host)?;
         validate_ssh_user(&self.deploy_user)?;
+        if let Some(runtime) = &self.runtime {
+            let valid = matches!(runtime.as_str(), "linux-x64" | "linux-arm64" | "windows-x64")
+                && self.platform.is_some_and(|platform| runtime.starts_with(platform.as_str()));
+            if !valid {
+                return Err(RipuhError::Validation("cached runtime does not match the host platform".to_owned()));
+            }
+        }
         if let Some(admin) = &self.credentials.admin {
             validate_ssh_user(&admin.user)?;
             if !admin.identity.is_absolute() {

@@ -6,13 +6,13 @@ ARCH_NODE:Developer Workstation
 
 W4.2b resolves stored administrator references first, then applies invocation-local overrides. `--no-stored-credentials` bypasses saved references; an explicit SSH alias also bypasses them to prevent sending a stored key to a different endpoint. Explicit private keys select public-key authentication with IdentitiesOnly; OpenSSH retains host-key verification and its own configuration. Routine uploads use the low-privilege `deploy` account.
 
-The CLI has explicit pending commands for later workstation milestones. `util create-credentials` delegates Ed25519 generation and passphrase entry to OpenSSH; `credentials store/show/forget` manage only references, and forgetting never deletes or revokes keys. The password-first wizard and general remote administration transport are still pending.
+The CLI has explicit pending commands for later workstation milestones. `util create-credentials` delegates Ed25519 generation and passphrase entry to OpenSSH; `credentials store/show/forget` manage only references, and forgetting never deletes or revokes keys. The password-first Ubuntu wizard is implemented in W4.2c; general remote administration transport is still pending.
 
 ## Trust establishment
 
 A local deployment identity is an independent SSH keypair. Its private key remains beneath the current user's RIPUH configuration root; only the public half is registered on the VM. Multiple developers authorise separate keys rather than copying one private deployment key between machines.
 
-`ripuhdev util bootstrap` combines local identity creation, administrator transport, server-package upload, remote `INSTALL`, optional edge-module selection, and a final restricted-SFTP connection test. Interactive use may prompt for Nginx/automatic TLS; automation uses explicit flags.
+`ripuhdev util bootstrap` combines local identity creation, administrator transport, server-package upload, remote `INSTALL`, optional edge-module selection, and a final restricted-SFTP connection test. Guided use probes Ubuntu and architecture before confirmation, then authorises and verifies a chosen administrative key and sudo. OpenSSH handles password and passphrase prompts and records host trust; the direct wizard bypasses SSH config aliases and rejects changed host keys. Only trusted local distribution packages are currently selectable. A new profile is committed after the restricted SFTP test; failed attempts retain local keys and partial remote changes for retry. Automation uses explicit flags.
 
 ## Routine deployment
 
