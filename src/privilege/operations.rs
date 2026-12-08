@@ -96,6 +96,10 @@ impl<'a, R: CommandRunner> PrivilegedOperations<'a, R> {
         if environment.is_some() && config.environment_file.exists() {
             return Err(RipuhError::Validation("environment file already exists; refusing to overwrite retained data".into()));
         }
+        if config.environment_file.exists() {
+            let text = fs::read_to_string(&config.environment_file).map_err(|e| io_error(&config.environment_file, e))?;
+            crate::app::validate_environment_input(&text)?;
+        }
         let unit_existed = unit_path.exists();
         let home_existed = home.exists();
         let mut account_created = false;

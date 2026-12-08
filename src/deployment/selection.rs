@@ -54,9 +54,19 @@ impl SelectionPins {
         let mut pins = Self::load(app)?;
         let current = ReleaseStore::current_release(app)?;
         if pins.releases.is_empty() {
-            let invocation = current.as_ref().and_then(|id| services.observe_selected_invocation(app, id).ok().flatten());
-            pins.observed_release = current.as_ref().map(ToString::to_string);
-            pins.invocation = invocation;
+            let recorded = services.invocation_id(app).ok().flatten().and_then(|invocation| {
+                let release = super::execution::bound_release(app, &invocation).ok().flatten()?;
+                Some((release, invocation))
+            });
+            if let Some((id, invocation)) = recorded {
+                if !pins.protects(&id) { pins.releases.push(id.to_string()); }
+                pins.observed_release = Some(id.to_string());
+                pins.invocation = Some(invocation);
+            } else {
+                let invocation = current.as_ref().and_then(|id| services.observe_selected_invocation(app, id).ok().flatten());
+                pins.observed_release = current.as_ref().map(ToString::to_string);
+                pins.invocation = invocation;
+            }
         }
         for id in current.iter().chain(std::iter::once(target)) {
             if !pins.protects(id) { pins.releases.push(id.to_string()); }
@@ -83,7 +93,7 @@ impl SelectionPins {
         let pins = Self::load(app)?;
         if !pins.releases.is_empty() {
             let running = services.status(app).ok().map(|status| pins.running(app, services, &status, selected));
-            if let Some(RunningVersion::Inferred(id)) = running { return Ok(Some(id)); }
+            if let Some(RunningVersion::Inferred(id) | RunningVersion::Recorded(id)) = running { return Ok(Some(id)); }
         }
         Ok(selected.cloned())
     }
@@ -95,6 +105,13 @@ impl SelectionPins {
             } else { RunningVersion::Unknown };
         }
         if status.active_state != "active" { return RunningVersion::Unknown; }
+        if let Some(invocation) = services.invocation_id(app).ok().flatten() {
+            if let Ok(Some(id)) = super::execution::bound_release(app, &invocation) {
+                if services.invocation_id(app).ok().flatten().as_ref() == Some(&invocation) {
+                    return RunningVersion::Recorded(id);
+                }
+            }
+        }
         if self.releases.is_empty() {
             return selected.cloned().map_or(RunningVersion::Unknown, RunningVersion::Inferred);
         }
@@ -111,36 +128,52 @@ pub enum RunningVersion {
     Stopped,
     Unknown,
     Inferred(ReleaseId),
+    Recorded(ReleaseId),
 }
 
-/// Read-only report. Native execution outcomes are a separate W4.2h concern.
+/// Read-only report of selected release, native identity and last execution outcome.
 pub fn print_versions<S: ServiceManager>(app: &AppConfig, services: &S, previous: Option<&str>, list: bool) -> Result<()> {
     let selected = ReleaseStore::current_release(app)?;
     let pins = SelectionPins::load(app)?;
     let status = services.status(app)?;
     let running = pins.running(app, services, &status, selected.as_ref());
     println!("Selected release: {}", selected.as_ref().map_or("-", ReleaseId::as_str));
-    println!("Running release:  {}", match &running { RunningVersion::Stopped => "-", RunningVersion::Unknown => "unknown", RunningVersion::Inferred(id) => id.as_str() });
+    println!("Running release:  {}", match &running { RunningVersion::Stopped => "-", RunningVersion::Unknown => "unknown", RunningVersion::Inferred(id) | RunningVersion::Recorded(id) => id.as_str() });
     if matches!(&running, RunningVersion::Inferred(_)) { println!("Running identity: inferred from native service state"); }
+    if matches!(&running, RunningVersion::Recorded(_)) { println!("Running identity: recorded native invocation"); }
     println!("Pending restart:  {}", match &running {
         RunningVersion::Stopped => "no (service stopped)",
         RunningVersion::Unknown => "unknown",
-        RunningVersion::Inferred(id) if Some(id) == selected.as_ref() => "no",
-        RunningVersion::Inferred(_) => "yes",
+        RunningVersion::Inferred(id) | RunningVersion::Recorded(id) if Some(id) == selected.as_ref() => "no",
+        RunningVersion::Inferred(_) | RunningVersion::Recorded(_) => "yes",
     });
     if list {
         let releases = ReleaseStore::list(app)?;
         if releases.is_empty() { println!("\nNo releases installed."); return Ok(()); }
         let width = releases.iter().map(|release| release.id.as_str().len()).max().unwrap_or(7).max(7);
-        println!("\n{:<width$}  STATE", "VERSION");
+        println!("\n{:<width$}  {:<38}  {:<16}  EXIT CODE", "VERSION", "STATE", "LAST RUN STATUS");
         for release in releases {
             let mut labels = Vec::new();
             if release.current { labels.push("selected"); }
-            if matches!(&running, RunningVersion::Inferred(id) if id == &release.id) { labels.push("running"); }
+            if matches!(&running, RunningVersion::Inferred(id) | RunningVersion::Recorded(id) if id == &release.id) { labels.push("running"); }
             if previous == Some(release.id.as_str()) { labels.push("previous"); }
             if pins.protects(&release.id) { labels.push("protected"); }
             if labels.is_empty() { labels.push("installed"); }
-            println!("{:<width$}  {}", release.id.as_str(), labels.join(", "));
+            use super::execution::{self, Outcome};
+            let record = match execution::last(app, &release.id) {
+                Ok(record) => record,
+                Err(error) => {
+                    eprintln!("warning: {} execution history unavailable: {error}", release.id);
+                    None
+                }
+            };
+            let mut outcome = record.as_ref().map_or(Outcome::Unknown, |r| r.outcome);
+            // A stale begin record (e.g. power loss) must not claim execution is live.
+            if outcome == Outcome::Running && !matches!(&running, RunningVersion::Recorded(id) if id == &release.id) {
+                outcome = Outcome::Unknown;
+            }
+            let exit = record.as_ref().and_then(|r| r.exit_code).map_or_else(|| "-".into(), |c| c.to_string());
+            println!("{:<width$}  {:<38}  {:<16}  {}", release.id.as_str(), labels.join(", "), outcome.label(), exit);
         }
     }
     Ok(())

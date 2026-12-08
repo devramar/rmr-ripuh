@@ -3,6 +3,7 @@
 pub mod activation;
 pub mod artifact;
 pub mod engine;
+pub mod execution;
 pub mod history;
 pub mod release;
 pub mod state;

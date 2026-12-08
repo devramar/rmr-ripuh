@@ -37,6 +37,11 @@ fn environment_validation_never_echoes_values() {
     assert!(validate_environment_input("A=one\nA=secret-fixture\n").unwrap_err().to_string().contains("duplicate"));
     assert!(!validate_environment_input("A=one\nA=secret-fixture\n").unwrap_err().to_string().contains("secret-fixture"));
     assert!(validate_environment_input("not-an-assignment").is_err());
+    for key in ["LD_PRELOAD", "LD_LIBRARY_PATH", "GLIBC_TUNABLES", "INVOCATION_ID", "EXIT_STATUS"] {
+        let error = validate_environment_input(&format!("{key}=secret-fixture\n")).unwrap_err().to_string();
+        assert!(error.contains("reserved"));
+        assert!(!error.contains("secret-fixture"));
+    }
 }
 
 #[test]

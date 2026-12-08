@@ -1,6 +1,6 @@
 # RIPUH 1.0 quickstart — W4.2c transition
 
-This guide describes the W4.2 workstation workflow through explicit version selection (W4.2g). Application-level health probes were retired in W4.2e; native execution history remains W4.2h.
+This guide describes the W4.2 workstation workflow through Linux native execution history (W4.2h). Application-level health probes were retired in W4.2e.
 
 Append `--help` at any command level for contextual guidance.
 
@@ -303,4 +303,4 @@ ripuhdev my-server my-api version list
 ripuhdev my-server my-api version set 1.0.0 --restart-now
 ```
 
-Bootstrap, service creation, transparent uploads, status and version selection are implemented; native execution history remains W4.2h.
+Bootstrap, service creation, transparent uploads, status and version selection are implemented; Linux version listings include native execution history; Windows trusted recording remains pending.

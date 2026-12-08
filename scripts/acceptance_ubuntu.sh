@@ -49,6 +49,11 @@ esac
 
 work="$(mktemp -d /tmp/ripuh-acceptance.XXXXXX)"
 cleanup() {
+  if [[ -n "${probe_dropin:-}" && -f "$probe_dropin" ]]; then
+    rm -f "$probe_dropin"
+    rmdir "$(dirname "$probe_dropin")" || true
+    systemctl daemon-reload || true
+  fi
   rm -rf "$work"
 }
 trap cleanup EXIT
@@ -67,6 +72,13 @@ printf '%s\n' "$PWD" > "$HOME/.config/ripuh-acceptance/cwd"
 printf 'started\n' >> "$HOME/.config/ripuh-acceptance/starts"
 exec sleep infinity
 EOF
+  if [[ "${2:-}" == "fail" ]]; then
+    cat > "$dir/acceptance-app" <<'EOF'
+#!/usr/bin/env bash
+sleep 3
+exit 7
+EOF
+  fi
   chmod 0755 "$dir/acceptance-app"
   cat > "$dir/artifact.json" <<EOF
 {
@@ -164,8 +176,41 @@ current="$(cat /opt/ripuh/apps/acceptance-app/active-release)"
 }
 
 wait_for_probe "$version_one" 3
+# The stop callback must attribute the old process to version_two, not the
+# already changed activation marker. The running process remains the app PID.
+ripuh acceptance-app version current | grep -F 'Running identity: recorded native invocation'
+ripuh acceptance-app version list > "$work/execution-versions.txt"
+grep -E "^$version_one[[:space:]].*Running[[:space:]]+-[[:space:]]*$" "$work/execution-versions.txt"
+grep -E "^$version_two[[:space:]].*Stopped[[:space:]]+-[[:space:]]*$" "$work/execution-versions.txt"
+# The application cannot forge execution data or its launch binding.
+if runuser -u ripuh-acceptance-app -- test -w /opt/ripuh/apps/acceptance-app/execution-current.json ||
+   runuser -u ripuh-acceptance-app -- test -w "/opt/ripuh/apps/acceptance-app/execution-history/$version_one.json"; then
+  echo "Application can modify trusted execution metadata" >&2
+  exit 1
+fi
 [[ "$(stat -c %a "$home")" == 700 ]]
 [[ ! -e /opt/ripuh/apps/acceptance-app/releases/$version_one/must-not-write ]]
+
+# Disable automatic restart for the deliberate failure probe only, so its
+# completed outcome remains observable instead of being replaced by a new run.
+version_three="2099-01-01_0003"
+artifact_three="$(make_artifact "$version_three" fail)"
+probe_dropin=/etc/systemd/system/ripuh-acceptance-app.service.d/99-ripuh-acceptance.conf
+mkdir -p "$(dirname "$probe_dropin")"
+printf '[Service]\nRestart=no\n' > "$probe_dropin"
+systemctl daemon-reload
+ripuh acceptance-app deploy "$artifact_three" --checksum "$artifact_three.sha256"
+for attempt in {1..30}; do
+  ripuh acceptance-app version list > "$work/execution-versions.txt"
+  if grep -E "^$version_three[[:space:]].*Failed[[:space:]]+7[[:space:]]*$" "$work/execution-versions.txt"; then break; fi
+  sleep 1
+done
+grep -E "^$version_three[[:space:]].*Failed[[:space:]]+7[[:space:]]*$" "$work/execution-versions.txt"
+rm -f "$probe_dropin"
+rmdir "$(dirname "$probe_dropin")" || true
+systemctl daemon-reload
+ripuh acceptance-app version set "$version_one" --restart-now
+wait_for_probe "$version_one" 4
 
 echo "[5/8] Removing only the control plane"
 ripuh uninstall

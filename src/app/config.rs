@@ -145,6 +145,18 @@ pub struct RegistrationWithEnvironment {
     pub environment: String,
 }
 
+// Systemd applies EnvironmentFile to privileged execution callbacks too. Keep
+// native result variables authoritative and strip loader/code-injection options
+// from the service environment. Apps needing those options can set them in their
+// own unprivileged entrypoint. The environment file remains administrator-owned.
+pub(crate) const CALLBACK_UNSET_ENV: &[&str] = &[
+    "LD_PRELOAD", "LD_LIBRARY_PATH", "LD_AUDIT", "LD_DEBUG", "LD_DEBUG_OUTPUT",
+    "LD_PROFILE", "LD_PROFILE_OUTPUT", "LD_ORIGIN_PATH", "LD_TRACE_LOADED_OBJECTS",
+    "LD_SHOW_AUXV", "LD_BIND_NOT", "LD_BIND_NOW", "LD_DYNAMIC_WEAK", "LD_HWCAP_MASK",
+    "LD_USE_LOAD_BIAS", "LD_VERBOSE", "LD_WARN", "LD_ASSUME_KERNEL", "LD_PREFER_MAP_32BIT_EXEC",
+    "GLIBC_TUNABLES", "GCONV_PATH", "LOCPATH", "NLSPATH", "MALLOC_TRACE",
+];
+
 /// Validate the portable single-line subset of native environment file syntax.
 /// Diagnostics never contain environment values.
 pub fn validate_environment_input(text: &str) -> Result<()> {
@@ -161,6 +173,9 @@ pub fn validate_environment_input(text: &str) -> Result<()> {
         let (key, _) = line.split_once('=').ok_or_else(|| RipuhError::Validation(format!("expected KEY=VALUE in environment line {}", index + 1)))?;
         if key.is_empty() || !key.bytes().next().is_some_and(|ch| ch.is_ascii_alphabetic() || ch == b'_') || !key.bytes().all(|ch| ch.is_ascii_alphanumeric() || ch == b'_') || !keys.insert(key) {
             return Err(RipuhError::Validation(format!("invalid or duplicate environment key at line {}", index + 1)));
+        }
+        if key.starts_with("LD_") || CALLBACK_UNSET_ENV.contains(&key) || matches!(key, "INVOCATION_ID" | "SERVICE_RESULT" | "EXIT_CODE" | "EXIT_STATUS") {
+            return Err(RipuhError::Validation(format!("reserved execution environment key at line {}; set app-specific loader options in the unprivileged entrypoint", index + 1)));
         }
     }
     Ok(())

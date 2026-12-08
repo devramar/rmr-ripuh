@@ -96,7 +96,9 @@ fn generated_unit_is_hardened_and_uses_launcher() {
     let unit = SystemdUnitRenderer::render(&config);
     assert!(unit.contains("NoNewPrivileges=true"));
     assert!(unit.contains("PrivateTmp=true"));
-    assert!(unit.contains("ExecStart=/usr/lib/ripuh/ripuh-host app test-app"));
+    assert!(unit.contains("ExecStart=/usr/lib/ripuh/ripuh-host app-tracked test-app"));
+    assert!(unit.contains("ExecStartPre=!/usr/lib/ripuh/ripuh-host run-begin test-app"));
+    assert!(unit.contains("ExecStopPost=-!/usr/lib/ripuh/ripuh-host run-end test-app"));
     assert!(unit.contains("User=ripuh-test-app"));
 }
 
@@ -275,7 +277,9 @@ fn privileged_install_orchestration_is_fake_backed_and_isolated() {
 
     let unit = fs::read_to_string(paths.systemd_unit_dir.join("ripuh-test-app.service")).unwrap();
     assert!(unit.contains("ExecStart="));
-    assert!(unit.contains("ExecStart=/usr/lib/ripuh/ripuh-host app test-app"));
+    assert!(unit.contains("ExecStart=/usr/lib/ripuh/ripuh-host app-tracked test-app"));
+    assert!(unit.contains("ExecStartPre=!/usr/lib/ripuh/ripuh-host run-begin test-app"));
+    assert!(unit.contains("ExecStopPost=-!/usr/lib/ripuh/ripuh-host run-end test-app"));
 }
 
 #[test]

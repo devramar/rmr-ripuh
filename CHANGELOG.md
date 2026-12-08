@@ -84,3 +84,9 @@ RIPUH 1.0 establishes the supported Ubuntu small-host deployment platform.
 - Preserve existing canonical bytes and source archive/checksum; private temporary snapshots and ready-last restricted uploads.
 - Validate target rather than workstation runtime; check gzip completion and reject archive path/type/collision errors.
 - Developer and native verification pending.
+
+## W4.2g–h (development)
+
+- Explicit version selection validated by the developer on the Ubuntu VM.
+- Linux native invocation binding, last-run status and exit-code reporting; bounded root-controlled summaries and owned-unit upgrade without forced restart.
+- No application probes or sudo configuration changes. Trusted Windows history remains outstanding.

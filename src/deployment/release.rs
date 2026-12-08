@@ -148,6 +148,9 @@ impl ReleaseStore {
             #[cfg(windows)]
             crate::platform::windows::administration::ordinary_tree(&release.path)?;
             fs::remove_dir_all(&release.path).map_err(|error| io_error(&release.path, error))?;
+            if let Err(error) = super::execution::forget(app, &release.id) {
+                eprintln!("warning: unable to remove execution summary: {error}");
+            }
             removed.push(release.id);
         }
 

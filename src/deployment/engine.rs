@@ -284,7 +284,13 @@ where
             ensure_executable(&executable)?;
 
             self.phase(history, DeploymentPhase::Installing, context, None);
-            ReleaseStore::install_staged(app, &artifact_name.release, &staging)
+            let installed = ReleaseStore::install_staged(app, &artifact_name.release, &staging)?;
+            if self.paths.platform == crate::platform::HostPlatform::Linux {
+                if let Err(error) = super::execution::installed(app, &artifact_name.release) {
+                    eprintln!("warning: unable to initialize execution summary: {error}");
+                }
+            }
+            Ok(installed)
         })();
 
         match prepared {

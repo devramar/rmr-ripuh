@@ -1,6 +1,6 @@
 # Explicit version management — W4.2g
 
-Status: implementation supplied; compilation, regression tests and native acceptance pending. Install matching updated server and workstation binaries. Windows local commands are supported by the new broker operation; remote Windows administration remains gated on W6.
+Status: W4.2g developer validation passed. Install matching updated server and workstation binaries. Windows local commands are supported by the new broker operation; remote Windows administration remains gated on W6.
 
 ```bash
 ripuhdev my-server my-api version list
@@ -21,7 +21,7 @@ A native failure during immediate activation restores the prior observed running
 
 ## Running identity and protection
 
-W4.2g does not introduce a new process wrapper. Linux uses native service state and, before a selection change, records systemd's InvocationID when the service's main PID is observed in its currently selected release directory. A stable matching native invocation permits an inferred running release after deferred selection. A process that changes working directory before observation, a racing/unobserved native restart, an unavailable `/proc` observation or a platform with no reliable invocation observation results in `unknown`, not a claim that the selected version is running. A stopped service reports no running release. With no pending protection record, a native active service is inferred to use the current marker under the managed launch contract. Exact launch and exit attribution are W4.2h work.
+W4.2g does not introduce a new process wrapper. Linux uses native service state and, before a selection change, records systemd's InvocationID when the service's main PID is observed in its currently selected release directory. A stable matching native invocation permits an inferred running release after deferred selection. A process that changes working directory before observation, a racing/unobserved native restart, an unavailable `/proc` observation or a platform with no reliable invocation observation results in `unknown`, not a claim that the selected version is running. A stopped service reports no running release. With no pending protection record, a native active service is inferred to use the current marker under the managed launch contract. W4.2h adds exact Linux invocation binding and exit attribution; see [Execution history](execution-history.md).
 
 `selection-pins.json` is a root-controlled record beside `active-release` and outside release directories and application-owned homes. Before any engine-driven marker replacement, the old and new versions are recorded. Multiple deferred selections accumulate possible live versions, including across workstation disconnections and server reboots. A managed successful native restart/stop clears the protection record. Mere time, a PID change or an unobserved native automatic restart does not clear it. Unreadable/corrupt protection state blocks prune and selection. Failed transactions preserve protection if recovery cannot be established. This deliberately favours excess retention over deleting potentially running files; it is not a power-loss-durable transaction journal.
 
@@ -29,4 +29,4 @@ Explicit prune protects selected, previous/recovery and pinned releases. Automat
 
 ## Verification
 
-`cargo test --test workstation_w4_2g` covers deferred selection, retention below protected count, changed invocation, failed immediate activation, failed recovery, missing releases/entrypoints, first activation failure, corrupt records, busy locks and stopped services. `workstation_w4_2d` exercises typed SSH commands. The disposable Ubuntu acceptance script now selects an older release without changing PID, checks the version report, prunes, then activates it. Native tests must run against rebuilt packages. Exit codes and per-release last-run status are deliberately not part of this increment.
+`cargo test --test workstation_w4_2g` covers deferred selection, retention below protected count, changed invocation, failed immediate activation, failed recovery, missing releases/entrypoints, first activation failure, corrupt records, busy locks and stopped services. `workstation_w4_2d` exercises typed SSH commands. The disposable Ubuntu acceptance script now selects an older release without changing PID, checks the version report, prunes, then activates it. Native tests must run against rebuilt packages. W4.2h adds per-release last-run status and exit codes on Linux.

@@ -385,7 +385,7 @@ enum ConfigCommand {
     reason = "W4.2a parses arguments for explicitly pending operations"
 )]
 enum VersionCommand {
-    /// List retained releases (execution history pending W4.2h).
+    /// List retained releases and recorded native execution outcomes.
     List(AdminArgs),
     /// Show selected and running releases.
     Current(AdminArgs),
