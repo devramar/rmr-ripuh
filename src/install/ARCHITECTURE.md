@@ -24,7 +24,7 @@ Bootstrap installs operator/privileged binaries into root-owned production paths
 
 ARCH_REFERENCE:Developer Workstation
 
-`ripuhdev init` is the normal remote caller, transporting the server package and one public deployment key through ephemeral administrator SSH access and selecting optional modules when requested.
+`ripuhdev util bootstrap` is the normal remote caller, transporting the server package and one public deployment key through ephemeral administrator SSH access and selecting optional modules when requested.
 
 ARCH_REFERENCE:Deployment Identities
 

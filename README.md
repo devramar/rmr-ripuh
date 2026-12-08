@@ -120,7 +120,7 @@ From a Windows server distribution, run an elevated PowerShell session or simply
 
 The script elevates through UAC when necessary and delegates host mutation to `ripuh.exe install`. W2 adds application SCM services; W3 installs and starts the `Ripuh.Host` privileged broker; W4 adds manual deployment, rollback and persistent per-app data using the shared deployment engine. Automatic ingress and Caddy are intentionally not claimed yet. See [`docs/windows-support.md`](docs/windows-support.md).
 
-`ripuhdev host probe <profile> ...` can already detect and cache whether a configured administrator SSH endpoint is Linux or Windows; fully platform-blind Windows `ripuhdev init` arrives with the restricted OpenSSH deployment flow in W6.
+`ripuhdev <profile> status --probe ...` can already detect and cache whether a configured administrator SSH endpoint is Linux or Windows; fully platform-blind Windows `ripuhdev util bootstrap` arrives with the restricted OpenSSH deployment flow in W6.
 
 ## Install `ripuhdev` from source
 
@@ -156,17 +156,17 @@ A packaged `dist/ripuhdev/.../` folder contains the same three scripts beside it
 With an existing Ubuntu administrator connection:
 
 ```bash
-ripuhdev init sportsfix-prod \
+ripuhdev util bootstrap sportsfix-prod \
   --host api-vm.example.com \
   --identity devramar \
   --admin-user usr-ramar \
   --admin-identity ~/.ssh/azure-admin.pem
 ```
 
-When interactive, `ripuhdev init` also asks whether the host should receive RIPUH-managed Nginx and automatic TLS. Automation can be explicit:
+When interactive, `ripuhdev util bootstrap` also asks whether the host should receive RIPUH-managed Nginx and automatic TLS. Automation can be explicit:
 
 ```bash
-ripuhdev init sportsfix-prod \
+ripuhdev util bootstrap sportsfix-prod \
   --host api-vm.example.com \
   --identity devramar \
   --admin-user usr-ramar \
@@ -184,7 +184,7 @@ ripuhdev init sportsfix-prod \
 Routine deployment is then:
 
 ```bash
-ripuhdev upload sportsfix-prod \
+ripuhdev sportsfix-prod sportsfix-api upload \
   ./sportsfix-api_2026-10-16_0861_linux-x64.tar.gz
 ```
 
@@ -266,9 +266,9 @@ sudo ripuh uninstall --purge
 Do not copy a private deployment key between computers. Every workstation gets its own identity:
 
 ```bash
-ripuhdev host add sportsfix-prod --host api-vm.example.com --identity alice
-ripuhdev identity create sportsfix-prod --identity alice
-ripuhdev authorise sportsfix-prod \
+ripuhdev servers add sportsfix-prod --host api-vm.example.com --identity alice
+ripuhdev sportsfix-prod identity create --identity alice
+ripuhdev sportsfix-prod identity authorise \
   --identity alice \
   --admin-user vm-admin \
   --admin-identity ~/.ssh/admin.pem
@@ -305,3 +305,7 @@ Artifact signing is intentionally deferred to **1.1**. SSH keys answer who may t
 ## Documentation and Git
 
 The repository follows the SportsFix documentation/Git standards under [`docs/`](docs/). Architecture nodes use `ARCHITECTURE.md`, implementation maps use `IMPLEMENTATION.md`, and agent-authored commits use `scripts/agent_commit.py` while preserving the configured human reviewer identity.
+
+### W4.2 workstation transition
+
+W4.2a introduces host-first commands. Run `ripuhdev --help` or `ripuhdev --quickstart` for the implemented workflow and migration guidance. Interactive password-first bootstrap, saved admin references, remote application administration, transparent archive preparation and version management remain pending. The server-side CLI and W4.1 runtime are unchanged.

@@ -14,7 +14,7 @@ Implemented foundations:
 - baseline ProgramData ACL setup;
 - native `INSTALL.ps1` / `UNINSTALL.ps1` package entrypoints;
 - `windows-x64` RIPUH server ZIP packaging;
-- `ripuhdev host probe` remote Linux/Windows detection cached in the host profile.
+- `ripuhdev <server> status --probe` remote Linux/Windows detection cached in the host profile.
 
 W1 established the host foundation. W2 adds SCM application lifecycle, W3 adds the persistent local broker, and W4 adds manual immutable artifact deployment; see the acceptance sections below. Automatic ingress, SFTP restrictions, hooks/logs and Caddy remain later milestones.
 

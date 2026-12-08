@@ -85,3 +85,7 @@ The source workflow now has two canonical developer entrypoints:
 - `scripts/check` cleans and short-circuits through formatting, native check/Clippy/build/tests, script syntax, Windows `cargo xwin check`, and a linked Windows cross-build.
 
 The Windows cross-target path is part of the default check on non-Windows developer hosts so target-specific warnings and platform leaks are caught before Windows milestones advance.
+
+## W4.2a — Workstation CLI restructuring (verification pending)
+
+Host-first CLI routing, contextual help and embedded quickstart implemented in this working tree; existing profile, explicit bootstrap, deployment identity and canonical upload operations are reused. Future commands are parsed but return explicit pending errors. W4.2b–i remain open. Rust build, formatting, Clippy, tests and native acceptance have not been run in the editing environment (toolchain unavailable). No milestone gate is claimed complete.

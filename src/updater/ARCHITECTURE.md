@@ -31,4 +31,4 @@ Only public keys registered as Deployment Identities can authenticate to the res
 
 ARCH_REFERENCE:Developer Workstation
 
-`ripuhdev upload` is the primary producer of the payload/checksum/ready sequence; server-side validation remains authoritative regardless of client behavior.
+`ripuhdev <server> <app> upload` is the primary producer of the payload/checksum/ready sequence; server-side validation remains authoritative regardless of client behavior.

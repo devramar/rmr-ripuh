@@ -1,4 +1,8 @@
-# RIPUH 1.0 quickstart
+# RIPUH 1.0 quickstart — W4.2a transition
+
+This guide describes the implemented CLI routing, not the final W4.2 workflow. The password-first wizard, credential storage, remote service administration, ordinary archive/stdin preparation and version management are pending. W4.1 server-side HTTP checks still exist until W4.2e; they are optional and not part of the target experience.
+
+Append `--help` at any command level for contextual guidance.
 
 This walkthrough covers the practical Linux path from a source checkout to a deployed ASP.NET application exposed through optional Nginx/TLS.
 
@@ -31,17 +35,18 @@ Later:
 Minimal host:
 
 ```bash
-ripuhdev init sportsfix-prod \
+ripuhdev util bootstrap sportsfix-prod \
   --host 20.30.40.50 \
   --identity devramar \
   --admin-user usr-ramar \
-  --admin-identity ~/.ssh/azure-admin.pem
+  --admin-identity ~/.ssh/azure-admin.pem \
+  --server-package ./dist/ripuh/latest/linux-x64/ripuh_latest_linux-x64.tar.gz
 ```
 
 Interactive terminals are offered optional Nginx and automatic-TLS setup. For deterministic automation:
 
 ```bash
-ripuhdev init sportsfix-prod \
+ripuhdev util bootstrap sportsfix-prod \
   --host 20.30.40.50 \
   --identity devramar \
   --admin-user usr-ramar \
@@ -69,7 +74,7 @@ systemctl status ripuh-updater.path
 From the workstation:
 
 ```bash
-ripuhdev test sportsfix-prod
+ripuhdev sportsfix-prod identity test
 ```
 
 If edge modules were not selected during bootstrap, they can be added independently:
@@ -145,12 +150,12 @@ The archive root contains `artifact.json`:
 }
 ```
 
-The configured entrypoint must exist and be executable. A sibling `.sha256` is optional for `ripuhdev upload`; the client verifies it when present or computes temporary sidecar data itself.
+The configured entrypoint must exist and be executable. A sibling `.sha256` is optional for `ripuhdev <server> <app> upload`; the client verifies it when present or computes temporary sidecar data itself.
 
 ## 6. Upload and deploy
 
 ```bash
-ripuhdev upload sportsfix-prod \
+ripuhdev sportsfix-prod sportsfix-api upload \
   ./artifacts/sportsfix-api_2026-10-16_0861_linux-x64.tar.gz
 ```
 
@@ -247,17 +252,17 @@ ripuh sportsfix-api rollback 2026-10-16_0801
 On the second workstation:
 
 ```bash
-ripuhdev host add sportsfix-prod \
+ripuhdev servers add sportsfix-prod \
   --host 20.30.40.50 \
   --identity alice
 
-ripuhdev identity create sportsfix-prod --identity alice
+ripuhdev sportsfix-prod identity create --identity alice
 ```
 
 Authorise only its public key using one-time admin access:
 
 ```bash
-ripuhdev authorise sportsfix-prod \
+ripuhdev sportsfix-prod identity authorise \
   --identity alice \
   --admin-user usr-ramar \
   --admin-identity ~/.ssh/azure-admin.pem
@@ -286,3 +291,31 @@ This removes RIPUH-managed workloads and state. Nginx and Certbot packages are l
 ## Current boundary
 
 RIPUH 1.0 includes the hardened deployment, workstation, Nginx, automatic-TLS, distribution, and release-gate flows described above. Cryptographic artifact signing remains planned for 1.1 and is intentionally independent from SSH deployment-key authentication.
+
+## CLI migration from W4.1
+
+| Former command | W4.2a command |
+|---|---|
+| `ripuhdev init <profile> ...` | `ripuhdev util bootstrap <profile> ...` |
+| `ripuhdev hosts` | `ripuhdev servers list` |
+| `ripuhdev host add/remove <profile>` | `ripuhdev servers add/remove <profile>` |
+| `ripuhdev host show <profile>` | `ripuhdev <profile> status` |
+| `ripuhdev host probe <profile>` | `ripuhdev <profile> status --probe` |
+| `ripuhdev identity create/list/remove <profile>` | `ripuhdev <profile> identity create/list/remove` |
+| `ripuhdev authorise/unauthorise/test <profile>` | `ripuhdev <profile> identity authorise/unauthorise/test` |
+| `ripuhdev upload <profile> <artifact>` | `ripuhdev <profile> <app> upload <artifact>` |
+
+Existing profile files and deployment keys remain readable; no automatic schema migration or key regeneration. Reserved server names (case-insensitive): `util`, `servers`, `help`. Reserved application names: `status`, `doctor`, `credentials`, `identity`, `service`, `help`. For a conflicting existing server profile, create a new non-reserved profile pointing to the same endpoint with a **new unique deployment identity**, create and authorise that identity, test it, then revoke the old identity on the server if no longer needed. Remove the old profile only when ready (`servers remove`, without `--purge-keys` to retain keys). Existing applications with conflicting names remain accessible through the server-side `ripuh` CLI; plan a separate application migration before changing an installed application's identity or persistent data. No automatic renaming or deletion is performed.
+
+## Target W4.2 workflow (pending)
+
+```bash
+ripuhdev util bootstrap
+ripuhdev my-server service create my-api
+ripuhdev my-server my-api upload ./my-api.tar.gz --version 1.0.0
+ripuhdev my-server my-api status
+ripuhdev my-server my-api version list
+ripuhdev my-server my-api version set 1.0.0 --restart-now
+```
+
+These operations require later W4.2 milestones. Canonical uploads in W4.2a accept explicit metadata flags only as assertions against the existing manifest. The final target prepares metadata automatically and supports stdin.

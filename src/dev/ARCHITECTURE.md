@@ -4,17 +4,19 @@ ARCH_NODE:Developer Workstation
 
 `ripuhdev` owns the relationship between one workstation/CI environment and one or more RIPUH hosts. It stores host profiles and restricted deployment private keys locally, but never stores privileged VM administrator credentials.
 
-Administrator SSH access is deliberately ephemeral: `init`, `authorise`, and `unauthorise` accept an existing SSH user/key/config alias for that invocation only. Routine uploads use the low-privilege `deploy` account.
+In W4.2a, administrator SSH access is deliberately ephemeral: `util bootstrap`, `identity authorise`, and `identity unauthorise` accept an existing SSH user/key/config alias for that invocation only. Routine uploads use the low-privilege `deploy` account.
+
+The W4.2a CLI has explicit pending commands for later workstation milestones; no remote administration transport or stored admin credentials have been added.
 
 ## Trust establishment
 
 A local deployment identity is an independent SSH keypair. Its private key remains beneath the current user's RIPUH configuration root; only the public half is registered on the VM. Multiple developers authorise separate keys rather than copying one private deployment key between machines.
 
-`ripuhdev init` combines local identity creation, one-time admin transport, server-package upload, remote `INSTALL`, optional edge-module selection, and a final restricted-SFTP connection test. Interactive use may prompt for Nginx/automatic TLS; automation uses explicit flags.
+`ripuhdev util bootstrap` combines local identity creation, one-time admin transport, server-package upload, remote `INSTALL`, optional edge-module selection, and a final restricted-SFTP connection test. Interactive use may prompt for Nginx/automatic TLS; automation uses explicit flags.
 
 ## Routine deployment
 
-`ripuhdev upload` resolves host, port, deploy user and private identity from the profile. It uploads artifact/checksum before the `.ready` marker, preserving the server updater's completion boundary.
+`ripuhdev <server> <app> upload` resolves host, port, deploy user and private identity from the profile. It uploads artifact/checksum before the `.ready` marker, preserving the server updater's completion boundary.
 
 ## Local product lifecycle
 
