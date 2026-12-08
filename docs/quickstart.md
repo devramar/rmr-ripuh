@@ -1,6 +1,6 @@
-# RIPUH 1.0 quickstart — W4.2a transition
+# RIPUH 1.0 quickstart — W4.2b transition
 
-This guide describes the implemented CLI routing, not the final W4.2 workflow. The password-first wizard, credential storage, remote service administration, ordinary archive/stdin preparation and version management are pending. W4.1 server-side HTTP checks still exist until W4.2e; they are optional and not part of the target experience.
+This guide describes the implemented CLI routing, not the final W4.2 workflow. The password-first wizard, remote service administration, ordinary archive/stdin preparation and version management are pending. W4.1 server-side HTTP checks still exist until W4.2e; they are optional and not part of the target experience.
 
 Append `--help` at any command level for contextual guidance.
 
@@ -35,10 +35,10 @@ Later:
 Minimal host:
 
 ```bash
-ripuhdev util bootstrap sportsfix-prod \
-  --host 20.30.40.50 \
-  --identity devramar \
-  --admin-user usr-ramar \
+ripuhdev util bootstrap my-server \
+  --host 192.0.2.10 \
+  --identity dev-pc \
+  --admin-user admin \
   --admin-identity ~/.ssh/azure-admin.pem \
   --server-package ./dist/ripuh/latest/linux-x64/ripuh_latest_linux-x64.tar.gz
 ```
@@ -46,10 +46,10 @@ ripuhdev util bootstrap sportsfix-prod \
 Interactive terminals are offered optional Nginx and automatic-TLS setup. For deterministic automation:
 
 ```bash
-ripuhdev util bootstrap sportsfix-prod \
-  --host 20.30.40.50 \
-  --identity devramar \
-  --admin-user usr-ramar \
+ripuhdev util bootstrap my-server \
+  --host 192.0.2.10 \
+  --identity dev-pc \
+  --admin-user admin \
   --admin-identity ~/.ssh/azure-admin.pem \
   --nginx \
   --auto-tls \
@@ -59,7 +59,7 @@ ripuhdev util bootstrap sportsfix-prod \
 
 `--auto-tls` implies Nginx.
 
-The init path creates a user-only local deployment key, uploads only its public half plus the server package through the supplied one-time admin connection, executes the remote `INSTALL`, removes bootstrap files, and verifies restricted deployment access.
+The explicit bootstrap path creates a user-only local deployment key, uploads only its public half plus the server package through the resolved administrator connection, executes the remote `INSTALL`, removes bootstrap files, and verifies restricted deployment access.
 
 ## 3. Verify host/bootstrap state
 
@@ -74,7 +74,7 @@ systemctl status ripuh-updater.path
 From the workstation:
 
 ```bash
-ripuhdev sportsfix-prod identity test
+ripuhdev my-server identity test
 ```
 
 If edge modules were not selected during bootstrap, they can be added independently:
@@ -90,12 +90,12 @@ Example application definition:
 
 ```toml
 schema = 1
-name = "sportsfix-api"
-description = "SportsFix public API"
-install_root = "/opt/ripuh/apps/sportsfix-api"
-entrypoint = "SportsFix.Api"
-service_user = "ripuh-sportsfix-api"
-environment_file = "/etc/ripuh/env/sportsfix-api.env"
+name = "my-api"
+description = "Example public API"
+install_root = "/opt/ripuh/apps/my-api"
+entrypoint = "MyApi"
+service_user = "ripuh-my-api"
+environment_file = "/etc/ripuh/env/my-api.env"
 keep_releases = 5
 
 [health]
@@ -109,8 +109,8 @@ delay_seconds = 2
 On the VM:
 
 ```bash
-ripuh add sportsfix-api --from ./sportsfix-api.toml
-sudoedit /etc/ripuh/env/sportsfix-api.env
+ripuh add my-api --from ./my-api.toml
+sudoedit /etc/ripuh/env/my-api.env
 ```
 
 Typical ASP.NET listener configuration:
@@ -133,7 +133,7 @@ The upload filename is authoritative metadata:
 Example:
 
 ```text
-sportsfix-api_2026-10-16_0861_linux-x64.tar.gz
+my-api_2026-10-16_0861_linux-x64.tar.gz
 ```
 
 The archive root contains `artifact.json`:
@@ -141,7 +141,7 @@ The archive root contains `artifact.json`:
 ```json
 {
   "schema": 1,
-  "application": "sportsfix-api",
+  "application": "my-api",
   "version": "2026-10-16_0861",
   "createdUtc": "2026-10-16T14:21:00Z",
   "runtime": "linux-x64",
@@ -155,8 +155,8 @@ The configured entrypoint must exist and be executable. A sibling `.sha256` is o
 ## 6. Upload and deploy
 
 ```bash
-ripuhdev sportsfix-prod sportsfix-api upload \
-  ./artifacts/sportsfix-api_2026-10-16_0861_linux-x64.tar.gz
+ripuhdev my-server my-api upload \
+  ./artifacts/my-api_2026-10-16_0861_linux-x64.tar.gz
 ```
 
 The client sends:
@@ -175,7 +175,7 @@ With the Nginx module installed:
 
 ```bash
 ripuh edge route add api.sportsfix.co \
-  --app sportsfix-api \
+  --app my-api \
   --upstream http://127.0.0.1:7248
 ```
 
@@ -203,7 +203,7 @@ Then either create the route directly with TLS:
 
 ```bash
 ripuh edge route add api.sportsfix.co \
-  --app sportsfix-api \
+  --app my-api \
   --upstream http://127.0.0.1:7248 \
   --tls auto
 ```
@@ -212,7 +212,7 @@ or edit an existing HTTP route:
 
 ```bash
 ripuh edge route edit api.sportsfix.co \
-  --app sportsfix-api \
+  --app my-api \
   --upstream http://127.0.0.1:7248 \
   --tls auto
 ```
@@ -229,22 +229,22 @@ systemctl status ripuh-certbot-renew.timer
 ## 9. Observe and rollback
 
 ```bash
-ripuh sportsfix-api status
-ripuh sportsfix-api releases
-ripuh sportsfix-api logs --follow
+ripuh my-api status
+ripuh my-api releases
+ripuh my-api logs --follow
 ripuh updater status
 ```
 
 Manual rollback:
 
 ```bash
-ripuh sportsfix-api rollback
+ripuh my-api rollback
 ```
 
 or:
 
 ```bash
-ripuh sportsfix-api rollback 2026-10-16_0801
+ripuh my-api rollback 2026-10-16_0801
 ```
 
 ## 10. Add another workstation
@@ -252,19 +252,19 @@ ripuh sportsfix-api rollback 2026-10-16_0801
 On the second workstation:
 
 ```bash
-ripuhdev servers add sportsfix-prod \
-  --host 20.30.40.50 \
+ripuhdev servers add my-server \
+  --host 192.0.2.10 \
   --identity alice
 
-ripuhdev sportsfix-prod identity create --identity alice
+ripuhdev my-server identity create --identity alice
 ```
 
 Authorise only its public key using one-time admin access:
 
 ```bash
-ripuhdev sportsfix-prod identity authorise \
+ripuhdev my-server identity authorise \
   --identity alice \
-  --admin-user usr-ramar \
+  --admin-user admin \
   --admin-identity ~/.ssh/azure-admin.pem
 ```
 

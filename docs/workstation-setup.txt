@@ -1,0 +1,88 @@
+RIPUH — NEW MACHINE SETUP
+=========================
+
+This guide connects a new Linux server to an already installed ripuhdev.
+Append --help at any command level to see the available options.
+
+1. Prepare the server
+---------------------
+
+Provision Ubuntu with an administrator account and enable its SSH server.
+If OpenSSH is not already installed, run on the VM console:
+
+    sudo apt update
+    sudo apt install openssh-server
+    sudo systemctl enable --now ssh
+
+Find the address with `hostname -I`. Ensure the workstation can reach SSH.
+The administrator must be able to use sudo. If a firewall is active, allow
+SSH from the workstation. Verify the server's SSH host-key fingerprint
+using its console before accepting a new SSH host key.
+
+2. Establish administrator access
+---------------------------------
+
+On the workstation, create a dedicated administrative keypair:
+
+    ripuhdev util create-credentials my-server-admin
+
+The default directory is ~/.ssh (or the Windows user profile's .ssh).
+Use a passphrase and keep the private key on the workstation.
+On a Linux/macOS workstation, authorise the public key with:
+
+    ssh-copy-id -i ~/.ssh/my-server-admin.pub admin@192.0.2.10
+
+Alternatively, add the public key to the remote administrator's
+~/.ssh/authorized_keys using an existing trusted connection or VM console.
+Test administrator SSH access before proceeding:
+
+    ssh -i ~/.ssh/my-server-admin admin@192.0.2.10
+
+3. Bootstrap RIPUH
+------------------
+
+Have a compatible RIPUH Linux server distribution package available locally.
+Replace the example address, administrator and package path with your own.
+
+    ripuhdev util bootstrap my-server \
+        --host 192.0.2.10 \
+        --identity dev-pc \
+        --admin-user admin \
+        --admin-identity ~/.ssh/my-server-admin \
+        --server-package ./ripuh_latest_linux-x64.tar.gz \
+        --skip-system-upgrade --non-interactive
+
+This installs RIPUH and establishes a separate restricted deployment key.
+The command verifies the deployment connection. Remove --non-interactive
+if you want to be prompted about optional routing and TLS modules.
+
+The password-first interactive bootstrap wizard is pending W4.2c.
+Until then, initial administrator public-key authorisation is manual.
+
+4. Optionally remember administrator access
+------------------------------------------
+
+    ripuhdev my-server credentials store admin ~/.ssh/my-server-admin
+    ripuhdev my-server credentials show
+
+Only the username and local private-key path are stored, not secret key
+contents or passphrases. To remove the saved references:
+
+    ripuhdev my-server credentials forget
+
+This does not delete the SSH key or revoke remote access.
+
+5. Verify the new machine
+-------------------------
+
+    ripuhdev servers list
+    ripuhdev my-server status --probe
+    ripuhdev my-server identity test
+
+If credentials were not stored, supply --admin-user and --admin-identity
+for the platform probe. The identity test uses the restricted deployment
+key, independently of administrator access.
+
+The machine is now ready for RIPUH application registration. Remote
+service management and ordinary archive preparation are later W4.2
+milestones; use contextual --help to see the current feature status.

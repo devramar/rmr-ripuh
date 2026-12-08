@@ -1,9 +1,8 @@
 //! Workstation-side orchestration for host trust, bootstrap, and artifact upload.
 //!
-//! Administrator credentials are accepted only for the command that needs them. Persistent
-//! host profiles contain the restricted deploy identity, never the privileged SSH identity.
+//! Profiles may retain administrator username/key path references, never secret key material.
 
-use super::model::{HostProfile, HostProfileName, ssh_target, validate_ssh_user};
+use super::model::{AdminCredentials, HostProfile, HostProfileName, ssh_target, validate_ssh_user};
 use super::paths::{DevPaths, secure_dir, secure_file, verify_private_key_permissions};
 use super::registry::HostRegistry;
 use crate::deploy_keys::DeployIdentityName;
@@ -23,9 +22,32 @@ pub struct AdminAccess {
     pub user: Option<String>,
     pub identity: Option<PathBuf>,
     pub port: Option<u16>,
+    pub no_stored_credentials: bool,
 }
 
 impl AdminAccess {
+    /// CLI overrides are invocation-local. An explicit SSH alias is a different
+    /// endpoint selector; do not send a stored key to that alias implicitly.
+    pub fn resolve(&self, profile: &HostProfile) -> Result<Self> {
+        let mut resolved = self.clone();
+        let stored = profile.credentials.admin.as_ref().filter(|_| {
+            !self.no_stored_credentials && self.ssh_host.is_none()
+        });
+        if let Some(stored) = stored {
+            resolved.user = resolved.user.or_else(|| Some(stored.user.clone()));
+            resolved.identity = resolved.identity.or_else(|| Some(stored.identity.clone()));
+        }
+        resolved.target(profile)?;
+        if resolved.port == Some(0) {
+            return Err(RipuhError::Validation("administrator SSH port must not be zero".to_owned()));
+        }
+        // Missing or insecure keys must fail locally rather than fall back to other auth.
+        if let Some(key) = &resolved.identity {
+            super::credentials::verify_admin_key(key)?;
+        }
+        Ok(resolved)
+    }
+
     fn target(&self, profile: &HostProfile) -> Result<String> {
         if let Some(alias) = &self.ssh_host {
             if self.user.is_some() {
@@ -39,11 +61,21 @@ impl AdminAccess {
 
         let user = self.user.as_deref().ok_or_else(|| {
             RipuhError::Validation(
-                "provide --admin-user or --admin-ssh-host for this privileged operation".to_owned(),
+                "provide --admin-user or --admin-ssh-host, or store administrator credentials".to_owned(),
             )
         })?;
         validate_ssh_user(user)?;
         Ok(ssh_target(user, &profile.host))
+    }
+
+    fn with_identity(&self, spec: CommandSpec) -> CommandSpec {
+        match &self.identity {
+            Some(key) => spec.arg("-i").arg(key.as_os_str()).args([
+                "-o", "IdentitiesOnly=yes", "-o", "PreferredAuthentications=publickey",
+                "-o", "PasswordAuthentication=no", "-o", "KbdInteractiveAuthentication=no",
+            ]),
+            None => spec,
+        }
     }
 
     fn port_override(&self, profile: &HostProfile) -> Option<u16> {
@@ -77,7 +109,7 @@ impl RemoteModules {
 }
 
 /// Optional installation settings for a remote bootstrap. Admin access is supplied separately
-/// and is never persisted in a host profile.
+/// and is never implicitly persisted in a host profile.
 #[derive(Clone, Debug, Default)]
 pub struct InitOptions<'a> {
     pub server_package: Option<&'a Path>,
@@ -113,6 +145,21 @@ impl<'a, R: CommandRunner> RipuhDev<'a, R> {
         self.registry.load(name)
     }
 
+    pub fn store_credentials(&self, name: &HostProfileName, user: String, identity: &Path) -> Result<()> {
+        validate_ssh_user(&user)?;
+        let mut profile = self.registry.load(name)?;
+        let identity = identity.canonicalize().map_err(|error| io_error(identity, error))?;
+        super::credentials::verify_admin_key(&identity)?;
+        profile.credentials.admin = Some(AdminCredentials { user, identity });
+        self.registry.save(&profile)
+    }
+
+    pub fn forget_credentials(&self, name: &HostProfileName) -> Result<()> {
+        let mut profile = self.registry.load(name)?;
+        profile.credentials.admin = None;
+        self.registry.save(&profile)
+    }
+
     /// Probe the remote administrator SSH endpoint and cache the discovered host platform.
     ///
     /// Linux is tested first because `uname` is side-effect free. A failed Linux probe is
@@ -124,12 +171,15 @@ impl<'a, R: CommandRunner> RipuhDev<'a, R> {
         admin: &AdminAccess,
     ) -> Result<HostPlatform> {
         let mut profile = self.registry.load(name)?;
+        let admin = &admin.resolve(&profile)?;
 
         let linux = self.admin_output(&profile, admin, "uname -s")?;
+        reject_ssh_transport_failure(&linux)?;
         let platform = if linux.is_success() {
             HostPlatform::parse_probe(&linux.stdout_string())?
         } else {
             let windows = self.admin_output(&profile, admin, "cmd.exe /d /c ver")?;
+            reject_ssh_transport_failure(&windows)?;
             if !windows.is_success() {
                 return Err(RipuhError::UnsupportedPlatform(format!(
                     "remote host '{}' answered neither the Linux nor Windows platform probe",
@@ -284,23 +334,22 @@ impl<'a, R: CommandRunner> RipuhDev<'a, R> {
         mut options: InitOptions<'_>,
     ) -> Result<()> {
         options.modules = options.modules.validated()?;
-        let profile = if self.paths.host_file(name).exists() {
-            let mut profile = self.registry.load(name)?;
+        let mut profile = if self.paths.host_file(name).exists() {
+            let profile = self.registry.load(name)?;
             if profile.host != host || profile.port != port {
                 return Err(RipuhError::Validation(format!(
                     "existing profile '{name}' points to {}:{}",
                     profile.host, profile.port
                 )));
             }
-            if profile.default_identity != identity.as_str() {
-                profile.default_identity = identity.as_str().to_owned();
-                self.registry.save(&profile)?;
-            }
             profile
         } else {
-            self.add_host(name, host, port, identity)?
+            HostProfile::new(name, host, port, identity)?
         };
 
+        let admin = &admin.resolve(&profile)?;
+        profile.default_identity = identity.as_str().to_owned();
+        self.registry.save(&profile)?;
         self.ensure_identity(name, identity)?;
         let package = self.resolve_server_package(options.server_package)?;
         self.bootstrap_remote(name, &profile, identity, admin, &package, &options)?;
@@ -314,6 +363,7 @@ impl<'a, R: CommandRunner> RipuhDev<'a, R> {
         admin: &AdminAccess,
     ) -> Result<()> {
         let profile = self.registry.load(host)?;
+        let admin = &admin.resolve(&profile)?;
         let identity = resolve_identity(&profile, identity)?;
         self.ensure_identity(host, &identity)?;
 
@@ -346,6 +396,7 @@ impl<'a, R: CommandRunner> RipuhDev<'a, R> {
         admin: &AdminAccess,
     ) -> Result<()> {
         let profile = self.registry.load(host)?;
+        let admin = &admin.resolve(&profile)?;
         let identity = resolve_identity(&profile, identity)?;
         let command = format!(
             "/usr/local/bin/ripuh deploy-keys remove {}",
@@ -595,9 +646,7 @@ impl<'a, R: CommandRunner> RipuhDev<'a, R> {
         if let Some(port) = admin.port_override(profile) {
             spec = spec.arg("-p").arg(port.to_string());
         }
-        if let Some(key) = &admin.identity {
-            spec = spec.arg("-i").arg(key.as_os_str());
-        }
+        spec = admin.with_identity(spec);
         spec = spec.arg(admin.target(profile)?).arg(remote);
         self.runner.run(&spec)
     }
@@ -616,9 +665,7 @@ impl<'a, R: CommandRunner> RipuhDev<'a, R> {
         if let Some(port) = admin.port_override(profile) {
             spec = spec.arg("-p").arg(port.to_string());
         }
-        if let Some(key) = &admin.identity {
-            spec = spec.arg("-i").arg(key.as_os_str());
-        }
+        spec = admin.with_identity(spec);
         spec = spec.arg(admin.target(profile)?).arg(remote);
         self.runner.run_passthrough(&spec)?.ensure_success(&spec)?;
         Ok(())
@@ -635,14 +682,25 @@ impl<'a, R: CommandRunner> RipuhDev<'a, R> {
         if let Some(port) = admin.port_override(profile) {
             spec = spec.arg("-P").arg(port.to_string());
         }
-        if let Some(key) = &admin.identity {
-            spec = spec.arg("-i").arg(key.as_os_str());
-        }
+        spec = admin.with_identity(spec);
         let target = format!("{}:{remote_path}", admin.target(profile)?);
         spec = spec.arg(source.as_os_str()).arg(target);
         self.runner.run_passthrough(&spec)?.ensure_success(&spec)?;
         Ok(())
     }
+}
+
+fn reject_ssh_transport_failure(output: &crate::util::command::CommandOutput) -> Result<()> {
+    if output.code == Some(255) {
+        let stderr = output.stderr_string();
+        let message = if stderr.contains("Permission denied") {
+            "Authentication failed".to_owned()
+        } else {
+            format!("administrator SSH connection failed: {stderr}")
+        };
+        return Err(RipuhError::Message(message));
+    }
+    Ok(())
 }
 
 fn resolve_identity(

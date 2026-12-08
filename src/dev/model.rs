@@ -5,6 +5,7 @@ use crate::error::{Result, RipuhError};
 use crate::platform::HostPlatform;
 use serde::{Deserialize, Serialize};
 use std::fmt;
+use std::path::PathBuf;
 
 #[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd)]
 pub struct HostProfileName(String);
@@ -40,6 +41,24 @@ impl fmt::Display for HostProfileName {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, Eq, PartialEq)]
+pub struct AdminCredentials {
+    pub user: String,
+    pub identity: PathBuf,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, Eq, PartialEq)]
+pub struct Credentials {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub admin: Option<AdminCredentials>,
+}
+
+impl Credentials {
+    fn is_empty(&self) -> bool {
+        self.admin.is_none()
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, Eq, PartialEq)]
 pub struct HostProfile {
     pub schema: u32,
     pub name: String,
@@ -51,6 +70,8 @@ pub struct HostProfile {
     pub default_identity: String,
     #[serde(default)]
     pub platform: Option<HostPlatform>,
+    #[serde(default, skip_serializing_if = "Credentials::is_empty")]
+    pub credentials: Credentials,
 }
 
 fn default_port() -> u16 {
@@ -76,6 +97,7 @@ impl HostProfile {
             deploy_user: default_deploy_user(),
             default_identity: identity.as_str().to_owned(),
             platform: None,
+            credentials: Credentials::default(),
         };
         profile.validate()?;
         Ok(profile)
@@ -97,6 +119,14 @@ impl HostProfile {
         }
         validate_host(&self.host)?;
         validate_ssh_user(&self.deploy_user)?;
+        if let Some(admin) = &self.credentials.admin {
+            validate_ssh_user(&admin.user)?;
+            if !admin.identity.is_absolute() {
+                return Err(RipuhError::Validation(
+                    "stored administrator key path must be absolute".to_owned(),
+                ));
+            }
+        }
         Ok(())
     }
 

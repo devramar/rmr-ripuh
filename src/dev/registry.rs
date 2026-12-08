@@ -20,11 +20,11 @@ impl HostRegistry {
         profile.validate()?;
         self.paths.ensure()?;
         let name = HostProfileName::parse(profile.name.clone())?;
-        write_atomic(
-            &self.paths.host_file(&name),
-            toml::to_string_pretty(profile)?.as_bytes(),
-            0o600,
-        )
+        let path = self.paths.host_file(&name);
+        write_atomic(&path, toml::to_string_pretty(profile)?.as_bytes(), 0o600)?;
+        #[cfg(windows)]
+        super::paths::secure_file(&path)?;
+        Ok(())
     }
 
     pub fn load(&self, name: &HostProfileName) -> Result<HostProfile> {

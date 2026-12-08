@@ -179,7 +179,7 @@ ripuhdev util bootstrap sportsfix-prod \
 
 `--auto-tls` implies `--edge`.
 
-`init` creates the workstation profile and an Ed25519 deployment identity, locates/uploads the server release, invokes the remote `INSTALL`, registers only the public key, removes temporary bootstrap material, and verifies the restricted `deploy` connection. Administrator SSH credentials are never persisted.
+`init` creates the workstation profile and an Ed25519 deployment identity, locates/uploads the server release, invokes the remote `INSTALL`, registers only the public key, removes temporary bootstrap material, and verifies the restricted `deploy` connection. Administrator private key contents and passphrases are never persisted; optional local username/key-path references are supported by W4.2b.
 
 Routine deployment is then:
 
@@ -308,4 +308,4 @@ The repository follows the SportsFix documentation/Git standards under [`docs/`]
 
 ### W4.2 workstation transition
 
-W4.2a introduces host-first commands. Run `ripuhdev --help` or `ripuhdev --quickstart` for the implemented workflow and migration guidance. Interactive password-first bootstrap, saved admin references, remote application administration, transparent archive preparation and version management remain pending. The server-side CLI and W4.1 runtime are unchanged.
+W4.2a introduces host-first commands. W4.2b adds optional administrator references and key generation. Run `ripuhdev --help` or `ripuhdev --quickstart` for the new-machine setup guide (paged on a terminal). Interactive password-first bootstrap, remote application administration, transparent archive preparation and version management remain pending. The server-side CLI and W4.1 runtime are unchanged.

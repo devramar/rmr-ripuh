@@ -86,6 +86,11 @@ The source workflow now has two canonical developer entrypoints:
 
 The Windows cross-target path is part of the default check on non-Windows developer hosts so target-specific warnings and platform leaks are caught before Windows milestones advance.
 
-## W4.2a — Workstation CLI restructuring (verification pending)
+## W4.2a — Workstation CLI restructuring (developer verification passed)
 
-Host-first CLI routing, contextual help and embedded quickstart implemented in this working tree; existing profile, explicit bootstrap, deployment identity and canonical upload operations are reused. Future commands are parsed but return explicit pending errors. W4.2b–i remain open. Rust build, formatting, Clippy, tests and native acceptance have not been run in the editing environment (toolchain unavailable). No milestone gate is claimed complete.
+Host-first CLI routing, contextual help and embedded quickstart implemented in this working tree; existing profile, explicit bootstrap, deployment identity and canonical upload operations are reused. Future commands are parsed but return explicit pending errors. The developer reported all checks passed after applying W4.2a. Native acceptance remains outstanding.
+
+
+## W4.2b — Administrative credentials (verification pending)
+
+Optional host-scoped administrator username/key-path references, store/show/forget, CLI overrides, alias/bypass handling, explicit key permission checks, and non-clobber Ed25519 generation are implemented. The CLI quickstart is now a separate terminal-paged new-machine guide. Existing explicit bootstrap, platform probe and identity authorisation/revocation resolve credentials; routine deployment access is unchanged. Unix profile modes and Windows user/system/administrator ACL protection are implemented; Windows native ACL and OpenSSH acceptance remain outstanding. New tests are supplied but the editing environment has no Rust toolchain. W4.2c–i remain open.

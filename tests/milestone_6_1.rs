@@ -3,7 +3,6 @@ use ripuh::deploy_keys::{DeployIdentityName, DeployKeyRegistry};
 use ripuh::dev::{AdminAccess, DevPaths, HostProfileName, InitOptions, RemoteModules, RipuhDev};
 use ripuh::util::command::{CommandOutput, RecordingCommandRunner};
 use std::fs;
-use std::path::Path;
 use tempfile::tempdir;
 
 const KEY1: &str =
@@ -117,9 +116,10 @@ fn authorise_uses_one_time_admin_connection_then_tests_deploy_identity() {
     dev.add_host(&host, "10.0.0.5".to_owned(), 22, &id).unwrap();
     install_fake_identity(&paths, &host, &id);
 
+    let admin_key = paths.private_key(&host, &id);
     let admin = AdminAccess {
         user: Some("usr-ramar".to_owned()),
-        identity: Some(Path::new("/tmp/admin.pem").to_path_buf()),
+        identity: Some(admin_key),
         ..Default::default()
     };
     dev.authorise(&host, None, &admin).unwrap();

@@ -55,7 +55,10 @@ fn help_is_available_offline_at_all_scopes() {
     assert!(text(&output.stdout).contains("ripuhdev --quickstart"));
     let output = invoke(&["--quickstart"], root.path());
     assert!(output.status.success());
-    assert!(text(&output.stdout).contains("CLI migration from W4.1"));
+    let guide = text(&output.stdout);
+    assert!(guide.contains("NEW MACHINE SETUP"));
+    assert!(!guide.to_ascii_lowercase().contains("ramar"));
+    assert!(!guide.contains("cargo build"));
     assert!(!root.path().join("ripuh").exists());
 }
 
@@ -93,8 +96,6 @@ fn pending_and_invalid_operations_fail_without_remote_access() {
     let root = tempfile::tempdir().unwrap();
     for args in [
         vec!["util", "bootstrap"],
-        vec!["util", "create-credentials"],
-        vec!["my-server", "credentials", "show"],
         vec!["my-server", "service", "create", "my-api"],
         vec!["my-server", "my-api", "version", "set", "1.0.0", "--restart-now"],
         vec!["my-server", "my-api", "upload", "-", "--version", "1.0.0"],

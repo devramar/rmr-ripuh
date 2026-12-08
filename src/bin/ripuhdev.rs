@@ -5,7 +5,7 @@ use clap::{Args, CommandFactory, FromArgMatches, Parser, Subcommand};
 use ripuh::app::AppName;
 use ripuh::deploy_keys::DeployIdentityName;
 use ripuh::deployment::{ArtifactName, ReleaseId, artifact::inspect_artifact, sha256_file};
-use ripuh::dev::{AdminAccess, DevPaths, HostProfileName, InitOptions, RemoteModules, RipuhDev};
+use ripuh::dev::{AdminAccess, DevPaths, HostProfileName, InitOptions, RemoteModules, RipuhDev, create_admin_keypair, default_ssh_directory};
 use ripuh::edge::validate_email;
 use ripuh::util::command::ProcessCommandRunner;
 use std::ffi::OsString;
@@ -15,14 +15,14 @@ use std::path::PathBuf;
 const ROOT_GUIDANCE: &str = "Server scope: ripuhdev <server> <command>
 Application scope: ripuhdev <server> <app> <command>
 
-Append --help at any command level for context-specific guidance.\nFor a guide on quickstarting RIPUH, run `ripuhdev --quickstart`.\n\nW4.2 is in development. Commands marked pending are not yet available.\nThe former flat CLI has been replaced; see --quickstart for migration examples.";
+Append --help at any command level for context-specific guidance.\nFor a guide on quickstarting RIPUH, run `ripuhdev --quickstart`.\n\nW4.2 is in development. Commands marked pending are not yet available.\nThe former flat CLI has been replaced.";
 const ROOT_RESERVED: &[&str] = &["util", "servers", "help"];
 const SERVER_RESERVED: &[&str] = &["status", "doctor", "credentials", "identity", "service", "help"];
 
 #[derive(Parser, Debug)]
 #[command(name = "ripuhdev", version = ripuh::VERSION, about = "RIPUH workstation management client", after_help = ROOT_GUIDANCE, arg_required_else_help = true, args_conflicts_with_subcommands = true, disable_help_subcommand = true)]
 struct Cli {
-    /// Print the offline, version-matched quickstart.
+    /// View the offline new-machine setup guide.
     #[arg(long)]
     quickstart: bool,
     #[command(subcommand)]
@@ -51,13 +51,17 @@ enum RootCommand {
 enum UtilCommand {
     /// Bootstrap with explicit flags; interactive password-first wizard pending W4.2c.
     Bootstrap(BootstrapArgs),
-    /// Generate an administrator SSH keypair (pending W4.2b).
+    /// Generate an administrator Ed25519 SSH keypair.
     CreateCredentials {
         /// Optional credential name; omit for interactive input.
         name: Option<String>,
         /// Directory in which to create the keypair.
         #[arg(long)]
         directory: Option<PathBuf>,
+        /// Generate without a passphrase (explicit opt-in).
+        #[arg(long)]
+        no_passphrase: bool,
+        /// Do not prompt; requires a name and --no-passphrase.
         #[arg(long)]
         non_interactive: bool,
     },
@@ -96,7 +100,7 @@ struct BootstrapArgs {
 
 #[derive(Args, Debug, Clone, Default)]
 struct AdminArgs {
-    /// Existing privileged SSH username (not persisted in W4.2a).
+    /// Override the stored administrator SSH username.
     #[arg(long, conflicts_with = "admin_ssh_host")]
     admin_user: Option<String>,
     /// Existing privileged SSH private key path.
@@ -108,7 +112,7 @@ struct AdminArgs {
     /// Override only the administrator SSH port.
     #[arg(long)]
     admin_port: Option<u16>,
-    /// Ignore stored admin references (storage pending W4.2b).
+    /// Ignore stored admin references for this invocation.
     #[arg(long)]
     no_stored_credentials: bool,
 }
@@ -120,6 +124,7 @@ impl AdminArgs {
             user: self.admin_user,
             identity: self.admin_identity,
             port: self.admin_port,
+            no_stored_credentials: self.no_stored_credentials,
         }
     }
 }
@@ -148,7 +153,7 @@ enum ServersCommand {
 }
 
 #[derive(Parser, Debug)]
-#[command(about = "Manage a RIPUH server", after_help = "Application commands: ripuhdev <server> <app> --help\nAdministrative operations require explicit credentials until W4.2b.", disable_help_subcommand = true)]
+#[command(about = "Manage a RIPUH server", after_help = "Application commands: ripuhdev <server> <app> --help\nAdministrative operations use stored credentials or explicit overrides.", disable_help_subcommand = true)]
 struct ServerCli {
     #[command(subcommand)]
     command: ServerCommand,
@@ -167,7 +172,7 @@ enum ServerCommand {
     },
     /// Run remote host diagnostics (pending W4.2d).
     Doctor(AdminArgs),
-    /// Manage local admin credential references (pending W4.2b).
+    /// Manage local admin credential references.
     Credentials {
         #[command(subcommand)]
         command: CredentialsCommand,
@@ -188,7 +193,6 @@ enum ServerCommand {
 }
 
 #[derive(Subcommand, Debug)]
-#[allow(dead_code, reason = "W4.2a parses arguments for explicitly pending operations")]
 enum CredentialsCommand {
     /// Store a username and private-key path, not key contents.
     Store { user: String, path: PathBuf },
@@ -371,7 +375,7 @@ fn pending<T>(feature: &str, milestone: &str) -> ripuh::Result<T> {
 fn reject_reserved(name: &str, reserved: &[&str], scope: &str) -> ripuh::Result<()> {
     if reserved.iter().any(|word| name.eq_ignore_ascii_case(word)) {
         return Err(ripuh::RipuhError::Validation(format!(
-            "'{name}' is a reserved {scope} command name; see ripuhdev --quickstart for migration guidance"
+            "'{name}' is a reserved {scope} command name; choose a different name"
         )));
     }
     Ok(())
@@ -411,8 +415,7 @@ fn dynamic_scope<T: CommandFactory + FromArgMatches>(
 fn run() -> ripuh::Result<()> {
     let cli = Cli::parse();
     if cli.quickstart {
-        print!("{}", include_str!("../../docs/quickstart.md"));
-        return Ok(());
+        return show_quickstart();
     }
     let Some(command) = cli.command else {
         Cli::command().print_help()?;
@@ -440,10 +443,85 @@ fn run() -> ripuh::Result<()> {
                 "W4.2c; use util bootstrap <profile> with explicit flags for now",
             ),
             UtilCommand::Bootstrap(args) => with_dev(|dev| run_bootstrap(dev, args)),
-            UtilCommand::CreateCredentials { .. } => pending("administrator key generation", "W4.2b"),
+            UtilCommand::CreateCredentials { name, directory, no_passphrase, non_interactive } => {
+                run_create_credentials(name, directory, no_passphrase, non_interactive)
+            }
         },
         RootCommand::Servers { command } => with_dev(|dev| run_servers(dev, command)),
     }
+}
+
+fn show_quickstart() -> ripuh::Result<()> {
+    use std::process::{Command, Stdio};
+    const GUIDE: &str = include_str!("../../docs/workstation-setup.txt");
+    // Don't page redirected or piped output; scripts and offline tests get plain text.
+    if io::stdin().is_terminal() && io::stdout().is_terminal() {
+        let pagers: &[&str] = if cfg!(windows) { &["less", "more.com"] } else { &["less", "more"] };
+        for pager in pagers {
+            let mut command = Command::new(pager);
+            if *pager == "less" {
+                command.arg("-R");
+            }
+            let mut child = match command.stdin(Stdio::piped()).spawn() {
+                Ok(child) => child,
+                Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+                Err(error) => return Err(error.into()),
+            };
+            let write = child.stdin.take().ok_or_else(|| ripuh::RipuhError::Message("pager stdin unavailable".to_owned()))?.write_all(GUIDE.as_bytes());
+            let status = child.wait()?;
+            // Quitting early is normal, including a closed pager pipe.
+            write.or_else(|error| {
+                if error.kind() == io::ErrorKind::BrokenPipe { Ok(()) } else { Err(error) }
+            })?;
+            if !status.success() {
+                return Err(ripuh::RipuhError::Message(format!("pager exited with {status}")));
+            }
+            return Ok(());
+        }
+    }
+    io::stdout().write_all(GUIDE.as_bytes())?;
+    Ok(())
+}
+
+fn run_create_credentials(
+    name: Option<String>,
+    directory: Option<PathBuf>,
+    no_passphrase: bool,
+    non_interactive: bool,
+) -> ripuh::Result<()> {
+    let interactive = !non_interactive && io::stdin().is_terminal() && io::stdout().is_terminal();
+    if !interactive && (!no_passphrase || name.is_none()) {
+        return Err(ripuh::RipuhError::Validation(
+            "non-interactive key generation requires a name and --no-passphrase".to_owned(),
+        ));
+    }
+    let name = match name {
+        Some(name) => name,
+        None => prompt_line("Credential name")?,
+    };
+    let directory = match directory {
+        Some(directory) => directory,
+        None => {
+            let default = default_ssh_directory()?;
+            if interactive {
+                print!("Storage directory [{}]: ", default.display());
+                io::stdout().flush()?;
+                let mut line = String::new();
+                if io::stdin().read_line(&mut line)? == 0 {
+                    return Err(ripuh::RipuhError::Message("key generation cancelled".to_owned()));
+                }
+                if line.trim().is_empty() { default } else { PathBuf::from(line.trim()) }
+            } else {
+                default
+            }
+        }
+    };
+    let no_passphrase = no_passphrase || (interactive && !prompt_yes_no("Protect private key with a passphrase?", true)?);
+    let (private, public) = create_admin_keypair(&ProcessCommandRunner, &name, &directory, no_passphrase)?;
+    println!("Private key: {}", private.display());
+    println!("Public key:  {}", public.display());
+    println!("Authorise only the public key on the server. Keep the private key local.");
+    Ok(())
 }
 
 fn with_dev<T>(
@@ -464,11 +542,6 @@ fn run_bootstrap<R: ripuh::util::command::CommandRunner>(
     let profile = server_name(required(args.profile, "a profile name")?)?;
     let host = required(args.host, "--host")?;
     let identity = DeployIdentityName::parse(required(args.identity, "--identity")?)?;
-    if args.admin.admin_user.is_none() && args.admin.admin_ssh_host.is_none() {
-        return Err(ripuh::RipuhError::Validation(
-            "explicit bootstrap requires --admin-user or --admin-ssh-host".to_owned(),
-        ));
-    }
     let modules = resolve_modules(args.nginx, args.auto_tls, args.tls_email, args.non_interactive)?;
     println!("initialising {profile} for deployment identity {identity}");
     dev.init(
@@ -544,7 +617,24 @@ fn run_server<R: ripuh::util::command::CommandRunner>(
             println!("Platform:         {}", profile.platform.map(|v| v.to_string()).unwrap_or_else(|| "unknown".to_owned()));
         }
         ServerCommand::Identity { command } => run_identity(dev, host, command)?,
-        ServerCommand::Credentials { .. } => return pending("credential reference management", "W4.2b"),
+        ServerCommand::Credentials { command } => match command {
+            CredentialsCommand::Store { user, path } => {
+                dev.store_credentials(host, user, &path)?;
+                println!("{host}: administrator credential references stored");
+            }
+            CredentialsCommand::Show => {
+                if let Some(admin) = dev.host(host)?.credentials.admin {
+                    println!("Administrator: {}", admin.user);
+                    println!("Identity:      {}", admin.identity.display());
+                } else {
+                    println!("{host}: no stored administrator credentials");
+                }
+            }
+            CredentialsCommand::Forget => {
+                dev.forget_credentials(host)?;
+                println!("{host}: administrator credential references forgotten; SSH keys and remote access unchanged");
+            }
+        },
         ServerCommand::Doctor(_) => return pending("remote host doctor", "W4.2d"),
         ServerCommand::Service { command } => {
             match command {
@@ -711,7 +801,9 @@ fn prompt_yes_no(label: &str, default: bool) -> ripuh::Result<bool> {
     io::stdout().flush()?;
 
     let mut line = String::new();
-    io::stdin().read_line(&mut line)?;
+    if io::stdin().read_line(&mut line)? == 0 {
+        return Err(ripuh::RipuhError::Message("input cancelled".to_owned()));
+    }
     let value = line.trim().to_ascii_lowercase();
     if value.is_empty() {
         return Ok(default);
