@@ -105,7 +105,7 @@ keep_releases = 5
 On the VM:
 
 ```bash
-ripuh add my-api --from ./my-api.toml
+ripuh service add my-api --from ./my-api.toml
 sudoedit /etc/ripuh/env/my-api.env
 ```
 

@@ -231,3 +231,23 @@ fn restricted_transport_publishes_ready_last_and_cleans_up_after_failure() {
         no_upload_drafts(&paths);
     }
 }
+
+#[test]
+fn native_preparation_uses_host_runtime_without_a_profile() {
+    let runtime = ripuh::deployment::host_runtime();
+    if !matches!(runtime.as_str(), "linux-x64" | "linux-arm64" | "windows-x64") {
+        return;
+    }
+    let app = AppName::parse("dummy-api").unwrap();
+    let bytes = plain();
+    let metadata = UploadMetadata { version: Some("local-v1".into()), git_commit: Some("abcdef1".into()), ..Default::default() };
+    let prepared = ripuh::dev::prepare_local_upload(&app, Path::new("-"), &mut bytes.as_slice(), &metadata).unwrap();
+    assert_eq!(prepared.name().runtime, runtime);
+    assert_eq!(manifest(prepared.path()).git_commit.as_deref(), Some("abcdef1"));
+    let path = prepared.path().to_path_buf();
+    drop(prepared);
+    assert!(!path.exists());
+    let wrong = if runtime == "linux-x64" { "linux-arm64" } else { "linux-x64" };
+    let metadata = UploadMetadata { runtime: Some(wrong.into()), ..Default::default() };
+    assert!(ripuh::dev::prepare_local_upload(&app, Path::new("-"), &mut bytes.as_slice(), &metadata).is_err());
+}

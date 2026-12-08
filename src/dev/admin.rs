@@ -1,4 +1,4 @@
-//! Typed remote administration. No public arbitrary-shell or privileged-exec interface.
+//! Typed remote administration. Separate interactive SSH access lives in manager.
 
 use crate::app::AppName;
 use crate::deployment::ReleaseId;
@@ -94,10 +94,7 @@ impl AdminRequest {
 
 /// Names interpreted by the server's root clap command are not application scopes.
 pub fn validate_app_scope(app: &AppName) -> Result<()> {
-    if matches!(app.as_str(), "version" | "install" | "uninstall" | "doctor" | "list" | "add" | "remove" | "template" | "preflight" | "configure" | "hooks" | "deploy-keys" | "updater" | "edge" | "help") {
-        return Err(RipuhError::Validation(format!("'{app}' is a reserved server CLI command name")));
-    }
-    Ok(())
+    app.validate_cli_scope()
 }
 
 pub(super) fn require_linux(platform: HostPlatform) -> Result<()> {

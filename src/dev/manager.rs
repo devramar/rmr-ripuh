@@ -224,10 +224,8 @@ impl<'a, R: CommandRunner> RipuhDev<'a, R> {
         Ok(platform)
     }
 
-    /// Resolve credentials and target capabilities before any typed request.
-    /// Old profiles can be probed without changing their stored configuration;
-    /// a CLI alias/port override must not inherit cached platform assumptions.
-    fn administration_target(&self, host: &HostProfileName, admin: &AdminAccess) -> Result<(HostProfile, AdminAccess)> {
+    /// Resolve administrative credentials without requiring a platform probe.
+    fn administrator_credentials(&self, host: &HostProfileName, admin: &AdminAccess) -> Result<(HostProfile, AdminAccess)> {
         let profile = self.registry.load(host)?;
         let admin = admin.resolve(&profile)?;
         if admin.user.as_deref() == Some(profile.deploy_user.as_str()) {
@@ -242,6 +240,12 @@ impl<'a, R: CommandRunner> RipuhDev<'a, R> {
                 }
             }
         }
+        Ok((profile, admin))
+    }
+
+    /// Typed requests require platform detection; an interactive shell does not.
+    fn administration_target(&self, host: &HostProfileName, access: &AdminAccess) -> Result<(HostProfile, AdminAccess)> {
+        let (profile, admin) = self.administrator_credentials(host, access)?;
         let platform = if let Some(platform) = profile.platform.filter(|_| admin.ssh_host.is_none() && admin.port.is_none()) {
             platform
         } else {
@@ -260,7 +264,7 @@ impl<'a, R: CommandRunner> RipuhDev<'a, R> {
         Ok((profile, admin))
     }
 
-    fn administration_spec(&self, profile: &HostProfile, admin: &AdminAccess, remote: &str, tty: bool) -> Result<CommandSpec> {
+    fn administrator_ssh_spec(&self, profile: &HostProfile, admin: &AdminAccess, tty: bool, shell: bool) -> Result<CommandSpec> {
         // Do not accept an SSH username embedded in a profile's host field.
         if profile.host.contains('@') || profile.host.starts_with('-') {
             return Err(RipuhError::Validation("invalid administrator host endpoint".to_owned()));
@@ -271,6 +275,8 @@ impl<'a, R: CommandRunner> RipuhDev<'a, R> {
             "-o", "ControlPath=none",
             "-o", "ControlMaster=no",
             "-o", "ForwardAgent=no",
+            "-o", "ForwardX11=no",
+            "-o", "Tunnel=no",
             "-o", "ClearAllForwardings=yes",
             "-o", "PermitLocalCommand=no",
             "-o", "ConnectTimeout=10",
@@ -280,7 +286,36 @@ impl<'a, R: CommandRunner> RipuhDev<'a, R> {
         if let Some(port) = admin.port_override(profile) {
             spec = spec.arg("-p").arg(port.to_string());
         }
-        Ok(admin.with_identity(spec).arg("--").arg(admin.target(profile)?).arg(remote))
+        if shell {
+            // Override local SSH config that would suppress a login shell. Older
+            // Windows OpenSSH clients do not recognise the newer option names.
+            spec = spec.args([
+                "-o", "IgnoreUnknown=SessionType,ForkAfterAuthentication,StdinNull",
+                "-o", "RemoteCommand=none",
+                "-o", "SessionType=default",
+                "-o", "ForkAfterAuthentication=no",
+                "-o", "StdinNull=no",
+            ]);
+        }
+        Ok(admin.with_identity(spec).arg("--").arg(admin.target(profile)?))
+    }
+
+    fn administration_spec(&self, profile: &HostProfile, admin: &AdminAccess, remote: &str, tty: bool) -> Result<CommandSpec> {
+        Ok(self.administrator_ssh_spec(profile, admin, tty, false)?.arg(remote))
+    }
+
+    /// Open the administrator's ordinary login shell, not an elevated shell.
+    /// No remote command, platform probe or sudo preflight is necessary.
+    pub fn admin_shell(&self, host: &HostProfileName, access: &AdminAccess) -> Result<()> {
+        let (profile, admin) = self.administrator_credentials(host, access)?;
+        let spec = self.administrator_ssh_spec(&profile, &admin, true, true)?;
+        // Inherit the terminal unmodified for OpenSSH's interactive session.
+        let output = self.runner.run_passthrough(&spec)?;
+        match output.code {
+            Some(0) => Ok(()),
+            Some(code) => Err(RipuhError::RemoteAdministration { code, message: format!("SSH session exited with status {code}") }),
+            None => Err(RipuhError::RemoteAdministration { code: 130, message: "SSH session interrupted".into() }),
+        }
     }
 
     /// Stream a typed administrative request directly to the operator. No shell

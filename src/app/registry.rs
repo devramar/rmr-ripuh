@@ -43,6 +43,7 @@ impl AppRegistry {
     pub fn validate_new(&self, raw: RawAppConfig) -> Result<AppConfig> {
         raw.reject_retired_health()?;
         let config = self.validate_raw(raw)?;
+        config.name.validate_cli_scope()?;
         if self.config_path(&config.name).exists() {
             return Err(RipuhError::AppAlreadyExists(config.name.to_string()));
         }

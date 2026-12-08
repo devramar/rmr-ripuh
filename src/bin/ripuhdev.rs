@@ -23,6 +23,7 @@ const ROOT_RESERVED: &[&str] = &["util", "servers", "help"];
 const SERVER_RESERVED: &[&str] = &[
     "status",
     "doctor",
+    "ssh",
     "credentials",
     "identity",
     "service",
@@ -193,6 +194,8 @@ enum ServerCommand {
     },
     /// Run remote host diagnostics.
     Doctor(AdminArgs),
+    /// Open an interactive administrator SSH shell (no automatic sudo).
+    Ssh(AdminArgs),
     /// Manage local admin credential references.
     Credentials {
         #[command(subcommand)]
@@ -883,6 +886,12 @@ fn run_server<R: ripuh::util::command::CommandRunner>(
                 );
             }
         },
+        ServerCommand::Ssh(admin) => {
+            if !admin_terminal() {
+                return Err(ripuh::RipuhError::Validation("ssh requires an interactive terminal".into()));
+            }
+            dev.admin_shell(host, &admin.access())?;
+        }
         ServerCommand::Doctor(admin) => dev.administer(host, &admin.access(), &AdminRequest::Doctor, admin_terminal())?,
         ServerCommand::Service { command } => {
             match command {

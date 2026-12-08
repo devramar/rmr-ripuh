@@ -47,6 +47,24 @@ pub fn prepare_upload(
     validate_options(metadata)?;
     paths.ensure()?;
     let directory = tempfile::Builder::new().prefix("upload-").tempdir_in(&paths.root)?;
+    prepare_in(directory, profile.runtime.as_deref(), profile.platform, app, input, stdin, metadata)
+}
+
+/// Prepare a local artifact using the same validation and metadata rules as uploads.
+/// No server profile, deployment identity or SSH connection is involved.
+pub fn prepare_local_upload(
+    app: &AppName, input: &Path, stdin: &mut impl Read, metadata: &UploadMetadata,
+) -> Result<PreparedArtifact> {
+    validate_options(metadata)?;
+    let runtime = crate::deployment::host_runtime();
+    let directory = tempfile::Builder::new().prefix("ripuh-upload-").tempdir()?;
+    prepare_in(directory, Some(&runtime), Some(crate::platform::HostPlatform::current()), app, input, stdin, metadata)
+}
+
+fn prepare_in(
+    directory: TempDir, known_runtime: Option<&str>, platform: Option<crate::platform::HostPlatform>,
+    app: &AppName, input: &Path, stdin: &mut impl Read, metadata: &UploadMetadata,
+) -> Result<PreparedArtifact> {
     secure_dir(directory.path())?;
     let snapshot = directory.path().join("source.tar.gz");
     let mut output = OpenOptions::new().write(true).create_new(true).open(&snapshot)?;
@@ -94,11 +112,11 @@ pub fn prepare_upload(
                     return Err(RipuhError::Validation(format!("--{label} conflicts with canonical artifact manifest")));
                 }
             }
-            resolve_runtime(profile, Some(&manifest.runtime))?;
+            resolve_runtime(known_runtime, platform, Some(&manifest.runtime))?;
             manifest
         }
         None => {
-            let runtime = resolve_runtime(profile, metadata.runtime.as_deref())?;
+            let runtime = resolve_runtime(known_runtime, platform, metadata.runtime.as_deref())?;
             let created_utc = utc_timestamp(SystemTime::now())?;
             let version = metadata.version.clone().unwrap_or_else(|| {
                 format!("{}-{}", created_utc.replace(['-', ':'], ""), Uuid::new_v4().simple())
@@ -175,15 +193,15 @@ fn validate_options(metadata: &UploadMetadata) -> Result<()> {
     Ok(())
 }
 
-fn resolve_runtime(profile: &HostProfile, explicit: Option<&str>) -> Result<String> {
-    let runtime = explicit.or(profile.runtime.as_deref()).ok_or_else(|| {
+fn resolve_runtime(known_runtime: Option<&str>, platform: Option<crate::platform::HostPlatform>, explicit: Option<&str>) -> Result<String> {
+    let runtime = explicit.or(known_runtime).ok_or_else(|| {
         RipuhError::Validation("target runtime is not cached; specify --runtime (e.g. linux-x64)".into())
     })?;
     if !matches!(runtime, "linux-x64" | "linux-arm64" | "windows-x64") {
         return Err(RipuhError::Validation(format!("unsupported artifact runtime '{runtime}'")));
     }
-    if profile.runtime.as_deref().is_some_and(|known| known != runtime)
-        || profile.platform.is_some_and(|platform| !runtime.starts_with(platform.as_str()))
+    if known_runtime.is_some_and(|known| known != runtime)
+        || platform.is_some_and(|platform| !runtime.starts_with(platform.as_str()))
     {
         return Err(RipuhError::Validation(format!("artifact runtime '{runtime}' conflicts with server profile")));
     }

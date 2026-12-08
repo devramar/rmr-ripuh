@@ -99,7 +99,7 @@ EOF
 
 version_one="2099-01-01_0001"
 version_two="2099-01-01_0002"
-artifact_one="$(make_artifact "$version_one")"
+make_artifact "$version_one" >/dev/null
 artifact_two="$(make_artifact "$version_two")"
 
 cat > "$work/acceptance-app.toml" <<EOF
@@ -118,7 +118,11 @@ echo "[1/8] Installing RIPUH on clean/disposable Ubuntu host"
 ripuh doctor
 
 echo "[2/8] Registering acceptance application"
-ripuh add acceptance-app --from "$work/acceptance-app.toml"
+ripuh service add acceptance-app --from "$work/acceptance-app.toml" --non-interactive
+ripuh service list | grep -F 'acceptance-app'
+ripuh acceptance-app config show > "$work/config-new.toml"
+ripuh acceptance-app config > "$work/config-legacy.toml"
+cmp "$work/config-new.toml" "$work/config-legacy.toml"
 
 home=/var/lib/ripuh/homes/acceptance-app
 report="$home/.config/ripuh-acceptance/cwd"
@@ -137,7 +141,10 @@ wait_for_probe() {
 }
 
 echo "[3/8] Deploying manually and through sandboxed automatic ingress"
-ripuh acceptance-app deploy "$artifact_one" --checksum "$artifact_one.sha256"
+# Exercise the native hierarchical upload command with a plain build archive
+# through stdin, using the existing privileged deployment boundary.
+tar -C "$work/artifact-$version_one" -czf - acceptance-app |
+  ripuh acceptance-app upload - --version "$version_one"
 wait_for_probe "$version_one" 1
 # Exercise the real systemd.path / sandboxed updater, not just the manual
 # root-side deployment path. The ready marker is published last.

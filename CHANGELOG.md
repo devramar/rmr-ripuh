@@ -91,3 +91,10 @@ RIPUH 1.0 establishes the supported Ubuntu small-host deployment platform.
 - Linux native invocation binding, last-run status and exit-code reporting; bounded root-controlled summaries and owned-unit upgrade without forced restart.
 - Developer validated Linux execution history. Follow-up separates live running state from the last completed outcome; automatic restarts preserve previous exit status. Legacy running-only summaries report Unknown.
 - No application probes or sudo configuration changes. Trusted Windows history remains outstanding.
+
+## W4.2h — Native CLI and administrator shell extension
+
+- Add `ripuhdev <server> ssh`, reusing stored/overridden administrator references without automatic sudo, platform probing or forwarding defaults.
+- Align native service management and application configuration commands with the workstation hierarchy, retaining legacy native spellings.
+- Share ordinary archive and stdin preparation with native synchronous deployment. Preserve restricted SFTP as the workstation upload path.
+- Reserve new CLI namespaces for registrations, retain explicit native addressing for legacy names, and extend contextual help and regression/native acceptance coverage.

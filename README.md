@@ -318,3 +318,7 @@ ripuhdev my-server my-api config show
 ```
 
 These commands use stored administrator references or explicit admin overrides; uploads still use restricted SFTP. Doctor, service lifecycle changes and logs require sudo (interactive prompts on a terminal, `sudo -n` otherwise). Windows remote administration is gated until W6. See `docs/remote-administration.md` for transport and failure semantics.
+
+### Native CLI and extended administrator sessions (W4.2h extension)
+
+Use `ripuhdev <server> ssh` to open an ordinary administrator login shell using the stored references or explicit admin flags. Inside the host, `ripuh service list`, `ripuh service create <app>`, `ripuh <app> config show/edit` and other native application commands mirror the workstation hierarchy. The native `upload` command prepares a local archive or stdin and performs a synchronous native deployment. No SSH or deployment key is needed for local deployment. Existing native command spellings remain accepted. See [Native CLI and SSH sessions](docs/native-cli.md). Rebuild both distributions; no new service unit or state migration is required.

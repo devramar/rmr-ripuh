@@ -20,13 +20,14 @@ use crate::platform::LogOptions;
 use crate::privilege::{PrivilegedClient, PrivilegedServiceManager};
 use crate::uninstall::{UninstallOptions, Uninstaller};
 use crate::util::command::{CommandRunner, ProcessCommandRunner};
-use clap::{Args, Parser, Subcommand};
+use clap::{Args, CommandFactory, FromArgMatches, Parser, Subcommand};
 use std::ffi::OsString;
 use std::fs;
+use std::io::{self, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 
 #[derive(Parser, Debug)]
-#[command(name = "ripuh", about = "Ramar IP Update Handler", version = crate::VERSION)]
+#[command(name = "ripuh", about = "RIPUH native server management", version = crate::VERSION, after_help = "Application scope: ripuh <app> <command>\nAppend --help at any command level for context-specific guidance.", arg_required_else_help = true)]
 pub struct Cli {
     #[command(subcommand)]
     command: Command,
@@ -42,17 +43,28 @@ enum Command {
     Uninstall(UninstallArgs),
     /// Inspect the host and RIPUH configuration without changing it.
     Doctor,
-    /// List registered applications and native service state.
+    /// Manage registered applications.
+    Service {
+        #[command(subcommand)]
+        command: NativeServiceCommand,
+    },
+    /// List registered applications and native service state (legacy spelling).
+    #[command(hide = true)]
     List,
     /// Register an application and install its native service.
+    #[command(hide = true)]
     Add(AddArgs),
     /// Remove an application registration and generated service.
+    #[command(hide = true)]
     Remove(RemoveArgs),
     /// Print a default application definition without provisioning.
+    #[command(hide = true)]
     Template { app: String },
     /// Validate a proposed registration or edit without provisioning.
+    #[command(hide = true)]
     Preflight(ConfigFileArgs),
     /// Replace a registered application configuration.
+    #[command(hide = true)]
     Configure(ConfigFileArgs),
     /// Manage trusted host-side lifecycle hooks.
     Hooks(HooksArgs),
@@ -62,9 +74,36 @@ enum Command {
     Updater(UpdaterArgs),
     /// Manage first-class Nginx edge routes and automatic TLS.
     Edge(EdgeArgs),
+    /// Address an application explicitly, including names reserved by the CLI.
+    Application {
+        app: String,
+        #[command(subcommand)]
+        command: AppCommand,
+    },
     /// Application command in the form: ripuh <app> <command>.
     #[command(external_subcommand)]
     App(Vec<OsString>),
+}
+
+#[derive(Subcommand, Debug)]
+enum NativeServiceCommand {
+    /// List registered applications and native service state.
+    List,
+    /// Register a service from an existing TOML configuration.
+    Add {
+        app: String,
+        #[arg(long)]
+        from: PathBuf,
+        #[arg(long)]
+        environment_from: Option<PathBuf>,
+        /// Skip confirmation for automation.
+        #[arg(long)]
+        non_interactive: bool,
+    },
+    /// Create a service with a local editor and confirmation.
+    Create { app: String },
+    /// Stop and unregister a service, retaining releases and persistent data.
+    Remove { app: String },
 }
 
 #[derive(Args, Debug)]
@@ -256,30 +295,44 @@ enum HooksCommand {
 }
 
 #[derive(Parser, Debug)]
+#[command(about = "Manage a local RIPUH application", disable_help_subcommand = true)]
 struct AppInvocation {
-    app: String,
     #[command(subcommand)]
     command: AppCommand,
 }
 
 #[derive(Subcommand, Debug)]
 enum AppCommand {
-    Config,
+    /// Show or edit trusted application configuration.
+    Config {
+        #[command(subcommand)]
+        command: Option<NativeConfigCommand>,
+    },
+    /// Validate the registered application configuration.
     Validate,
+    /// Report native service state.
     Status,
+    /// Start the application.
     Start,
+    /// Stop the application.
     Stop,
+    /// Restart the application.
     Restart,
+    /// Read native service logs (sudo may be required for journal access).
     Logs(LogArgs),
     /// Enable startup at boot without starting the service.
     Enable,
     /// Disable startup at boot without stopping the service.
     Disable,
-    /// Deploy a validated .tar.gz artifact and activate its immutable release.
+    /// Prepare and deploy a local gzip tar archive (or stdin), synchronously.
+    Upload(NativeUploadArgs),
+    /// Deploy an already canonical .tar.gz artifact with its checksum.
     Deploy(DeployArgs),
-    /// List installed immutable releases.
+    /// List installed immutable releases (legacy spelling).
+    #[command(hide = true)]
     Releases,
-    /// Activate a previous or explicitly named release.
+    /// Activate a previous or explicitly named release (legacy spelling).
+    #[command(hide = true)]
     Rollback(RollbackArgs),
     /// Inspect or select an installed immutable release.
     Version {
@@ -291,9 +344,38 @@ enum AppCommand {
 }
 
 #[derive(Subcommand, Debug)]
+enum NativeConfigCommand {
+    /// Show trusted configuration.
+    Show,
+    /// Edit configuration in a local editor and confirm.
+    Edit,
+}
+
+#[derive(Args, Debug)]
+struct NativeUploadArgs {
+    /// Gzip tar archive path, or '-' to read the archive from stdin.
+    artifact: PathBuf,
+    /// Release ID (generated automatically if absent).
+    #[arg(long)]
+    version: Option<String>,
+    /// Optional hexadecimal Git commit metadata.
+    #[arg(long)]
+    git_commit: Option<String>,
+    /// Target runtime (defaults to this server's runtime).
+    #[arg(long)]
+    runtime: Option<String>,
+    /// Informational build label (defaults to Release).
+    #[arg(long)]
+    configuration: Option<String>,
+}
+
+#[derive(Subcommand, Debug)]
 enum VersionCommand {
+    /// List retained versions and recorded native execution outcomes.
     List,
+    /// Show selected and running releases.
     Current,
+    /// Select a release; optionally restart immediately.
     Set {
         release: String,
         #[arg(long)]
@@ -325,12 +407,174 @@ struct LogArgs {
 }
 
 pub fn run() -> Result<()> {
-    let cli = Cli::parse();
+    let command = match Cli::parse().command {
+        Command::App(args) => {
+            // Parse dynamic application help before touching server state.
+            let mut args = args.into_iter();
+            let app = args.next().and_then(|name| name.into_string().ok())
+                .ok_or_else(|| RipuhError::Validation("application name must be UTF-8".into()))?;
+            AppName::parse(app.clone())?;
+            let bin = format!("ripuh {app}");
+            let matches = AppInvocation::command().bin_name(bin.clone())
+                .get_matches_from(std::iter::once(OsString::from(bin)).chain(args));
+            let invocation = AppInvocation::from_arg_matches(&matches).unwrap_or_else(|error| error.exit());
+            Command::Application { app, command: invocation.command }
+        }
+        other => other,
+    };
+    match command {
+        Command::Service { command } => run_native_service(command),
+        other => run_platform(other),
+    }
+}
+
+fn run_platform(command: Command) -> Result<()> {
     #[cfg(windows)]
     if crate::platform::HostPlatform::current() == crate::platform::HostPlatform::Windows {
-        return run_windows(cli.command);
+        return run_windows(command);
     }
-    run_linux(cli.command)
+    run_linux(command)
+}
+
+fn require_terminal() -> Result<()> {
+    if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
+        return Err(RipuhError::Validation("this operation requires an interactive terminal; use service add --non-interactive for automation".into()));
+    }
+    Ok(())
+}
+
+fn prompt_native(prompt: &str, default: bool) -> Result<bool> {
+    let suffix = if default { "[Y/n]" } else { "[y/N]" };
+    loop {
+        print!("{prompt} {suffix} ");
+        io::stdout().flush()?;
+        let mut answer = String::new();
+        if io::stdin().read_line(&mut answer)? == 0 { return Ok(false); }
+        match answer.trim().to_ascii_lowercase().as_str() {
+            "y" | "yes" => return Ok(true),
+            "" => return Ok(default),
+            "n" | "no" => return Ok(false),
+            _ => eprintln!("Please enter y or n."),
+        }
+    }
+}
+
+fn run_native_service(command: NativeServiceCommand) -> Result<()> {
+    let paths = RipuhPaths::production();
+    let registry = AppRegistry::new(paths.clone());
+    match command {
+        NativeServiceCommand::List => run_platform(Command::List),
+        NativeServiceCommand::Add { app, from, environment_from, non_interactive } => {
+            let name = AppName::parse(app)?;
+            name.validate_cli_scope()?;
+            if !non_interactive { require_terminal()?; }
+            let raw = read_config_file(&name, &from)?;
+            let environment = environment_from.as_deref().map(read_environment_file).transpose()?;
+            let config = registry.validate_new(raw)?.to_raw();
+            print_native_summary(&config, false, environment.is_some())?;
+            if non_interactive || prompt_native("Confirm:\n", false)? {
+                register_native(&paths, &config, environment)?;
+            } else { println!("Service creation cancelled."); }
+            Ok(())
+        }
+        NativeServiceCommand::Create { app } => {
+            let name = AppName::parse(app)?;
+            name.validate_cli_scope()?;
+            edit_native_config(&registry, &name, false)
+        }
+        NativeServiceCommand::Remove { app } => {
+            require_terminal()?;
+            let name = AppName::parse(app)?;
+            registry.load(&name)?;
+            println!("Service removal transaction:\n  Application: {name}\n  Stop and unregister; application files and home are retained.");
+            if prompt_native("Confirm:\n", false)? {
+                run_platform(Command::Remove(RemoveArgs { app: name.to_string() }))
+            } else { println!("Service removal cancelled."); Ok(()) }
+        }
+    }
+}
+
+fn register_native(paths: &RipuhPaths, config: &RawAppConfig, environment: Option<String>) -> Result<()> {
+    #[cfg(windows)]
+    {
+        if environment.is_some() {
+            return Err(RipuhError::UnsupportedPlatform("Windows initial environment configuration awaits W6 parity".into()));
+        }
+        use crate::platform::windows::{broker, protocol::Operation};
+        broker::request(paths, Operation::Register(Box::new(config.clone())))?;
+    }
+    #[cfg(not(windows))]
+    {
+        let runner = ProcessCommandRunner;
+        let privileged = PrivilegedClient::production(&runner, paths);
+        if let Some(environment) = environment {
+            privileged.install_app_with_environment(config, environment)?;
+        } else {
+            privileged.install_app(config)?;
+        }
+    }
+    println!("registered {}; deploy an artifact before starting", config.name);
+    Ok(())
+}
+
+fn print_native_summary(config: &RawAppConfig, edit: bool, environment: bool) -> Result<()> {
+    println!("Service {} transaction:\n  Application: {}\n\n{}", if edit { "configuration" } else { "creation" }, config.name, toml::to_string_pretty(config)?);
+    if edit { println!("The service will not restart automatically."); }
+    else { println!("The service is enabled at boot; upload an initial release before starting it.\nEnvironment file: {}.\nPublic routing: not configured by this transaction.", if environment { "provided (contents hidden; existing files will not be overwritten)" } else { "empty by default (existing files retained)" }); }
+    Ok(())
+}
+
+fn edit_native_config(registry: &AppRegistry, name: &AppName, edit: bool) -> Result<()> {
+    require_terminal()?;
+    let paths = registry.paths();
+    if edit && paths.platform == crate::platform::HostPlatform::Windows {
+        return Err(RipuhError::UnsupportedPlatform("Windows configuration editing awaits W6 parity".into()));
+    }
+    let initial = if edit { registry.raw_text(name)? } else { toml::to_string_pretty(&template(paths, name))? };
+    let draft = crate::dev::ConfigDraft::create(initial.as_bytes())?;
+    loop {
+        draft.open_editor()?;
+        let result = read_config_file(name, draft.path()).and_then(|raw| {
+            if edit { registry.validate_edit(raw) } else { registry.validate_new(raw) }
+        });
+        let config = match result {
+            Ok(config) => config.to_raw(),
+            Err(error) => {
+                eprintln!("Configuration preflight failed: {error}");
+                if prompt_native("Reopen editor?", true)? { continue; }
+                return Ok(());
+            }
+        };
+        let environment = if !edit && paths.platform == crate::platform::HostPlatform::Linux && prompt_native("Configure an initial environment file?", false)? {
+            let env_draft = crate::dev::ConfigDraft::create_environment()?;
+            loop {
+                env_draft.open_editor()?;
+                match read_environment_file(env_draft.path()) {
+                    Ok(text) => break Some(text),
+                    Err(error) => {
+                        eprintln!("{error}");
+                        if !prompt_native("Reopen environment editor?", true)? { return Ok(()); }
+                    }
+                }
+            }
+        } else { None };
+        print_native_summary(&config, edit, environment.is_some())?;
+        if !prompt_native("Confirm:\n", false)? { println!("Service transaction cancelled."); return Ok(()); }
+        if edit {
+            let runner = ProcessCommandRunner;
+            PrivilegedClient::production(&runner, paths).configure_app(&config)?;
+            println!("updated {name}; restart explicitly to apply runtime changes");
+        } else { register_native(paths, &config, environment)?; }
+        return Ok(());
+    }
+}
+
+fn prepare_native_upload(name: &AppName, args: NativeUploadArgs) -> Result<crate::dev::PreparedArtifact> {
+    if args.artifact.as_os_str() == "-" && io::stdin().is_terminal() {
+        return Err(RipuhError::Validation("upload - requires a gzip tar archive on stdin".into()));
+    }
+    let metadata = crate::dev::UploadMetadata { version: args.version, git_commit: args.git_commit, runtime: args.runtime, configuration: args.configuration };
+    crate::dev::prepare_local_upload(name, &args.artifact, &mut io::stdin().lock(), &metadata)
 }
 
 fn run_linux(command: Command) -> Result<()> {
@@ -375,7 +619,8 @@ fn run_linux(command: Command) -> Result<()> {
             UpdaterCommand::Process => privileged.updater_process()?,
         },
         Command::Edge(args) => run_edge(args, &paths, &runner, &privileged)?,
-        Command::App(args) => run_app_command(args, &paths, &registry, &manager, &privileged)?,
+        Command::Application { app, command } => run_app_command(AppName::parse(app)?, command, &paths, &registry, &manager, &privileged)?,
+        Command::App(_) | Command::Service { .. } => unreachable!("resolved before platform dispatch"),
     }
     Ok(())
 }
@@ -582,19 +827,23 @@ fn put_edge_route<R: CommandRunner>(
 }
 
 fn run_app_command<S: crate::platform::ServiceManager, R: CommandRunner>(
-    args: Vec<OsString>,
+    name: AppName,
+    command: AppCommand,
     paths: &RipuhPaths,
     registry: &AppRegistry,
     manager: &AppManager<S>,
     privileged: &PrivilegedClient<R>,
 ) -> Result<()> {
-    let invocation =
-        AppInvocation::try_parse_from(std::iter::once(OsString::from("ripuh-app")).chain(args))
-            .map_err(|error| RipuhError::Message(error.to_string()))?;
-    let name = AppName::parse(invocation.app)?;
-
-    match invocation.command {
-        AppCommand::Config => print!("{}", registry.raw_text(&name)?),
+    match command {
+        AppCommand::Config { command: None | Some(NativeConfigCommand::Show) } => print!("{}", registry.raw_text(&name)?),
+        AppCommand::Config { command: Some(NativeConfigCommand::Edit) } => edit_native_config(registry, &name, true)?,
+        AppCommand::Upload(args) => {
+            registry.load(&name)?;
+            let artifact = prepare_native_upload(&name, args)?;
+            let checksum = crate::deployment::sha256_file(artifact.path())?;
+            privileged.deploy_artifact(name.as_str(), artifact.name(), &checksum, artifact.path())?;
+            println!("deployed {}", artifact.name().release);
+        }
         AppCommand::Validate => {
             let config = registry.load(&name)?;
             println!("{}: valid", config.name);
@@ -746,16 +995,19 @@ fn read_config_file(name: &AppName, path: &Path) -> Result<RawAppConfig> {
     Ok(raw)
 }
 
-fn print_template(paths: &RipuhPaths, name: &AppName) -> Result<()> {
-    let raw = RawAppConfig {
+fn template(paths: &RipuhPaths, name: &AppName) -> RawAppConfig {
+    RawAppConfig {
         schema: 1, name: name.to_string(), description: String::new(),
         install_root: paths.apps_root.join(name.as_str()),
         entrypoint: PathBuf::from(if paths.platform == crate::platform::HostPlatform::Windows { format!("{name}.exe") } else { name.to_string() }),
         service_user: name.service_user_name(),
         environment_file: paths.env_dir.join(format!("{name}.env")),
         keep_releases: 5, health: None,
-    };
-    print!("{}", toml::to_string_pretty(&raw)?);
+    }
+}
+
+fn print_template(paths: &RipuhPaths, name: &AppName) -> Result<()> {
+    print!("{}", toml::to_string_pretty(&template(paths, name))?);
     Ok(())
 }
 
@@ -973,14 +1225,19 @@ fn run_windows(command: Command) -> Result<()> {
         Command::DeployKeys(_) => return Err(unsupported("W6")),
         Command::Updater(_) => return Err(unsupported("W5")),
         Command::Edge(_) => return Err(unsupported("W8")),
-        Command::App(args) => {
-            let invocation = AppInvocation::try_parse_from(
-                std::iter::once(OsString::from("ripuh-app")).chain(args),
-            )
-            .map_err(|e| RipuhError::Message(e.to_string()))?;
-            let name = AppName::parse(invocation.app)?;
-            match invocation.command {
-                AppCommand::Config => print!("{}", registry.raw_text(&name)?),
+        Command::App(_) | Command::Service { .. } => unreachable!("resolved before platform dispatch"),
+        Command::Application { app, command } => {
+            let name = AppName::parse(app)?;
+            match command {
+                AppCommand::Config { command: None | Some(NativeConfigCommand::Show) } => print!("{}", registry.raw_text(&name)?),
+                AppCommand::Config { command: Some(NativeConfigCommand::Edit) } => return Err(unsupported("W6 remote administration parity")),
+                AppCommand::Upload(args) => {
+                    registry.load(&name)?;
+                    let artifact = prepare_native_upload(&name, args)?;
+                    let checksum = crate::deployment::sha256_file(artifact.path())?;
+                    crate::platform::windows::deployment::submit(&paths, &name, artifact.path(), &checksum)?;
+                    println!("deployed {}", artifact.name().release);
+                }
                 AppCommand::Validate => {
                     registry.load(&name)?;
                     println!("{name}: valid");
@@ -991,7 +1248,7 @@ fn run_windows(command: Command) -> Result<()> {
                 ),
                 AppCommand::Enable | AppCommand::Disable => return Err(unsupported("W6 remote administration parity")),
                 AppCommand::Start | AppCommand::Stop | AppCommand::Restart => {
-                    let operation = match invocation.command {
+                    let operation = match command {
                         AppCommand::Start => Operation::Start(name.to_string()),
                         AppCommand::Stop => Operation::Stop(name.to_string()),
                         AppCommand::Restart => Operation::Restart(name.to_string()),

@@ -34,6 +34,23 @@ impl AppName {
         &self.0
     }
 
+    /// Reserve command namespaces for new applications without making existing
+    /// registry entries unreadable. Explicit native application addressing can
+    /// still operate on a pre-existing application with a reserved name.
+    pub fn validate_cli_scope(&self) -> Result<()> {
+        if matches!(self.as_str(),
+            "version" | "install" | "uninstall" | "doctor" | "list" | "add" |
+            "remove" | "template" | "preflight" | "configure" | "hooks" |
+            "deploy-keys" | "updater" | "edge" | "help" | "service" |
+            "application" | "ssh" | "status" | "credentials" | "identity"
+        ) {
+            return Err(RipuhError::Validation(format!(
+                "'{self}' is a reserved server CLI command name"
+            )));
+        }
+        Ok(())
+    }
+
     pub fn service_name(&self) -> String {
         format!("ripuh-{}.service", self.0)
     }
