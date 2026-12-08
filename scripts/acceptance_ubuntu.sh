@@ -49,11 +49,6 @@ esac
 
 work="$(mktemp -d /tmp/ripuh-acceptance.XXXXXX)"
 cleanup() {
-  if [[ -n "${probe_dropin:-}" && -f "$probe_dropin" ]]; then
-    rm -f "$probe_dropin"
-    rmdir "$(dirname "$probe_dropin")" || true
-    systemctl daemon-reload || true
-  fi
   rm -rf "$work"
 }
 trap cleanup EXIT
@@ -75,8 +70,14 @@ EOF
   if [[ "${2:-}" == "fail" ]]; then
     cat > "$dir/acceptance-app" <<'EOF'
 #!/usr/bin/env bash
-sleep 3
-exit 7
+set -euo pipefail
+marker="$HOME/.config/ripuh-acceptance/failed-once"
+if [[ ! -e "$marker" ]]; then
+  touch "$marker"
+  sleep 3
+  exit 7
+fi
+exec sleep infinity
 EOF
   fi
   chmod 0755 "$dir/acceptance-app"
@@ -180,8 +181,8 @@ wait_for_probe "$version_one" 3
 # already changed activation marker. The running process remains the app PID.
 ripuh acceptance-app version current | grep -F 'Running identity: recorded native invocation'
 ripuh acceptance-app version list > "$work/execution-versions.txt"
-grep -E "^$version_one[[:space:]].*Running[[:space:]]+-[[:space:]]*$" "$work/execution-versions.txt"
-grep -E "^$version_two[[:space:]].*Stopped[[:space:]]+-[[:space:]]*$" "$work/execution-versions.txt"
+grep -E "^$version_one[[:space:]].*[[:space:]]Yes[[:space:]]+Stopped[[:space:]]+-[[:space:]]*$" "$work/execution-versions.txt"
+grep -E "^$version_two[[:space:]].*[[:space:]]No[[:space:]]+Stopped[[:space:]]+-[[:space:]]*$" "$work/execution-versions.txt"
 # The application cannot forge execution data or its launch binding.
 if runuser -u ripuh-acceptance-app -- test -w /opt/ripuh/apps/acceptance-app/execution-current.json ||
    runuser -u ripuh-acceptance-app -- test -w "/opt/ripuh/apps/acceptance-app/execution-history/$version_one.json"; then
@@ -191,24 +192,20 @@ fi
 [[ "$(stat -c %a "$home")" == 700 ]]
 [[ ! -e /opt/ripuh/apps/acceptance-app/releases/$version_one/must-not-write ]]
 
-# Disable automatic restart for the deliberate failure probe only, so its
-# completed outcome remains observable instead of being replaced by a new run.
+# Fail once and let the native Restart=always policy launch a new invocation.
+# Its running state must not erase the previous completed failure/exit code.
 version_three="2099-01-01_0003"
 artifact_three="$(make_artifact "$version_three" fail)"
-probe_dropin=/etc/systemd/system/ripuh-acceptance-app.service.d/99-ripuh-acceptance.conf
-mkdir -p "$(dirname "$probe_dropin")"
-printf '[Service]\nRestart=no\n' > "$probe_dropin"
-systemctl daemon-reload
 ripuh acceptance-app deploy "$artifact_three" --checksum "$artifact_three.sha256"
 for attempt in {1..30}; do
   ripuh acceptance-app version list > "$work/execution-versions.txt"
-  if grep -E "^$version_three[[:space:]].*Failed[[:space:]]+7[[:space:]]*$" "$work/execution-versions.txt"; then break; fi
+  if grep -E "^$version_three[[:space:]].*[[:space:]]Yes[[:space:]]+Failed[[:space:]]+7[[:space:]]*$" "$work/execution-versions.txt"; then break; fi
   sleep 1
 done
-grep -E "^$version_three[[:space:]].*Failed[[:space:]]+7[[:space:]]*$" "$work/execution-versions.txt"
-rm -f "$probe_dropin"
-rmdir "$(dirname "$probe_dropin")" || true
-systemctl daemon-reload
+grep -E "^$version_three[[:space:]].*[[:space:]]Yes[[:space:]]+Failed[[:space:]]+7[[:space:]]*$" "$work/execution-versions.txt"
+# Check that the completed failure survives another observation while running.
+sleep 1
+ripuh acceptance-app version list | grep -E "^$version_three[[:space:]].*[[:space:]]Yes[[:space:]]+Failed[[:space:]]+7[[:space:]]*$"
 ripuh acceptance-app version set "$version_one" --restart-now
 wait_for_probe "$version_one" 4
 

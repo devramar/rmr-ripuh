@@ -17,7 +17,7 @@ The equivalent native server commands are `ripuh my-api version ...`. They use t
 
 A native failure during immediate activation restores the prior observed running release when it can be inferred; otherwise it restores the prior selected release. A failure with no prior selection attempts to stop and clear the marker. Failed recovery is reported as degraded. As before, the deployment transaction has no endpoint health checks. A successful systemd restart (Type=simple) does not certify that application code has initialized or will remain running. The previous application home and release contents are never changed by version selection. Automatic upload may supersede a deferred selection.
 
-`version current` reports selected release, running release and pending restart. `version list` additionally identifies installed releases and protection labels. The `status` command's selected directory and current marker describe the next start, not necessarily the currently executing directory.
+`version current` reports selected release, running release and pending restart. `version list` additionally identifies installed releases and protection labels, with a dedicated RUNNING column independent of the last completed execution status and exit code. The `status` command's selected directory and current marker describe the next start, not necessarily the currently executing directory.
 
 ## Running identity and protection
 

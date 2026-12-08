@@ -94,3 +94,43 @@ fn upgrade_only_replaces_owned_unit_without_restart() {
     assert!(store.migrate_execution_tracking(&app).is_err());
     assert_eq!(fs::read_to_string(path).unwrap(), "# custom unit\n");
 }
+
+#[test]
+fn automatic_restart_preserves_last_completed_outcome_until_next_completion() {
+    let (_temp, _, app) = fixture();
+    let release = id("v1");
+    execution::installed(&app, &release).unwrap();
+    execution::begin(&app, ONE).unwrap();
+    assert_eq!(execution::bound_release(&app, ONE).unwrap(), Some(release.clone()));
+    assert_eq!(execution::last(&app, &release).unwrap().unwrap().outcome, Outcome::NotYetRun);
+    execution::finish(&app, ONE, "exit-code", "exited", "7").unwrap();
+    let failed = execution::last(&app, &release).unwrap().unwrap();
+    assert_eq!(failed.outcome, Outcome::Failed);
+    assert_eq!(failed.exit_code, Some(7));
+    execution::begin(&app, TWO).unwrap();
+    assert_eq!(execution::bound_release(&app, TWO).unwrap(), Some(release.clone()));
+    assert_eq!(execution::last(&app, &release).unwrap(), Some(failed.clone()));
+    // A delayed stop from the previous invocation cannot change the summary.
+    execution::finish(&app, ONE, "success", "exited", "0").unwrap();
+    assert_eq!(execution::last(&app, &release).unwrap(), Some(failed));
+    execution::finish(&app, TWO, "success", "exited", "0").unwrap();
+    let completed = execution::last(&app, &release).unwrap().unwrap();
+    assert_eq!(completed.outcome, Outcome::Succeeded);
+    assert_eq!(completed.exit_code, Some(0));
+    assert!(execution::bound_release(&app, TWO).unwrap().is_none());
+}
+
+#[test]
+fn legacy_running_summary_is_unknown_but_binding_remains_usable() {
+    let (_temp, _, app) = fixture();
+    let release = id("v1");
+    execution::installed(&app, &release).unwrap();
+    execution::begin(&app, ONE).unwrap();
+    // Reproduce the old writer which copied the live binding into history.
+    fs::copy(app.install_root.join("execution-current.json"),
+        app.install_root.join("execution-history/v1.json")).unwrap();
+    assert!(execution::last(&app, &release).unwrap().is_none());
+    assert_eq!(execution::bound_release(&app, ONE).unwrap(), Some(release.clone()));
+    execution::finish(&app, ONE, "exit-code", "exited", "7").unwrap();
+    assert_eq!(execution::last(&app, &release).unwrap().unwrap().exit_code, Some(7));
+}

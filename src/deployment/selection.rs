@@ -100,7 +100,7 @@ impl SelectionPins {
 
     pub fn running<S: ServiceManager>(&self, app: &AppConfig, services: &S, status: &ServiceStatus, selected: Option<&ReleaseId>) -> RunningVersion {
         if status.main_pid.is_none() {
-            return if status.active_state == "inactive" && matches!(status.sub_state.as_str(), "dead" | "stopped") {
+            return if (status.active_state == "inactive" && matches!(status.sub_state.as_str(), "dead" | "stopped")) || status.active_state == "failed" {
                 RunningVersion::Stopped
             } else { RunningVersion::Unknown };
         }
@@ -151,11 +151,15 @@ pub fn print_versions<S: ServiceManager>(app: &AppConfig, services: &S, previous
         let releases = ReleaseStore::list(app)?;
         if releases.is_empty() { println!("\nNo releases installed."); return Ok(()); }
         let width = releases.iter().map(|release| release.id.as_str().len()).max().unwrap_or(7).max(7);
-        println!("\n{:<width$}  {:<38}  {:<16}  EXIT CODE", "VERSION", "STATE", "LAST RUN STATUS");
+        println!("\n{:<width$}  {:<30}  {:<8}  {:<16}  EXIT CODE", "VERSION", "STATE", "RUNNING", "LAST RUN STATUS");
         for release in releases {
             let mut labels = Vec::new();
             if release.current { labels.push("selected"); }
-            if matches!(&running, RunningVersion::Inferred(id) | RunningVersion::Recorded(id) if id == &release.id) { labels.push("running"); }
+            let live = match &running {
+                RunningVersion::Unknown => "Unknown",
+                RunningVersion::Inferred(id) | RunningVersion::Recorded(id) if id == &release.id => "Yes",
+                _ => "No",
+            };
             if previous == Some(release.id.as_str()) { labels.push("previous"); }
             if pins.protects(&release.id) { labels.push("protected"); }
             if labels.is_empty() { labels.push("installed"); }
@@ -167,13 +171,9 @@ pub fn print_versions<S: ServiceManager>(app: &AppConfig, services: &S, previous
                     None
                 }
             };
-            let mut outcome = record.as_ref().map_or(Outcome::Unknown, |r| r.outcome);
-            // A stale begin record (e.g. power loss) must not claim execution is live.
-            if outcome == Outcome::Running && !matches!(&running, RunningVersion::Recorded(id) if id == &release.id) {
-                outcome = Outcome::Unknown;
-            }
+            let outcome = record.as_ref().map_or(Outcome::Unknown, |r| r.outcome);
             let exit = record.as_ref().and_then(|r| r.exit_code).map_or_else(|| "-".into(), |c| c.to_string());
-            println!("{:<width$}  {:<38}  {:<16}  {}", release.id.as_str(), labels.join(", "), outcome.label(), exit);
+            println!("{:<width$}  {:<30}  {:<8}  {:<16}  {}", release.id.as_str(), labels.join(", "), live, outcome.label(), exit);
         }
     }
     Ok(())

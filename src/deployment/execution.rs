@@ -1,4 +1,4 @@
-//! Bounded per-release execution summaries. Only trusted lifecycle code writes these;
+//! Bounded per-release completed execution summaries. Only trusted lifecycle code writes these;
 //! the app launcher reads a root-published invocation binding before exec.
 use super::{ReleaseId, ReleaseStore, activation};
 use crate::app::AppConfig;
@@ -13,7 +13,7 @@ pub enum Outcome { NotYetRun, Running, Succeeded, Failed, Stopped, Unknown }
 impl Outcome {
     pub fn label(self) -> &'static str {
         match self {
-            Self::NotYetRun => "Not yet ran", Self::Running => "Running",
+            Self::NotYetRun => "No completed run", Self::Running => "Running",
             Self::Succeeded => "Succeeded", Self::Failed => "Failed",
             Self::Stopped => "Stopped", Self::Unknown => "Unknown",
         }
@@ -83,18 +83,21 @@ pub fn last(app: &AppConfig, id: &ReleaseId) -> Result<Option<RunRecord>> {
     if record.as_ref().is_some_and(|r| r.release != id.as_str()) {
         return Err(RipuhError::Validation("execution record release mismatch".into()));
     }
-    Ok(record)
+    // Older W4.2h builds overwrote the completed summary when a run began.
+    // Those records cannot establish the last completed outcome, even if the
+    // invocation is still running. Keep the on-disk format backward compatible.
+    Ok(record.filter(|r| r.outcome != Outcome::Running))
 }
 
 /// Root ExecStartPre snapshots the release exactly once. The unprivileged launcher
 /// must use this binding, not reread a possibly changed active-release marker.
+/// Never overwrite the last completed summary on start or automatic restart.
 pub fn begin(app: &AppConfig, invocation: &str) -> Result<()> {
     if !valid_invocation(invocation) { return Err(RipuhError::Validation("invalid systemd invocation ID".into())); }
     let id = ReleaseStore::current_release(app)?.ok_or_else(|| RipuhError::Message(format!("{} has no active release; deploy an artifact first", app.name)))?;
     let record = RunRecord { release: id.to_string(), invocation: Some(invocation.into()),
         started: Some(now()), ended: None, outcome: Outcome::Running, exit_code: None,
         native_result: None, signal: None };
-    save(&record_path(app, &id), &record)?;
     save(&binding(app), &record)
 }
 

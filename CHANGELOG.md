@@ -89,4 +89,5 @@ RIPUH 1.0 establishes the supported Ubuntu small-host deployment platform.
 
 - Explicit version selection validated by the developer on the Ubuntu VM.
 - Linux native invocation binding, last-run status and exit-code reporting; bounded root-controlled summaries and owned-unit upgrade without forced restart.
+- Developer validated Linux execution history. Follow-up separates live running state from the last completed outcome; automatic restarts preserve previous exit status. Legacy running-only summaries report Unknown.
 - No application probes or sudo configuration changes. Trusted Windows history remains outstanding.
