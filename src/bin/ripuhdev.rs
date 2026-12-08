@@ -1,5 +1,5 @@
 //! Hierarchical workstation CLI. All remote operations delegate to the dev layer.
-//! W4.2a establishes the interface; later milestones implement pending operations.
+//! Host profiles select typed admin transport or restricted upload; interactive SSH is explicit.
 
 use clap::{Args, CommandFactory, FromArgMatches, Parser, Subcommand};
 use ripuh::app::AppName;
@@ -18,7 +18,7 @@ use std::path::PathBuf;
 const ROOT_GUIDANCE: &str = "Server scope: ripuhdev <server> <command>
 Application scope: ripuhdev <server> <app> <command>
 
-Append --help at any command level for context-specific guidance.\nFor a guide on quickstarting RIPUH, run `ripuhdev --quickstart`.\n\nW4.2 is in development. Commands marked pending are not yet available.\nThe former flat CLI has been replaced.";
+Append --help at any command level for context-specific guidance.\nFor a guide on quickstarting RIPUH, run `ripuhdev --quickstart`.\n\nUbuntu remote administration and deployment are implemented. Windows remote parity and remote distribution downloads are not yet available.\nThe former flat CLI has been replaced.";
 const ROOT_RESERVED: &[&str] = &["util", "servers", "help"];
 const SERVER_RESERVED: &[&str] = &[
     "status",
@@ -60,7 +60,7 @@ enum RootCommand {
 #[derive(Subcommand, Debug)]
 #[allow(
     dead_code,
-    reason = "W4.2a parses arguments for explicitly pending operations"
+    reason = "Keep command variants shaped for CLI parsing and dispatch"
 )]
 enum UtilCommand {
     /// Guide a new Ubuntu server through SSH trust and installation, or use explicit flags.
@@ -181,7 +181,7 @@ struct ServerCli {
 #[derive(Subcommand, Debug)]
 #[allow(
     dead_code,
-    reason = "W4.2a parses arguments for explicitly pending operations"
+    reason = "Keep command variants shaped for CLI parsing and dispatch"
 )]
 enum ServerCommand {
     /// Show local profile information; optionally detect the remote platform.
@@ -260,7 +260,7 @@ enum IdentityCommand {
 #[derive(Subcommand, Debug)]
 #[allow(
     dead_code,
-    reason = "W4.2a parses arguments for explicitly pending operations"
+    reason = "Keep command variants shaped for CLI parsing and dispatch"
 )]
 enum ServiceCommand {
     /// List registered applications.
@@ -306,7 +306,7 @@ struct AppCli {
 #[derive(Subcommand, Debug)]
 #[allow(
     dead_code,
-    reason = "W4.2a parses arguments for explicitly pending operations"
+    reason = "Keep command variants shaped for CLI parsing and dispatch"
 )]
 enum AppCommand {
     /// Report native service state.
@@ -373,7 +373,7 @@ struct UploadArgs {
 #[derive(Subcommand, Debug)]
 #[allow(
     dead_code,
-    reason = "W4.2a parses arguments for explicitly pending operations"
+    reason = "Keep command variants shaped for CLI parsing and dispatch"
 )]
 enum ConfigCommand {
     /// Show trusted server-side configuration.
@@ -385,7 +385,7 @@ enum ConfigCommand {
 #[derive(Subcommand, Debug)]
 #[allow(
     dead_code,
-    reason = "W4.2a parses arguments for explicitly pending operations"
+    reason = "Keep command variants shaped for CLI parsing and dispatch"
 )]
 enum VersionCommand {
     /// List retained releases and recorded native execution outcomes.

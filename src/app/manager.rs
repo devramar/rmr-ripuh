@@ -1,3 +1,6 @@
+//! Application lifecycle facade. Registry configuration is authoritative; native service
+//! observation is separate from release selection and deployment history.
+
 use crate::app::{AppConfig, AppName, AppRegistry};
 use crate::error::Result;
 use crate::platform::{LogOptions, ServiceManager, ServiceStatus};
@@ -8,6 +11,8 @@ pub struct AppStatus {
     pub service: ServiceStatus,
 }
 
+/// Uses the supplied service adapter, which determines how lifecycle privilege
+/// is enforced. The facade itself does not elevate or run arbitrary commands.
 pub struct AppManager<S: ServiceManager> {
     registry: AppRegistry,
     services: S,

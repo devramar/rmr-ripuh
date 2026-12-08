@@ -1,3 +1,5 @@
+//! Shared error vocabulary for validation, native operations and transport failures.
+
 use std::path::PathBuf;
 
 #[derive(Debug, thiserror::Error)]

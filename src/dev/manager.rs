@@ -380,6 +380,8 @@ impl<'a, R: CommandRunner> RipuhDev<'a, R> {
         Ok(())
     }
 
+    // A preflight and a commit are separate requests: the latter must revalidate
+    // its private snapshot under the server locks. SSH loss can leave staging behind.
     fn transfer_config(&self, host: &HostProfileName, access: &AdminAccess, app: &AppName, bytes: &[u8], action: ConfigAction<'_>, interactive: bool) -> Result<CommandOutput> {
         admin::validate_app_scope(app)?;
         if bytes.len() > 1024 * 1024 {

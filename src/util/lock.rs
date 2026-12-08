@@ -1,3 +1,6 @@
+//! Advisory operation serialization on trusted paths. Keep lock files stable across
+//! contenders; acquiring the same path is non-blocking and conflicts are errors.
+
 use crate::error::{Result, io_error};
 use fs2::FileExt;
 use std::fs::{self, File, OpenOptions};

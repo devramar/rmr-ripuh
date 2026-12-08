@@ -2,7 +2,8 @@
   "ignored_paths": [
     "target/**",
     ".git/**",
-    ".docs/**"
+    ".docs/**",
+    "dist/**"
   ],
   "layers": {
     "architecture": {
@@ -16,8 +17,21 @@
       "display_name": "Implementation",
       "files": [
         "IMPLEMENTATION.md",
-        "*.rs",
-        "src/**/*.rs"
+        "src/**/IMPLEMENTATION.md"
+      ]
+    },
+    "linux": {
+      "display_name": "Linux",
+      "path_root": "docs/arch_graph/layers/linux",
+      "files": [
+        "*.md"
+      ]
+    },
+    "windows": {
+      "display_name": "Windows",
+      "path_root": "docs/arch_graph/layers/windows",
+      "files": [
+        "*.md"
       ]
     }
   }

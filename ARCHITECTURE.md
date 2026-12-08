@@ -2,58 +2,55 @@
 
 ARCH_NODE:RIPUH
 
-RIPUH is a small-host deployment supervisor. It owns application registration, immutable release activation, deployment safety, trusted lifecycle extension, restricted artifact ingress, optional edge delivery, and host bootstrap while delegating long-running process supervision and networking primitives to standard operating-system components.
+Native application deployment and lifecycle management. `ripuhdev` is the workstation/CI interface; `ripuh` is the authoritative host interface. Ordinary executables need no RIPUH integration. The OS supervises processes; RIPUH manages configuration, immutable releases, activation and native lifecycle outcomes. Application correctness, dependency installation and persistent data migrations belong to the operator.
 
-## Boundary
+## Main flows
 
-RIPUH deliberately does not become an init system, shell automation framework, container runtime, secrets manager, DNS provider, certificate authority, or workstation credential broker. Host primitives remain platform-native: Linux uses systemd, `ripuh-priv`, Nginx and Certbot; the Windows roadmap maps the same product concepts to SCM, a `Ripuh.Host` broker, and Caddy rather than emulating Linux.
+- Bootstrap establishes host trust and verifies a restricted deployment connection before saving the profile.
+- Administration uses typed SSH operations (or an explicit ordinary SSH shell) to invoke the authoritative host CLI.
+- Upload prepares a canonical archive locally; restricted SFTP publishes a ready marker; native ingress validates and activates. Native local upload skips transport but shares the deployment engine.
+- The selected release and running invocation are independent; native process results inform diagnostics without probing application correctness.
 
-The product is split into server-side (`ripuh`, `ripuh-host`, and Linux `ripuh-priv`) and workstation-side (`ripuhdev`) components. This keeps private developer deployment keys off managed VMs and keeps administrator SSH credentials out of persistent workstation profiles.
+## Subsystems
 
-## Data flow
+- [Privileged Boundary](src/privilege/ARCHITECTURE.md)
+- [Distribution Lifecycle](src/uninstall/ARCHITECTURE.md)
+- [Application Management](src/app/ARCHITECTURE.md)
+- [Deployment Identities](src/deploy_keys/ARCHITECTURE.md)
+- [Automatic Ingress](src/updater/ARCHITECTURE.md)
+- [Host Bootstrap](src/install/ARCHITECTURE.md)
+- [Deployment Engine](src/deployment/ARCHITECTURE.md)
+- [Edge Delivery](src/edge/ARCHITECTURE.md)
+- [Platform Integration](src/platform/ARCHITECTURE.md)
+- [Trusted Hooks](src/hooks/ARCHITECTURE.md)
+- [Developer Workstation](src/dev/ARCHITECTURE.md)
+- [Application Runtime](src/app/runtime/ARCHITECTURE.md)
 
-Routine deployment begins in `ripuhdev`, crosses OpenSSH using a restricted deployment identity, lands in server ingress, and is activated only after server-side validation by the automatic updater. Applications bind to loopback; when enabled, Edge Delivery maps validated public hostnames to those local services and optionally provisions TLS.
 
 ARCH_REFERENCE:Developer Workstation
 
-`ripuhdev` establishes host trust, owns workstation profiles/private deploy keys, implements routine artifact upload, and can request optional host modules during bootstrap.
-
-ARCH_REFERENCE:Deployment Identities
-
-RIPUH stores named deployment public keys and renders restricted OpenSSH authorization state; private halves never live on the VM.
+Exposes bootstrap, administration and restricted deployment from a workstation.
 
 ARCH_REFERENCE:Application Management
 
-RIPUH registers applications and presents lifecycle/release state through a validated domain model. Linux uses per-app Unix identities; Windows will use SCM service identities/service SIDs in W2.
-
-ARCH_REFERENCE:Privileged Boundary
-
-Privileged host mutation crosses a semantic boundary that re-derives trusted service/path identity rather than accepting arbitrary commands. Linux uses `ripuh-priv`; Windows introduces the local `Ripuh.Host` broker in W3.
-
-ARCH_REFERENCE:Platform Integration
-
-Linux and Windows integrations remain explicit behind small capability seams so platform-native behavior can evolve without rewriting deployment domain logic. W0/W1 establish Windows identity, paths, bootstrap, doctor and packaging before SCM lifecycle begins in W2.
+Registers and operates native workloads.
 
 ARCH_REFERENCE:Deployment Engine
 
-Validated artifacts flow through staging, immutable release installation, atomic activation, hooks, health and rollback.
-
-ARCH_REFERENCE:Trusted Hooks
-
-RIPUH publishes bounded lifecycle events to administrator-installed hooks without allowing uploaded artifacts to define executable behavior.
-
-ARCH_REFERENCE:Automatic Ingress
-
-Completed uploads use a ready-marker protocol driven by systemd path activation.
+Publishes and activates immutable releases.
 
 ARCH_REFERENCE:Host Bootstrap
 
-RIPUH installs/repairs the Linux host primitives required by the deployment system and can opt into first-class modules.
+Creates and repairs the host control plane.
 
-ARCH_REFERENCE:Edge Delivery
+ARCH_REFERENCE:Platform Integration
 
-Optional Nginx routing and Certbot-backed TLS expose loopback applications through transactional RIPUH-owned edge configuration without making either package a core requirement.
+Delegates native operations to the operating system.
 
 ARCH_REFERENCE:Distribution Lifecycle
 
-Server and workstation products are independently packaged and installed; uninstall paths distinguish replacement-safe control-plane removal from destructive purge.
+Separates workstation and server installation lifecycles.
+
+ARCH_REFERENCE:Edge Delivery
+
+Optionally exposes loopback HTTP applications.

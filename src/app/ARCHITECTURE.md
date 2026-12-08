@@ -2,30 +2,16 @@
 
 ARCH_NODE:Application Management
 
-Application Management is the trusted model that turns an operator-supplied application definition into a registered RIPUH application with a deterministic Unix identity and systemd unit.
+Owns registered application identity, trusted configuration, service registration and lifecycle. Interactive creation/editing validates drafts before confirmation; server revalidates before mutation. Validated definitions derive identities and constrain install/environment roots. Configuration edits cannot silently relocate storage or change service identity. Startup policy is independent of running state. Removal retains releases, environment and home.
 
-## Boundary
+ARCH_REFERENCE:Application Runtime
 
-Application definitions may choose application-local values such as description, entrypoint, retention policy, and loopback health endpoint. They may not choose arbitrary service users, systemd unit names, privileged host paths, or roots outside the approved RIPUH application/environment trees.
-
-## Data flow
-
-```text
-raw TOML / CLI values
-        ↓
-ValidationPolicy
-        ↓
-validated AppConfig
-        ↓
-registry + generated systemd unit
-        ↓
-service/release operations derive identity from AppConfig
-```
+Derives the service identity, home and entrypoint from registered configuration.
 
 ARCH_REFERENCE:Privileged Boundary
 
-Registration and unit installation are host mutations and therefore cross the constrained privileged helper. Read-only registry/status operations do not need that boundary.
+Delegates host mutation to semantic privileged operations.
 
 ARCH_REFERENCE:Deployment Engine
 
-The deployment engine trusts only validated `AppConfig` and derives the release root, `active-release` marker, entrypoint, health policy, and retention from it.
+Uses registered paths and release state for status and activation.

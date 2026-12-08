@@ -1,3 +1,5 @@
+//! Locate a local executable for workstation/tool integration, without shell execution.
+
 use std::env;
 use std::path::{Path, PathBuf};
 

@@ -1,38 +1,69 @@
-# RIPUH implementation map
+# RIPUH
 
-This is a newcomer index, not a second copy of the Rust source. Start here to find the owning module, then read the code. Use subsystem `ARCHITECTURE.md` only when you need the cross-file trust/lifecycle model.
+ARCH_NODE:RIPUH
 
-## Products
+`src/main.rs`, `src/cli/mod.rs` (host CLI); `src/bin/ripuhdev.rs` (workstation CLI); `src/bin/ripuh-host.rs` (launcher/broker); `src/bin/ripuh-priv.rs` (Linux helper); `src/lib.rs` (shared domain). Start with the subsystem maps linked below.
 
-- `src/main.rs` + `src/cli/` — **`ripuh`**, the VM/operator CLI.
-- `src/bin/ripuh-priv.rs` + `src/privilege/` — **`ripuh-priv`**, the constrained root helper.
-- `src/bin/ripuh-host.rs` + `src/app/runtime.rs` — shared release resolution and native launch (Unix `exec`, Windows SCM/Job Objects); Windows also hosts the broker.
-- `src/bin/ripuhdev.rs` + `src/dev/` — **`ripuhdev`**, workstation profiles, trust bootstrap and uploads.
+## Subsystems
 
-## Server domains
+- [Privileged Boundary](src/privilege/IMPLEMENTATION.md)
+- [Distribution Lifecycle](src/uninstall/IMPLEMENTATION.md)
+- [Application Management](src/app/IMPLEMENTATION.md)
+- [Deployment Identities](src/deploy_keys/IMPLEMENTATION.md)
+- [Automatic Ingress](src/updater/IMPLEMENTATION.md)
+- [Host Bootstrap](src/install/IMPLEMENTATION.md)
+- [Deployment Engine](src/deployment/IMPLEMENTATION.md)
+- [Edge Delivery](src/edge/IMPLEMENTATION.md)
+- [Platform Integration](src/platform/IMPLEMENTATION.md)
+- [Trusted Hooks](src/hooks/IMPLEMENTATION.md)
+- [Developer Workstation](src/dev/IMPLEMENTATION.md)
+- [Application Runtime](src/app/runtime/IMPLEMENTATION.md)
 
-- `src/app/` — validated app identity/config, registry, generated systemd units and service management.
-- `src/deployment/` — artifact inspection/extraction, staging, immutable releases, atomic activation, health, rollback, history and retention.
-- `src/hooks/` — trusted copied lifecycle scripts and gate/observer dispatch.
-- `src/updater/` — restricted upload ingress, `.ready` processing, quarantine and systemd path activation.
-- `src/deploy_keys/` — named deployment public keys and generated restricted OpenSSH authorization state.
-- `src/install/` — platform-dispatched host bootstrap: full Ubuntu setup plus the Windows W1 foundation.
-- `src/edge/` — optional Linux Nginx routing and Certbot HTTP-01 integration; Windows Caddy arrives in W8.
-- `src/uninstall/` — replacement-safe control-plane removal and explicit purge.
-- `src/doctor.rs` — read-only host consistency diagnostics.
 
-## Host integration
+ARCH_REFERENCE:Developer Workstation
 
-- `src/platform/` — explicit host-platform identity plus small service/package/user seams. Linux is complete; Windows is filled in milestone-by-milestone rather than hidden behind fake universal APIs.
-- `src/util/command.rs` — the shared structured `CommandSpec` / `CommandRunner` boundary. External commands are arguments, not shell strings.
-- `src/config.rs` — fixed Linux/Windows production filesystem layouts plus explicit isolated platform roots for tests.
+Exposes bootstrap, administration and restricted deployment from a workstation.
 
-## Distribution and release gates
+ARCH_REFERENCE:Application Management
 
-- `scripts/build` — platform-aware source build wrapper; Windows cross-builds use `cargo-xwin`.
-- `scripts/check` — short-circuiting developer gate across native quality/tests and the Windows MSVC target.
-- `scripts/package_release.py` — independent `dist/ripuh` and `dist/ripuhdev` products.
-- `scripts/install`, `update`, `uninstall` — user-local `ripuhdev` lifecycle.
-- `scripts/release_check.py` — 1.0 source/build/package release gate.
-- `scripts/acceptance_ubuntu.sh` — destructive disposable-Ubuntu install/deploy/rollback/replace/purge scenario.
-- `docs/releasing.md` — maintainer release procedure and evidence expectations.
+Registers and operates native workloads.
+
+ARCH_REFERENCE:Deployment Engine
+
+Publishes and activates immutable releases.
+
+ARCH_REFERENCE:Host Bootstrap
+
+Creates and repairs the host control plane.
+
+ARCH_REFERENCE:Platform Integration
+
+Delegates native operations to the operating system.
+
+ARCH_REFERENCE:Distribution Lifecycle
+
+Separates workstation and server installation lifecycles.
+
+ARCH_REFERENCE:Edge Delivery
+
+Optionally exposes loopback HTTP applications.
+
+ARCH_REFERENCE:Privileged Boundary
+
+Administrative entry points delegate constrained mutations to the native privileged executor.
+
+ARCH_REFERENCE:Deployment Identities
+
+Workstation identity operations register or revoke restricted upload credentials.
+
+ARCH_REFERENCE:Automatic Ingress
+
+The updater consumes ready artifacts independently of workstation administration.
+
+ARCH_REFERENCE:Trusted Hooks
+
+Deployment and lifecycle entry points invoke administrator-owned hooks at defined phases.
+
+ARCH_REFERENCE:Application Runtime
+
+The host launcher resolves the selected release under its dedicated application identity.

@@ -1,3 +1,5 @@
+//! Application registry, validated configuration, lifecycle and launch resolution.
+
 mod config;
 mod manager;
 mod registry;

@@ -1,6 +1,6 @@
-# Native CLI and interactive administrator sessions (W4.2h extension)
+# Native CLI and interactive administrator sessions
 
-Status: implemented, developer build/native acceptance pending. The normal workstation workflow remains restricted to typed administration and SFTP deployment. The SSH shortcut is explicitly an ordinary administrator login, not a privileged RPC endpoint.
+The developer validated the native CLI extension and interactive SSH workflow on Ubuntu. The normal workstation workflow remains restricted to typed administration and SFTP deployment. The SSH shortcut is explicitly an ordinary administrator login, not a privileged RPC endpoint.
 
 ## Extended administration
 

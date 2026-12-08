@@ -1,6 +1,6 @@
-# Native execution history — W4.2h
+# Native execution history
 
-Status: Original Linux execution-history implementation validated by the developer; completed-outcome separation follow-up pending verification. Windows native trusted outcome recording remains outstanding. No application readiness/liveness checks are introduced.
+Linux execution history and completed-outcome separation were validated by the developer. Windows native trusted outcome recording remains outstanding. No application readiness/liveness checks are introduced.
 
 ## Operator workflow
 

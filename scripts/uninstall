@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Normal removal preserves profiles and keys; purge is explicitly destructive.
 set -Eeuo pipefail
 
 PURGE=0

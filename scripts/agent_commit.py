@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Agent identity is scoped to this Git invocation; the configured human is a reviewer.
 
 import os
 import subprocess

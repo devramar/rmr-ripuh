@@ -94,6 +94,8 @@ pub struct HealthResult {
     pub message: String,
 }
 
+/// Historical injectable transaction-test seam. Production uses AssumeHealthy;
+/// this is not an application monitoring or endpoint-check feature.
 pub trait HealthChecker {
     fn enabled(&self) -> bool { true }
     fn check(&self, app: &AppConfig) -> Result<HealthResult>;

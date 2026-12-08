@@ -2,7 +2,7 @@
 //!
 //! The crate intentionally keeps operating-system integration explicit. Domain modules
 //! validate identities and desired state; host mutation is routed through small platform
-//! seams and the constrained `ripuh-priv` boundary.
+//! seams and the constrained Linux `ripuh-priv` or Windows broker boundary.
 
 pub mod app;
 pub mod cli;

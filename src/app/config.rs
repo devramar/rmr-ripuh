@@ -1,7 +1,7 @@
 //! Validated application identity and configuration types.
 //!
 //! Raw TOML is converted into these domain types before it can influence users, paths,
-//! systemd units, health checks, or release retention.
+//! systemd units, environment policy, or release retention.
 
 use crate::config::RipuhPaths;
 use crate::error::{Result, RipuhError};

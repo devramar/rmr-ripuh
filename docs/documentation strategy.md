@@ -1,32 +1,22 @@
-# Documentation Strategy
+# Documentation strategy
 
-RIPUH uses **code first, architecture second** documentation.
+Document stable responsibilities, not the history of how a feature was developed. Current behavior is authoritative in code and repository docs; the Obsidian vault owns requirements, decisions and future roadmaps. Milestone evidence belongs in `MILESTONE_STATUS.md`, not every subsystem description.
 
-Do **not** use `docs/` as an agent scratchpad. Temporary notes belong in `.docs/`, which is git-ignored. `docs/` contains reviewed product/operational documentation and ArchGraph authoring references.
+| Surface | Question |
+| --- | --- |
+| README | What is RIPUH and how do I start? |
+| ARCHITECTURE | What structures exist and how do they interact? |
+| IMPLEMENTATION | Which files own those structures and where should I edit? |
+| Linux / Windows graph layers | How does the native platform implement the same contract? |
+| Source comments | What local invariant, contract or non-obvious choice matters? |
+| Operational docs | How do I perform a task or diagnose a failure? |
 
-## Rust source is the implementation documentation
+## ArchGraph
 
-Every Rust file should be understandable before a reader reaches for an architecture document.
+`.archgraph` discovers root/subsystem `ARCHITECTURE.md`, root/subsystem `IMPLEMENTATION.md`, and platform Markdown in `docs/arch_graph/layers/linux` and `docs/arch_graph/layers/windows`. Each file declares exactly one node. Canonical names are stable and may repeat across layers for inspector tabs, but never within one layer. Architecture and implementation names align. Platform layers only declare concepts with meaningful native details. References describe the source-to-target relationship; keep edges sparse rather than mirroring imports. Do not turn nodes into exhaustive source inventories; the implementation layer links the owning files and entrypoints. See [authoring rules](arch_graph/AUTHORING_RULES.md).
 
-- Prefer normal Rust structure and descriptive types/functions over commentary.
-- Use `//!` when a module owns an important responsibility or trust boundary.
-- Use `///` for public/domain abstractions whose purpose is not obvious from the type itself.
-- Use local comments for invariants, privilege assumptions, atomicity, failure recovery, or a non-obvious security decision.
-- Do not narrate straightforward code or duplicate the function body in prose.
-- Security-sensitive paths (`ripuh-priv`, archive extraction, hooks, installer, SSH ingress, edge config) should put the relevant trust assumption beside the implementation.
-- Keep orchestration readable: if a function becomes a wall of compressed expressions, split phases/helpers before adding documentation around it.
+## Source and operational documentation
 
-## ArchGraph is for genuinely higher-level structure
+Use `//!` for module responsibility; `///` for important API/type contracts; local comments for trust assumptions, atomicity, error recovery and platform constraints. Avoid narrating obvious code. Tests are executable contracts, not a substitute for documenting non-obvious invariants. Avoid markers in every Rust file. Keep operational examples on the primary CLI hierarchy; document aliases only where compatibility matters. Preserve explicit limitations and verification status. The embedded `docs/workstation-setup.txt` is machine setup only. Temporary agent notes belong in ignored `.docs/`, not reviewed docs.
 
-ArchGraph should answer questions that are awkward to answer from one Rust file:
-
-- where a trust boundary begins/ends;
-- which subsystem owns a source of truth;
-- how a multi-step lifecycle crosses modules/processes;
-- why two independently understandable modules are related.
-
-Use `ARCHITECTURE.md` for those concepts. References should remain sparse and architecturally meaningful rather than mirroring imports or the directory tree.
-
-The root `IMPLEMENTATION.md` is a newcomer map into the source tree. RIPUH does **not** require per-folder `IMPLEMENTATION.md` files; those become stale copies of filenames and code too easily.
-
-Rust source files may contain decorated ArchGraph declarations only when doing so materially improves a high-level architecture graph. The normal case is plain Rust documentation plus a subsystem `ARCHITECTURE.md` when the subsystem warrants one.
+When changing a subsystem, update its owning source comments and implementation map if ownership changes, its architecture only if responsibilities/invariants change, and the operational docs when user-visible behavior changes. Record evidence separately; never infer native acceptance from cross-compilation.

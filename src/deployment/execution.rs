@@ -78,6 +78,8 @@ pub fn forget(app: &AppConfig, id: &ReleaseId) -> Result<()> {
         Err(e) => Err(io_error(path, e)),
     }
 }
+/// Returns only completed history (or the initial no-completion marker), never
+/// a currently running invocation. Legacy Running summaries are not evidence.
 pub fn last(app: &AppConfig, id: &ReleaseId) -> Result<Option<RunRecord>> {
     let record = load(&record_path(app, id))?;
     if record.as_ref().is_some_and(|r| r.release != id.as_str()) {

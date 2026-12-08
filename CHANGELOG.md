@@ -98,3 +98,9 @@ RIPUH 1.0 establishes the supported Ubuntu small-host deployment platform.
 - Align native service management and application configuration commands with the workstation hierarchy, retaining legacy native spellings.
 - Share ordinary archive and stdin preparation with native synchronous deployment. Preserve restricted SFTP as the workstation upload path.
 - Reserve new CLI namespaces for registrations, retain explicit native addressing for legacy names, and extend contextual help and regression/native acceptance coverage.
+
+## W4.2i — documentation consolidation (unreleased beta)
+
+- Four-layer ArchGraph and source ownership maps; current operator and contributor guides.
+- Reconciled native CLI, retired health probes, runtime/execution history and platform status.
+- Record validated Linux workflow and remaining release/native acceptance gates. No runtime behavior changes.

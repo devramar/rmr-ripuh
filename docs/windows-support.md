@@ -110,8 +110,8 @@ short-name alias syntax. Archive names must use printable ASCII components, at m
 and 2048 relative-path characters. Runtime is `windows-x64` (not the .NET RID `win-x64`).
 
 `deploy`, `releases`, `rollback` and `prune` now use the same CLI as Linux. The shared engine
-continues to handle SHA-256, manifest checks, restart, health, rollback, state and retention.
-Health requests do not follow redirects or use proxies; the configured endpoint is loopback.
+continues to handle SHA-256, manifest checks, restart, rollback, state and retention.
+Application-level probes have been retired. Native transaction failure recovery is retained.
 If saving success state fails after activation, the engine attempts rollback rather than
 leaving the new version selected while reporting failure. Hooks are still no-op on Windows
 until W7. A failed first release clears the activation marker and stops the service; a missing marker never launches any unmanaged directory. There is no migration or compatibility fallback for earlier development snapshots.
@@ -136,10 +136,7 @@ $App = 'C:\ProgramData\Ripuh\apps\w4-smoke'
 ```
 
 Build the runtime probe described in [Runtime contract](runtime-contract.md), or use a known long-running Windows x64 test executable
-named `Smoke.exe`. Create a small archive for each version containing the executable and this manifest (UTF-8 without BOM). For real rollback tests use a health
-check configured via `ripuh add --from <toml>` before registration, as described in the
-quickstart. The test fixture should bind its health endpoint to loopback and return a failing
-HTTP status in one version.
+named `Smoke.exe`. Create a small archive for each version containing the executable and this manifest (UTF-8 without BOM). For recovery tests use an invalid entrypoint artifact (rejected before activation), and separately simulate a native activation failure on a disposable host. A later application exit is not an automatic release rollback.
 
 ```json
 {"schema":1,"application":"w4-smoke","version":"v1","createdUtc":"2026-11-26T00:00:00Z","runtime":"windows-x64","configuration":"Release"}
@@ -164,8 +161,8 @@ Expected: v1 is current, SCM is running, working directory is the concrete v1 re
 `active-release` contains `v1`, and app account access is RX for releases. Use the runtime probe to verify profile access.
 Deploy v2 with a matching manifest/version/checksum. Confirm v2 is selected, v1 remains intact,
 and data persists. Run `ripuh w4-smoke rollback v1`; verify the process is restarted into v1.
-Deploy a failing-health v3; command must return nonzero, v1 remains active and healthy, and
-status reports rollback. Also test a failing first deployment in a fresh app: no active marker,
+Deploy an invalid v3 (missing the configured entrypoint); the command must return nonzero, v1 remains selected, and
+status reports a rejected/failed deployment (no activation rollback is needed before publication). Also test a failing first deployment in a fresh app: no active marker,
 no fallback to an unmanaged directory. Try a bad hash, wrong runtime, duplicate version, case-aliased version
 and malicious archive paths; all must fail without switching the marker. Test `prune` with a
 small retention setting and verify the active release is retained. Test reboot recovery.

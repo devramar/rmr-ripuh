@@ -1,3 +1,5 @@
+//! Native operator entrypoint; dispatch and privilege policy live in the shared CLI.
+
 fn main() {
     tracing_subscriber::fmt()
         .with_target(false)

@@ -1,4 +1,4 @@
-# W4.1 — Unified application runtime (beta)
+# Unified application runtime (beta)
 
 RIPUH manages installation, immutable executable releases, service identity and lifecycle. Applications own their configuration, persistent data, caches and schema migrations. No RIPUH-specific environment variable is required. This is a clean-development layout; there is no migration from prior `current` symlinks or manually staged directories.
 
@@ -40,6 +40,6 @@ Acceptance sequence:
 4. Register a second probe (distinct name and artifact metadata). Check different account homes/profile paths. Set `RUNTIME_PROBE_OTHER_HOME` in each app's operator-controlled environment file to the other's actual home. Restart; `other_home_writable` must be false. Test that reads and writes to the other private home and secrets are denied; on Windows also verify ACL inheritance with `icacls`.
 5. Verify Linux systemd PID identifies the actual executable (not a second supervisor), and Windows SCM wrapper/Job Object handles stop, crash recovery and reboot. Verify restart after replacement Linux uninstall still works because the launcher remains installed.
 6. For a JVM-based app, record `System.getProperty("user.home")`, `System.getenv("HOME")`, `System.getenv("USERPROFILE")`, `APPDATA` and `LOCALAPPDATA` inside the service context; verify Java resolves the same account home and can create files via its conventional app-data methods. Windows virtual-account profile behavior and Java's OS lookup must be tested on real LTSC; if SCM does not supply separate usable profiles, revise the service-identity provisioning before declaring W4.1 accepted.
-7. Validate existing checksum/health-failure rollback scenarios. Check release/marker mutation is denied to app identities and deploy SSH access remains as restricted as before on Linux. The W6 Windows SFTP account must meet the same restriction independently.
+7. Validate existing checksum rejection and native activation failure recovery scenarios. Check release/marker mutation is denied to app identities and deploy SSH access remains as restricted as before on Linux. The W6 Windows SFTP account must meet the same restriction independently.
 
 `cargo check` or cross-linking alone cannot prove account isolation, SCM profile behavior, reboot recovery or effective ACLs. Native acceptance is required.

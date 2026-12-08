@@ -1,3 +1,5 @@
+//! Optional host routing and TLS integration; not required by core deployment.
+
 mod install;
 mod manager;
 mod model;

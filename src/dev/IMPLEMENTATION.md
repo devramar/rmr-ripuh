@@ -1,0 +1,13 @@
+# Developer Workstation
+
+ARCH_NODE:Developer Workstation
+
+`src/bin/ripuhdev.rs` — hierarchical parser, help, quickstart and interactive workflows. `src/dev/manager.rs` — profile/identity/bootstrap/admin/upload orchestration. `src/dev/model.rs`, `registry.rs`, `paths.rs` — validated profiles and storage; `credentials.rs`, `bootstrap.rs` — key generation and first connection; `admin.rs` — typed request/quoting/error handling; `editor.rs` — private drafts; `artifact.rs` — local archive preparation (also used by native upload). Tests: `tests/workstation_w4_2*.rs`.
+
+ARCH_REFERENCE:Application Management
+
+`dev/admin.rs` translates typed requests into the native CLI in `src/cli/mod.rs`.
+
+ARCH_REFERENCE:Deployment Engine
+
+`dev/artifact.rs` uses canonical validation in `deployment/artifact.rs`.

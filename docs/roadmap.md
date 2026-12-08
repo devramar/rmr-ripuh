@@ -4,7 +4,7 @@
 
 RIPUH 1.0 is the Ubuntu small-host deployment platform targeted by the original roadmap.
 
-- **Milestones 0–6** — core CLI/platform seams, application management, immutable releases, health/rollback, hooks, restricted ingress, Ubuntu bootstrap, and `ripuhdev` workstation trust/upload flow.
+- **Milestones 0–6** — core CLI/platform seams, application management, immutable releases, activation/recovery, hooks, restricted ingress, Ubuntu bootstrap, and `ripuhdev` workstation trust/upload flow.
 - **Milestone 7** — optional first-class Nginx edge routes with transactional generated configuration.
 - **Milestone 8** — optional Certbot/ACME HTTP-01 issuance and renewal integration.
 - **Milestone 9** — production hardening: systemd sandbox review, ingress/privilege readability review, repeatable release gate, packaging verification, and disposable-host acceptance scenario.
@@ -19,7 +19,13 @@ ripuh install auto-tls --email <address>
 
 `ripuhdev util bootstrap` can request the same modules through flags or interactive prompts.
 
-Windows is an active beta-development platform workstream; 1.0 has not been released. W0 and W1 establish explicit platform selection, trusted Windows paths, Windows installer/doctor foundations, OpenSSH capability bootstrap, remote platform probing and `windows-x64` host packaging. W2 adds native SCM lifecycle, W3 adds the `Ripuh.Host` broker and W4 adds manual immutable NTFS releases with root ACL verification (native acceptance pending); W4.1 unifies the application runtime. W4.2 (workstation experience and remote administration) precedes W5; its CLI restructuring passed the developer verification pipeline; W4.2b administrator references and key generation passed developer verification; W4.2c password-first Ubuntu bootstrap passed native acceptance; W4.2d remote administration and W4.2e service management/health-check retirement passed developer verification. W4.2f transparent artifact preparation and the EXDEV fix have been validated by the developer with a live dummy API. W4.2g explicit version selection and retention protection passed developer verification. W4.2h Linux native execution history passed developer verification; the follow-up separating live state and completed outcome passed developer verification; the CLI alignment and interactive administrator SSH extension await verification; Windows trusted history remains outstanding. W5–W10 add automatic ingress, SFTP deployment parity, hooks/logs, Caddy edge/TLS, distribution parity and LTSC acceptance. See `docs/windows-support.md`.
+## Active platform workstream
+
+- W0–W4.1: native Windows foundation, SCM lifecycle, local broker, immutable releases and unified runtime are implemented; native acceptance remains outstanding.
+- W4.2a–h: Linux workstation workflow and native CLI validated by the developer, including fresh VM bootstrap, live API deployment, release selection, execution history and SSH sessions. W4.2i reconciles documentation and acceptance requirements; final candidate gates remain open.
+- W5–W10: Windows automatic ingress, restricted SFTP/typed administration, hooks/logs, Caddy/TLS, distribution parity and LTSC acceptance. Trusted Windows execution recording remains outstanding.
+
+See [milestone evidence](../MILESTONE_STATUS.md), [Windows support](windows-support.md) and [review findings](w42i-review.md). 1.0 remains unreleased.
 
 ## 1.1 — signed deployments
 

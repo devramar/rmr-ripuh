@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Inclusive step selection is a developer convenience, not evidence of skipped gates.
 set -uo pipefail
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." >/dev/null 2>&1 && pwd)"

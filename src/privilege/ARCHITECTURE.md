@@ -2,18 +2,16 @@
 
 ARCH_NODE:Privileged Boundary
 
-`ripuh-priv` is the narrow root boundary for RIPUH. The unprivileged CLI describes **semantic operations** such as “restart application X” or “deploy this already-open artifact stream”; it never supplies an arbitrary command, systemd unit, destination path, or shell fragment.
-
-## Trust model
-
-The helper reparses validated identifiers and reloads trusted application/hook configuration from fixed production roots. Elevated code never accepts environment-variable overrides for those roots.
-
-Artifacts supplied by an operator are opened by the unprivileged process and streamed to the helper. Automatic ingress opens deploy-owned files with no-follow semantics before copying them to root-controlled staging.
+Trusted host mutation is a semantic interface, not arbitrary shell execution. The privileged side re-derives service names and paths from validated identities and registered state. Operator-supplied artifact bytes cross the helper as a bounded stream; elevated code never accepts environment overrides for trusted roots. Administrator SSH is a separate ordinary OS boundary; deployment credentials never gain elevation.
 
 ARCH_REFERENCE:Application Management
 
-Service and unit identities are derived again from trusted application configuration after privilege escalation.
+Validates and commits service mutations using trusted registry state.
 
-ARCH_REFERENCE:Automatic Ingress
+ARCH_REFERENCE:Deployment Engine
 
-The `updater` account receives only the sudo capabilities required to invoke fixed semantic helper operations. It never receives a general root shell or arbitrary `systemctl` permission.
+Authorises activation, rollback and pruning through typed operations.
+
+ARCH_REFERENCE:Platform Integration
+
+Uses native elevation and access control, not a cross-platform privileged shell.

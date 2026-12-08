@@ -1,3 +1,5 @@
+//! Linux semantic elevation boundary; Windows uses its native broker instead.
+
 mod client;
 mod operations;
 

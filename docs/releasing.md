@@ -48,31 +48,7 @@ An extracted `dist/ripuh/...` server archive includes `ACCEPTANCE_UBUNTU` beside
 sudo RIPUH_ACCEPTANCE_DISPOSABLE=YES ./ACCEPTANCE_UBUNTU
 ```
 
-The scenario exercises:
-
-```text
-clean Ubuntu
-  ↓
-INSTALL
-  ↓
-doctor
-  ↓
-register disposable app
-  ↓
-deploy release A
-  ↓
-deploy release B
-  ↓
-manual rollback to A
-  ↓
-replacement-safe uninstall
-  ↓
-reinstall around preserved app state
-  ↓
-doctor
-  ↓
-full purge
-```
+The scenario exercises clean install and doctor, native hierarchical registration, plain stdin upload, sandboxed automatic ingress, deferred/immediate version selection and pruning, persistent home and release-write denial, native execution attribution and exit-code-7 automatic restart, replacement uninstall/reinstall, and full purge. It locally publishes ingress payloads as the deploy identity; this is not a workstation SSH/SFTP test. The separate workstation acceptance checklist is in [W4.2i review](w42i-review.md).
 
 This test intentionally does not configure public DNS, Nginx or ACME. Edge/TLS behavior remains covered by unit/integration tests because a deterministic public HTTP-01 acceptance test needs external DNS/network fixtures.
 

@@ -1,6 +1,6 @@
-# W4.2e — Service management (Linux)
+# Service management (Linux)
 
-Requires matching W4.2e server/workstation builds. On a configured Ubuntu host, `ripuhdev <server> service create <app>` retrieves a server-generated TOML, opens a private local draft through VISUAL, EDITOR, or vi (Notepad on Windows workstation), preflights it and offers an optional initial environment editor. Invalid TOML can be reopened. Confirmation defaults to no. The server validates again under registry and app locks. No permanent app resources are created before confirmation.
+Use matching current server/workstation builds. On a configured Ubuntu host, `ripuhdev <server> service create <app>` retrieves a server-generated TOML, opens a private local draft through VISUAL, EDITOR, or vi (Notepad on Windows workstation), preflights it and offers an optional initial environment editor. Invalid TOML can be reopened. Confirmation defaults to no. The server validates again under registry and app locks. No permanent app resources are created before confirmation.
 
 ```sh
 ripuhdev test-vm service create dummy-api
@@ -17,10 +17,10 @@ Initial environment input is UTF-8, one KEY=VALUE per line with unique keys, com
 
 ## Application health migration
 
-No HTTP request, readiness or liveness probe is made by deployment or rollback. New configurations reject `[health]`; old registered TOML loads with a warning and strips the old field in memory. Use `config edit` and confirm to persist its removal. Existing `health.passed` and `health.failed` hook registrations are readable/removable, but cannot be enabled, manually tested or dispatched; replace them with relevant non-health hooks. Host `doctor` is unaffected. The historical injected engine test seam remains for regression coverage; production uses `AssumeHealthy` (no endpoint check or health phase/event). Transaction success records native activation success only; later process exit does not cause rollback. Runtime exit history comes in W4.2h.
+No HTTP request, readiness or liveness probe is made by deployment or rollback. New configurations reject `[health]`; old registered TOML loads with a warning and strips the old field in memory. Use `config edit` and confirm to persist its removal. Existing `health.passed` and `health.failed` hook registrations are readable/removable, but cannot be enabled, manually tested or dispatched; replace them with relevant non-health hooks. Host `doctor` is unaffected. The historical injected engine test seam remains for regression coverage; production uses `AssumeHealthy` (no endpoint check or health phase/event). Transaction success records native activation success only; later process exit does not cause rollback. Native Linux exit history is described in [execution history](execution-history.md).
 
-W4.2f accepts ordinary gzip tar archives or stdin and prepares canonical metadata automatically. See [artifact preparation](artifact-preparation.md).
+The upload interface accepts ordinary gzip tar archives or stdin and prepares canonical metadata automatically. See [artifact preparation](artifact-preparation.md).
 
-## Native CLI (W4.2h extension)
+## Native CLI
 
 On the host itself, use `ripuh service list/add/create/remove` and `ripuh <app> config show/edit`. The native editor operates on the host's local terminal and retains the same confirmation and trusted provisioning boundary. See [Native CLI and SSH sessions](native-cli.md).

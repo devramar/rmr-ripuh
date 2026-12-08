@@ -5,6 +5,8 @@ use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::Path;
 
+/// Publishes a complete file using a sibling temporary file. The caller owns the
+/// trusted parent and any higher-level lock. This is not a multi-file durable transaction.
 pub fn write_atomic(path: &Path, bytes: &[u8], mode: u32) -> Result<()> {
     let parent = path.parent().ok_or_else(|| {
         crate::RipuhError::Message(format!("path has no parent: {}", path.display()))
