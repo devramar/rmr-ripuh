@@ -3,6 +3,7 @@
 //! Profiles may retain administrator username/key path references, never secret key material.
 
 use super::admin::{self, AdminRequest};
+use super::artifact::{UploadMetadata, prepare_upload};
 use super::model::{AdminCredentials, HostProfile, HostProfileName, ssh_target, validate_ssh_user};
 use super::paths::{DevPaths, secure_dir, secure_file, verify_private_key_permissions};
 use super::registry::HostRegistry;
@@ -659,6 +660,21 @@ impl<'a, R: CommandRunner> RipuhDev<'a, R> {
         Ok(())
     }
 
+    /// Prepare ordinary or canonical input locally, then use restricted ingress.
+    pub fn upload_application(
+        &self,
+        host: &HostProfileName,
+        app: &AppName,
+        input: &Path,
+        stdin: &mut impl Read,
+        metadata: &UploadMetadata,
+        identity: Option<&DeployIdentityName>,
+    ) -> Result<ArtifactName> {
+        let profile = self.registry.load(host)?;
+        let prepared = prepare_upload(&self.paths, &profile, app, input, stdin, metadata)?;
+        self.upload_for_profile(host, &profile, prepared.path(), identity)
+    }
+
     /// Upload archive/checksum first and the ready marker last.
     ///
     /// The ready marker is the server's only completion signal. A partial SCP transfer can
@@ -670,7 +686,17 @@ impl<'a, R: CommandRunner> RipuhDev<'a, R> {
         identity: Option<&DeployIdentityName>,
     ) -> Result<ArtifactName> {
         let profile = self.registry.load(host)?;
-        let identity = resolve_identity(&profile, identity)?;
+        self.upload_for_profile(host, &profile, artifact, identity)
+    }
+
+    fn upload_for_profile(
+        &self,
+        host: &HostProfileName,
+        profile: &HostProfile,
+        artifact: &Path,
+        identity: Option<&DeployIdentityName>,
+    ) -> Result<ArtifactName> {
+        let identity = resolve_identity(profile, identity)?;
         let key = self.paths.private_key(host, &identity);
         verify_private_key_permissions(&key)?;
 
@@ -697,9 +723,10 @@ impl<'a, R: CommandRunner> RipuhDev<'a, R> {
             }
         }
 
-        let temp_checksum =
-            std::env::temp_dir().join(format!("ripuhdev-{}.sha256", Uuid::new_v4()));
-        let temp_ready = std::env::temp_dir().join(format!("ripuhdev-{}.ready", Uuid::new_v4()));
+        let sidecars = tempfile::Builder::new().prefix("upload-sidecars-").tempdir_in(&self.paths.root)?;
+        secure_dir(sidecars.path())?;
+        let temp_checksum = sidecars.path().join("checksum.sha256");
+        let temp_ready = sidecars.path().join("ready");
         let archive_name = artifact
             .file_name()
             .and_then(|value| value.to_str())
@@ -709,30 +736,9 @@ impl<'a, R: CommandRunner> RipuhDev<'a, R> {
         fs::write(&temp_ready, b"").map_err(|err| io_error(&temp_ready, err))?;
 
         let target = ssh_target(&profile.deploy_user, &profile.host);
-        let result: Result<()> = (|| -> Result<()> {
-            self.deploy_scp(
-                &profile,
-                &key,
-                &artifact,
-                &format!("{target}:/incoming/payloads/{archive_name}"),
-            )?;
-            self.deploy_scp(
-                &profile,
-                &key,
-                &temp_checksum,
-                &format!("{target}:/incoming/payloads/{archive_name}.sha256"),
-            )?;
-            self.deploy_scp(
-                &profile,
-                &key,
-                &temp_ready,
-                &format!("{target}:/incoming/ready/{}.ready", parsed.base()),
-            )
-        })();
-
-        let _ = fs::remove_file(&temp_checksum);
-        let _ = fs::remove_file(&temp_ready);
-        result?;
+        self.deploy_scp(profile, &key, &artifact, &format!("{target}:/incoming/payloads/{archive_name}"))?;
+        self.deploy_scp(profile, &key, &temp_checksum, &format!("{target}:/incoming/payloads/{archive_name}.sha256"))?;
+        self.deploy_scp(profile, &key, &temp_ready, &format!("{target}:/incoming/ready/{}.ready", parsed.base()))?;
         Ok(parsed)
     }
 

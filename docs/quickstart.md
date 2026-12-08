@@ -120,40 +120,29 @@ Keep secrets/environment configuration outside release artifacts.
 
 ## 5. Build an application artifact
 
-The upload filename is authoritative metadata:
+Package the application executable and its assets at the archive root. The configured entrypoint must exist and be executable. Do not include secrets or operator environment configuration.
 
-```text
-<app>_<release>_<runtime>.tar.gz
+```bash
+tar -C ./build-output -czf ./my-api.tar.gz .
 ```
 
-Example:
-
-```text
-my-api_2026-10-16_0861_linux-x64.tar.gz
-```
-
-The archive root contains `artifact.json`:
-
-```json
-{
-  "schema": 1,
-  "application": "my-api",
-  "version": "2026-10-16_0861",
-  "createdUtc": "2026-10-16T14:21:00Z",
-  "runtime": "linux-x64",
-  "configuration": "Release",
-  "gitCommit": "optional-git-sha"
-}
-```
-
-The configured entrypoint must exist and be executable. A sibling `.sha256` is optional for `ripuhdev <server> <app> upload`; the client verifies it when present or computes temporary sidecar data itself.
+RIPUH prepares its canonical manifest and filename automatically. See [artifact preparation](artifact-preparation.md) for metadata, limits and compatibility with prebuilt canonical archives.
 
 ## 6. Upload and deploy
 
 ```bash
-ripuhdev my-server my-api upload \
-  ./artifacts/my-api_2026-10-16_0861_linux-x64.tar.gz
+ripuhdev my-server my-api upload ./my-api.tar.gz --version 1.0.0
 ```
+
+Or stream a gzip tar without a separate build archive:
+
+```bash
+set -o pipefail
+tar -C ./build-output -czf - . |
+  ripuhdev my-server my-api upload - --version 1.0.1
+```
+
+Older host profiles without a cached runtime can use `--runtime linux-x64`. No administrator authentication is needed for upload. The upload result confirms ingress, not server deployment success.
 
 The client sends:
 
@@ -303,7 +292,7 @@ RIPUH 1.0 includes the hardened deployment, workstation, Nginx, automatic-TLS, d
 
 Existing profile files and deployment keys remain readable; no automatic schema migration or key regeneration. Reserved server names (case-insensitive): `util`, `servers`, `help`. Reserved application names: `status`, `doctor`, `credentials`, `identity`, `service`, `help`. For a conflicting existing server profile, create a new non-reserved profile pointing to the same endpoint with a **new unique deployment identity**, create and authorise that identity, test it, then revoke the old identity on the server if no longer needed. Remove the old profile only when ready (`servers remove`, without `--purge-keys` to retain keys). Existing applications with conflicting names remain accessible through the server-side `ripuh` CLI; plan a separate application migration before changing an installed application's identity or persistent data. No automatic renaming or deletion is performed.
 
-## Target W4.2 workflow (pending)
+## Target W4.2 workflow (version commands pending)
 
 ```bash
 ripuhdev util bootstrap
@@ -314,4 +303,4 @@ ripuhdev my-server my-api version list
 ripuhdev my-server my-api version set 1.0.0 --restart-now
 ```
 
-These operations require later W4.2 milestones. Canonical uploads in W4.2a accept explicit metadata flags only as assertions against the existing manifest. The final target prepares metadata automatically and supports stdin.
+Bootstrap, service creation, transparent uploads and status are implemented. Version selection and execution history remain later W4.2 milestones.

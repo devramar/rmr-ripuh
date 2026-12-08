@@ -184,8 +184,7 @@ Bootstrap creates an Ed25519 deployment identity, locates/uploads the server rel
 Routine deployment is then:
 
 ```bash
-ripuhdev sportsfix-prod sportsfix-api upload \
-  ./sportsfix-api_2026-10-16_0861_linux-x64.tar.gz
+ripuhdev my-server my-api upload ./my-api.tar.gz --version 1.0.0
 ```
 
 ## Optional host modules
@@ -308,7 +307,7 @@ The repository follows the SportsFix documentation/Git standards under [`docs/`]
 
 ### W4.2 workstation transition
 
-W4.2a introduces host-first commands. W4.2b adds optional administrator references and key generation. Run `ripuhdev --help` or `ripuhdev --quickstart` for the new-machine setup guide (paged on a terminal). W4.2c adds the interactive password-first `ripuhdev util bootstrap` wizard for Ubuntu; local packages only. W4.2d exposes Linux remote doctor, service list, status, start/stop/restart, logs, config show and validate using administrative SSH. W4.2e implements Linux service creation/editing/removal and startup policy, with server-side preflight and optional initial environment files. Application HTTP health probes have been retired; native lifecycle failure recovery remains. Transparent archive preparation and version management remain pending. Upgrade both server and workstation for W4.2e.
+W4.2a introduces host-first commands. W4.2b adds optional administrator references and key generation. Run `ripuhdev --help` or `ripuhdev --quickstart` for the new-machine setup guide (paged on a terminal). W4.2c adds the interactive password-first `ripuhdev util bootstrap` wizard for Ubuntu; local packages only. W4.2d exposes Linux remote doctor, service list, status, start/stop/restart, logs, config show and validate using administrative SSH. W4.2e implements Linux service creation/editing/removal and startup policy, with server-side preflight and optional initial environment files. Application HTTP health probes have been retired; native lifecycle failure recovery remains. W4.2f prepares ordinary gzip tar files or stdin with optional metadata and restricted credentials only. See `docs/artifact-preparation.md`. Version management and execution history remain pending. Upgrade both server and workstation for W4.2e.
 
 ```sh
 ripuhdev my-server doctor

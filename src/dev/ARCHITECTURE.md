@@ -18,11 +18,11 @@ A local deployment identity is an independent SSH keypair. Its private key remai
 
 `AdminRequest` and `ApplicationRequest` describe a closed set of operations against the installed server CLI. The workstation has no arbitrary remote execute interface. Administrative SSH uses resolved administrator references and disables forwarding/multiplexing; restricted deployment accounts and RIPUH-managed deployment keys are rejected. Linux arguments are quoted for the remote shell. Native server validation and privilege handling remain authoritative. Diagnostics, lifecycle changes and logs use explicit sudo, with noninteractive mode failing instead of waiting for a sudo password. Read-only capture avoids PTYs; interactive elevation and log follow stream output through OpenSSH. SSH and remote result codes are propagated, with a reserved code for sudo preflight failure.
 
-The private configuration transfer building block accepts a bounded local file snapshot, stages through SSH stdin in a fresh mode-0700 directory, verifies SHA-256, invokes the server CLI and attempts cleanup. It is not exposed as a CLI registration command until W4.2e adds validation and transaction confirmation. Temporary-directory cleanup cannot be guaranteed after process termination or loss of connectivity. Windows remote requests are capability-gated until W6. See `docs/remote-administration.md`.
+The private configuration transfer building block accepts a bounded local file snapshot, stages through SSH stdin in a fresh mode-0700 directory, verifies SHA-256, invokes the server CLI and attempts cleanup. W4.2e exposes this through service registration and configuration editing with server preflight and confirmation. Temporary-directory cleanup cannot be guaranteed after process termination or loss of connectivity. Windows remote requests are capability-gated until W6. See `docs/remote-administration.md`.
 
 ## Routine deployment
 
-`ripuhdev <server> <app> upload` resolves host, port, deploy user and private identity from the profile. It uploads artifact/checksum before the `.ready` marker, preserving the server updater's completion boundary.
+`ripuhdev <server> <app> upload` resolves host, port, deploy user and private identity from the profile. W4.2f takes a bounded private snapshot of a gzip tar file or stdin, validates metadata against the target runtime, generates a canonical manifest for ordinary input, and preserves existing valid canonical bytes. It never needs administrator access to infer runtime. It uploads artifact/checksum before the `.ready` marker, preserving the server updater's completion boundary. See `docs/artifact-preparation.md`.
 
 ## Local product lifecycle
 

@@ -4,9 +4,9 @@
 use clap::{Args, CommandFactory, FromArgMatches, Parser, Subcommand};
 use ripuh::app::AppName;
 use ripuh::deploy_keys::DeployIdentityName;
-use ripuh::deployment::{ArtifactName, ReleaseId, artifact::inspect_artifact, sha256_file};
+use ripuh::deployment::ReleaseId;
 use ripuh::dev::{
-    AdminAccess, AdminCredentials, AdminRequest, ApplicationRequest, DevPaths, HostProfile, HostProfileName, InitialAuth, InitOptions, RemoteModules, RipuhDev,
+    AdminAccess, AdminCredentials, AdminRequest, ApplicationRequest, DevPaths, HostProfile, HostProfileName, InitialAuth, InitOptions, RemoteModules, RipuhDev, UploadMetadata,
     authorise_admin_key, create_admin_keypair, default_ssh_directory, inspect_bootstrap_package, probe_bootstrap, verify_bootstrap_key, verify_bootstrap_sudo,
 };
 use ripuh::edge::validate_email;
@@ -318,7 +318,7 @@ enum AppCommand {
     Enable(AdminArgs),
     /// Disable startup at boot without stopping the service.
     Disable(AdminArgs),
-    /// Upload a canonical artifact; plain tar and stdin pending W4.2f.
+    /// Upload an ordinary or canonical gzip tar archive using restricted deployment access.
     Upload(UploadArgs),
     /// Read or follow application logs.
     Logs {
@@ -349,18 +349,18 @@ enum AppCommand {
 
 #[derive(Args, Debug)]
 struct UploadArgs {
-    /// Canonical .tar.gz file; ordinary tar.gz or '-' stdin pending W4.2f.
+    /// Gzip tar archive path, or '-' to read the archive from stdin.
     artifact: PathBuf,
-    /// Explicit release ID; automatic preparation pending W4.2f.
+    /// Release ID (default: unique UTC timestamp-based ID for ordinary archives).
     #[arg(long)]
     version: Option<String>,
-    /// Git commit metadata.
+    /// Optional hexadecimal Git commit metadata (7–64 characters).
     #[arg(long)]
     git_commit: Option<String>,
-    /// Target runtime; automatic inference pending W4.2f.
+    /// Target runtime (default: cached server runtime or existing manifest).
     #[arg(long)]
     runtime: Option<String>,
-    /// Informational build label (defaults to Release for generated manifests in W4.2f).
+    /// Informational build label (defaults to Release for generated manifests).
     #[arg(long)]
     configuration: Option<String>,
     #[command(flatten)]
@@ -986,70 +986,17 @@ fn remote_application(host: &HostProfileName, app: &AppName, admin: AdminArgs, o
 fn run_app(host: &HostProfileName, app: &AppName, command: AppCommand) -> ripuh::Result<()> {
     match command {
         AppCommand::Upload(args) => {
-            if args.artifact.as_os_str() == "-" {
-                return pending("stdin artifact preparation", "W4.2f");
-            }
-            let name = ArtifactName::from_archive_path(&args.artifact).map_err(|_| {
-                ripuh::RipuhError::Validation("W4.2a requires a canonical <app>_<version>_<runtime>.tar.gz artifact; ordinary archive preparation is pending W4.2f".to_owned())
-            })?;
-            if &name.app != app {
-                return Err(ripuh::RipuhError::Validation(format!(
-                    "artifact application mismatch: target {app}, artifact {}",
-                    name.app
-                )));
-            }
-            // Resolve aliases before transport, which uses the canonical filename.
-            // A symlink cannot silently change the application/release being uploaded.
-            let path = args
-                .artifact
-                .canonicalize()
-                .map_err(|error| ripuh::error::io_error(&args.artifact, error))?;
-            if ArtifactName::from_archive_path(&path)? != name {
-                return Err(ripuh::RipuhError::Validation(
-                    "canonical artifact path has different release metadata".to_owned(),
-                ));
-            }
-            let digest = sha256_file(&path)?;
-            let inspected = inspect_artifact(&path, &name, &digest)?;
-            // W4.2a can validate metadata assertions on canonical input; generation
-            // and metadata injection belong to W4.2f, never silently rewrite it.
-            let manifest = inspected.manifest;
-            for (label, supplied, actual) in [
-                (
-                    "version",
-                    args.version.as_deref(),
-                    Some(manifest.version.as_str()),
-                ),
-                (
-                    "runtime",
-                    args.runtime.as_deref(),
-                    Some(manifest.runtime.as_str()),
-                ),
-                (
-                    "configuration",
-                    args.configuration.as_deref(),
-                    Some(manifest.configuration.as_str()),
-                ),
-                (
-                    "git-commit",
-                    args.git_commit.as_deref(),
-                    manifest.git_commit.as_deref(),
-                ),
-            ] {
-                if supplied.is_some() && supplied != actual {
-                    return Err(ripuh::RipuhError::Validation(format!(
-                        "--{label} conflicts with canonical artifact manifest"
-                    )));
-                }
+            if args.artifact.as_os_str() == "-" && io::stdin().is_terminal() {
+                return Err(ripuh::RipuhError::Validation("upload - requires a gzip tar archive on stdin (pipe or redirect a file)".into()));
             }
             let identity = parse_optional_identity(args.identity.identity)?;
+            let metadata = UploadMetadata {
+                version: args.version, git_commit: args.git_commit,
+                runtime: args.runtime, configuration: args.configuration,
+            };
             with_dev(|dev| {
-                let artifact = dev.upload(host, &path, identity.as_ref())?;
-                println!(
-                    "{host}/{app}: uploaded {} and published {}",
-                    args.artifact.display(),
-                    artifact.ready_filename()
-                );
+                let artifact = dev.upload_application(host, app, &args.artifact, &mut io::stdin().lock(), &metadata, identity.as_ref())?;
+                println!("{host}/{app}: uploaded {} and published {} (release {}; server deployment is asynchronous)", artifact.archive_filename(), artifact.ready_filename(), artifact.release);
                 Ok(())
             })
         }

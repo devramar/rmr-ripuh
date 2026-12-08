@@ -76,3 +76,11 @@ RIPUH 1.0 establishes the supported Ubuntu small-host deployment platform.
 - Linux service create/add/remove, editor-driven config edit, initial private environment input, read-only server preflight and startup policy.
 - Retire HTTP application health probes and health hooks; preserve native transaction recovery.
 - Server and workstation upgrade required; verification pending.
+
+
+### W4.2f (development)
+
+- Transparent gzip tar file/stdin preparation, UTC release IDs and optional version, runtime, git commit and build label.
+- Preserve existing canonical bytes and source archive/checksum; private temporary snapshots and ready-last restricted uploads.
+- Validate target rather than workstation runtime; check gzip completion and reject archive path/type/collision errors.
+- Developer and native verification pending.

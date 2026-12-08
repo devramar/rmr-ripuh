@@ -19,4 +19,4 @@ Initial environment input is UTF-8, one KEY=VALUE per line with unique keys, com
 
 No HTTP request, readiness or liveness probe is made by deployment or rollback. New configurations reject `[health]`; old registered TOML loads with a warning and strips the old field in memory. Use `config edit` and confirm to persist its removal. Existing `health.passed` and `health.failed` hook registrations are readable/removable, but cannot be enabled, manually tested or dispatched; replace them with relevant non-health hooks. Host `doctor` is unaffected. The historical injected engine test seam remains for regression coverage; production uses `AssumeHealthy` (no endpoint check or health phase/event). Transaction success records native activation success only; later process exit does not cause rollback. Runtime exit history comes in W4.2h.
 
-Canonical artifact upload is unchanged until W4.2f. A bare tarball must still be prepared with canonical manifest/filename for the current version.
+W4.2f accepts ordinary gzip tar archives or stdin and prepares canonical metadata automatically. See [artifact preparation](artifact-preparation.md).

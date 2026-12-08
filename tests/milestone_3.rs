@@ -193,6 +193,26 @@ fn broken_release_rolls_back_to_previous_healthy_release() {
 }
 
 #[test]
+fn installed_release_id_cannot_be_deployed_twice() {
+    let temp = tempfile::tempdir().unwrap();
+    let paths = RipuhPaths::isolated(temp.path());
+    let registry = AppRegistry::new(paths.clone());
+    let config = registry.register(raw(&paths)).unwrap();
+    #[cfg(windows)]
+    fs::create_dir_all(ReleaseStore::releases_dir(&config)).unwrap();
+    let (archive, name) = artifact_for(&temp, "v1");
+    let services = Services::default();
+    let health = SequencedHealth::new([true]);
+    let events = NoopDeploymentEvents;
+    let engine = DeploymentEngine::new(paths, &services, &health, &events);
+    let digest = sha256_file(&archive).unwrap();
+    engine.deploy(&name.app, &name, &archive, &digest).unwrap();
+    assert!(engine.deploy(&name.app, &name, &archive, &digest).is_err());
+    assert_eq!(ReleaseStore::current_release(&config).unwrap(), Some(name.release));
+    assert_eq!(services.actions.lock().unwrap().as_slice(), &["restart"]);
+}
+
+#[test]
 fn failed_manual_rollback_restores_previous_current_release() {
     let temp = tempfile::tempdir().unwrap();
     let paths = RipuhPaths::isolated(temp.path());
