@@ -34,6 +34,9 @@ pub enum RipuhError {
         stderr: String,
     },
 
+    #[error("{message}")]
+    RemoteAdministration { code: i32, message: String },
+
     #[error("unsupported host platform: {0}")]
     UnsupportedPlatform(String),
 

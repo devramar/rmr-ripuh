@@ -1,5 +1,6 @@
 //! Workstation-side RIPUH host profiles, deployment identities, bootstrap, and uploads.
 
+mod admin;
 mod bootstrap;
 mod credentials;
 mod manager;
@@ -7,6 +8,7 @@ mod model;
 mod paths;
 mod registry;
 
+pub use admin::{AdminRequest, ApplicationRequest};
 pub use bootstrap::{InitialAuth, authorise_admin_key, inspect_bootstrap_package, probe_bootstrap, verify_bootstrap_key, verify_bootstrap_sudo};
 pub use credentials::{create_admin_keypair, default_ssh_directory};
 pub use manager::{AdminAccess, InitOptions, RemoteModules, RipuhDev};

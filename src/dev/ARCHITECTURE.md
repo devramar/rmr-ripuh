@@ -6,13 +6,19 @@ ARCH_NODE:Developer Workstation
 
 W4.2b resolves stored administrator references first, then applies invocation-local overrides. `--no-stored-credentials` bypasses saved references; an explicit SSH alias also bypasses them to prevent sending a stored key to a different endpoint. Explicit private keys select public-key authentication with IdentitiesOnly; OpenSSH retains host-key verification and its own configuration. Routine uploads use the low-privilege `deploy` account.
 
-The CLI has explicit pending commands for later workstation milestones. `util create-credentials` delegates Ed25519 generation and passphrase entry to OpenSSH; `credentials store/show/forget` manage only references, and forgetting never deletes or revokes keys. The password-first Ubuntu wizard is implemented in W4.2c; general remote administration transport is still pending.
+The CLI has explicit pending commands for later workstation milestones. `util create-credentials` delegates Ed25519 generation and passphrase entry to OpenSSH; `credentials store/show/forget` manage only references, and forgetting never deletes or revokes keys. The password-first Ubuntu wizard is implemented in W4.2c; W4.2d implements typed Linux remote administration; Windows SSH integration remains W6-dependent.
 
 ## Trust establishment
 
 A local deployment identity is an independent SSH keypair. Its private key remains beneath the current user's RIPUH configuration root; only the public half is registered on the VM. Multiple developers authorise separate keys rather than copying one private deployment key between machines.
 
 `ripuhdev util bootstrap` combines local identity creation, administrator transport, server-package upload, remote `INSTALL`, optional edge-module selection, and a final restricted-SFTP connection test. Guided use probes Ubuntu and architecture before confirmation, then authorises and verifies a chosen administrative key and sudo. OpenSSH handles password and passphrase prompts and records host trust; the direct wizard bypasses SSH config aliases and rejects changed host keys. Only trusted local distribution packages are currently selectable. A new profile is committed after the restricted SFTP test; failed attempts retain local keys and partial remote changes for retry. Automation uses explicit flags.
+
+## Remote administration
+
+`AdminRequest` and `ApplicationRequest` describe a closed set of operations against the installed server CLI. The workstation has no arbitrary remote execute interface. Administrative SSH uses resolved administrator references and disables forwarding/multiplexing; restricted deployment accounts and RIPUH-managed deployment keys are rejected. Linux arguments are quoted for the remote shell. Native server validation and privilege handling remain authoritative. Diagnostics, lifecycle changes and logs use explicit sudo, with noninteractive mode failing instead of waiting for a sudo password. Read-only capture avoids PTYs; interactive elevation and log follow stream output through OpenSSH. SSH and remote result codes are propagated, with a reserved code for sudo preflight failure.
+
+The private configuration transfer building block accepts a bounded local file snapshot, stages through SSH stdin in a fresh mode-0700 directory, verifies SHA-256, invokes the server CLI and attempts cleanup. It is not exposed as a CLI registration command until W4.2e adds validation and transaction confirmation. Temporary-directory cleanup cannot be guaranteed after process termination or loss of connectivity. Windows remote requests are capability-gated until W6. See `docs/remote-administration.md`.
 
 ## Routine deployment
 
@@ -28,7 +34,7 @@ Developer Workstation speaks the ready-marker protocol owned by Automatic Ingres
 
 ARCH_REFERENCE:Host Bootstrap
 
-Developer Workstation invokes Host Bootstrap over administrator SSH access and may request optional modules, then stops depending on that privileged credential.
+Developer Workstation invokes Host Bootstrap over administrator SSH access and may request optional modules, routine deployment then stops depending on that privileged credential; explicit management operations continue to use administrator access.
 
 ARCH_REFERENCE:Deployment Identities
 

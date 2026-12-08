@@ -66,6 +66,9 @@ SFTP verification succeeds. Password authentication is not disabled globally.
 If you chose to store credentials, inspect the references with:
 
     ripuhdev my-server credentials show
+    ripuhdev my-server doctor
+
+Doctor uses administrator SSH and may prompt for sudo.
 
 You can add or remove references later with `credentials store` and
 `credentials forget`. Forgetting never deletes or revokes the SSH key.

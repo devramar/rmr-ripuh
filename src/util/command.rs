@@ -8,7 +8,7 @@ use crate::error::{Result, RipuhError, io_error};
 use std::collections::VecDeque;
 use std::ffi::{OsStr, OsString};
 use std::fs::File;
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::Mutex;
@@ -164,6 +164,10 @@ impl CommandOutput {
 pub trait CommandRunner: Send + Sync {
     fn run(&self, spec: &CommandSpec) -> Result<CommandOutput>;
     fn run_passthrough(&self, spec: &CommandSpec) -> Result<CommandOutput>;
+    /// Stream output while retaining a bounded stderr tail for transport diagnostics.
+    fn run_streaming(&self, spec: &CommandSpec) -> Result<CommandOutput> {
+        self.run_passthrough(spec)
+    }
 }
 
 #[derive(Default)]
@@ -228,8 +232,23 @@ impl CommandRunner for ProcessCommandRunner {
         command.stdout(Stdio::piped()).stderr(Stdio::piped());
         let pending = Self::configure_stdin(&mut command, spec)?;
         let mut child = command.spawn()?;
-        Self::write_pending_stdin(&mut child, spec, pending)?;
-        let output = child.wait_with_output()?;
+        // Drain stdout/stderr while writing a payload. A rejected SSH connection
+        // may close stdin immediately; preserve its actual exit code and stderr
+        // rather than losing them to BrokenPipe before the child is reaped.
+        let writer = if let Some(input) = pending {
+            let mut stdin = child.stdin.take().expect("piped stdin");
+            Some(std::thread::spawn(move || stdin.write_all(&input)))
+        } else {
+            None
+        };
+        let output = child.wait_with_output();
+        let write_result = writer.map(|writer| writer.join().map_err(|_| {
+            RipuhError::Message("command stdin writer panicked".to_owned())
+        })).transpose()?;
+        let output = output?;
+        if output.status.success() {
+            let _ = write_result.transpose()?;
+        }
 
         Ok(CommandOutput {
             code: output.status.code(),
@@ -268,6 +287,41 @@ impl CommandRunner for ProcessCommandRunner {
             stderr: Vec::new(),
         })
     }
+
+    fn run_streaming(&self, spec: &CommandSpec) -> Result<CommandOutput> {
+        // This path is for terminal SSH, never for transferring stdin payloads.
+        // OpenSSH handles terminal authentication and Ctrl-C itself.
+        if spec.stdin_ref().is_some() {
+            return Err(RipuhError::Message("streaming commands do not accept input payloads".to_owned()));
+        }
+        let mut child = Self::command(spec)
+            .stdin(Stdio::inherit())
+            .stdout(Stdio::inherit())
+            .stderr(Stdio::piped())
+            .spawn()?;
+        let mut stderr = child.stderr.take().expect("piped stderr");
+        let mut tail = Vec::new();
+        let mut buffer = [0_u8; 4096];
+        let read_result = (|| -> std::io::Result<()> {
+            loop {
+                let count = stderr.read(&mut buffer)?;
+                if count == 0 { break; }
+                // Do not abandon the child if the caller closed its stderr pipe.
+                let _ = std::io::stderr().write_all(&buffer[..count]);
+                tail.extend_from_slice(&buffer[..count]);
+                if tail.len() > 16384 {
+                    let excess = tail.len() - 16384;
+                    drop(tail.drain(..excess));
+                }
+            }
+            Ok(())
+        })();
+        if read_result.is_err() { let _ = child.kill(); }
+        let status = child.wait()?;
+        read_result?;
+        Ok(CommandOutput { code: status.code(), stdout: Vec::new(), stderr: tail })
+    }
+
 }
 
 /// Deterministic test runner. Every call is recorded and consumes one queued output.

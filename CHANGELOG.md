@@ -62,3 +62,11 @@ RIPUH 1.0 establishes the supported Ubuntu small-host deployment platform.
 - Local package manifest/runtime/checksum preflight, disabled remote download choices and explicit transaction confirmation.
 - Delayed profile publication until restricted SFTP verification; optional cached runtime and administrator references.
 - Updated offline machine-setup guide; explicit flag-based bootstrap preserved.
+
+
+## W4.2d — typed remote administration (unreleased beta)
+
+- Linux remote host diagnostics, service listing, application lifecycle, log streaming, configuration display and validation through the existing server CLI.
+- Typed requests, shell argument quoting, separate administrative and deployment access, explicit sudo and SSH failures, and remote exit-code propagation.
+- Private, checksummed stdin-based TOML transfer and cleanup building block for W4.2e; no service-creation CLI yet.
+- Windows remote administration gated pending W6. Existing application HTTP checks remain until W4.2e.

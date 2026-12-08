@@ -308,4 +308,14 @@ The repository follows the SportsFix documentation/Git standards under [`docs/`]
 
 ### W4.2 workstation transition
 
-W4.2a introduces host-first commands. W4.2b adds optional administrator references and key generation. Run `ripuhdev --help` or `ripuhdev --quickstart` for the new-machine setup guide (paged on a terminal). W4.2c adds the interactive password-first `ripuhdev util bootstrap` wizard for Ubuntu; local packages only. Remote application administration, transparent archive preparation and version management remain pending. The server-side CLI and W4.1 runtime are unchanged.
+W4.2a introduces host-first commands. W4.2b adds optional administrator references and key generation. Run `ripuhdev --help` or `ripuhdev --quickstart` for the new-machine setup guide (paged on a terminal). W4.2c adds the interactive password-first `ripuhdev util bootstrap` wizard for Ubuntu; local packages only. W4.2d exposes Linux remote doctor, service list, status, start/stop/restart, logs, config show and validate using administrative SSH. Service creation/editing/removal, startup policy, retirement of HTTP health checks, transparent archive preparation and version management remain pending. The server-side CLI and W4.1 runtime are unchanged.
+
+```sh
+ripuhdev my-server doctor
+ripuhdev my-server service list
+ripuhdev my-server my-api status
+ripuhdev my-server my-api logs --follow
+ripuhdev my-server my-api config show
+```
+
+These commands use stored administrator references or explicit admin overrides; uploads still use restricted SFTP. Doctor, service lifecycle changes and logs require sudo (interactive prompts on a terminal, `sudo -n` otherwise). Windows remote administration is gated until W6. See `docs/remote-administration.md` for transport and failure semantics.

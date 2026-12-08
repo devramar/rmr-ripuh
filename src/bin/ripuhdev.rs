@@ -6,7 +6,7 @@ use ripuh::app::AppName;
 use ripuh::deploy_keys::DeployIdentityName;
 use ripuh::deployment::{ArtifactName, ReleaseId, artifact::inspect_artifact, sha256_file};
 use ripuh::dev::{
-    AdminAccess, AdminCredentials, DevPaths, HostProfile, HostProfileName, InitialAuth, InitOptions, RemoteModules, RipuhDev,
+    AdminAccess, AdminCredentials, AdminRequest, ApplicationRequest, DevPaths, HostProfile, HostProfileName, InitialAuth, InitOptions, RemoteModules, RipuhDev,
     authorise_admin_key, create_admin_keypair, default_ssh_directory, inspect_bootstrap_package, probe_bootstrap, verify_bootstrap_key, verify_bootstrap_sudo,
 };
 use ripuh::edge::validate_email;
@@ -191,7 +191,7 @@ enum ServerCommand {
         #[command(flatten)]
         admin: AdminArgs,
     },
-    /// Run remote host diagnostics (pending W4.2d).
+    /// Run remote host diagnostics.
     Doctor(AdminArgs),
     /// Manage local admin credential references.
     Credentials {
@@ -203,7 +203,7 @@ enum ServerCommand {
         #[command(subcommand)]
         command: IdentityCommand,
     },
-    /// Manage registered remote applications (pending W4.2e).
+    /// Manage registered remote applications (creation/removal pending W4.2e).
     Service {
         #[command(subcommand)]
         command: ServiceCommand,
@@ -289,7 +289,7 @@ enum ServiceCommand {
 #[derive(Parser, Debug)]
 #[command(
     about = "Manage a RIPUH application",
-    after_help = "Uploads use restricted deploy credentials. Other application operations are pending W4.2d/e/g.",
+    after_help = "Uploads use restricted deploy credentials. Administrative operations use admin SSH. Creation/editing, startup policy and version selection are pending W4.2e/g.",
     disable_help_subcommand = true
 )]
 struct AppCli {
@@ -303,13 +303,13 @@ struct AppCli {
     reason = "W4.2a parses arguments for explicitly pending operations"
 )]
 enum AppCommand {
-    /// Report native service state (pending W4.2e).
+    /// Report native service state.
     Status(AdminArgs),
-    /// Start the application (pending W4.2e).
+    /// Start the application.
     Start(AdminArgs),
-    /// Stop the application (pending W4.2e).
+    /// Stop the application.
     Stop(AdminArgs),
-    /// Restart the application (pending W4.2e).
+    /// Restart the application.
     Restart(AdminArgs),
     /// Enable startup at boot (pending W4.2e).
     Enable(AdminArgs),
@@ -317,16 +317,20 @@ enum AppCommand {
     Disable(AdminArgs),
     /// Upload a canonical artifact; plain tar and stdin pending W4.2f.
     Upload(UploadArgs),
-    /// Read or follow application logs (pending W4.2e).
+    /// Read or follow application logs.
     Logs {
         #[arg(short, long)]
         follow: bool,
-        #[arg(long)]
+        /// Number of recent log lines.
+        #[arg(short = 'n', long)]
         lines: Option<u32>,
+        /// Native journal timestamp or relative time (e.g. "10 minutes ago").
+        #[arg(long)]
+        since: Option<String>,
         #[command(flatten)]
         admin: AdminArgs,
     },
-    /// Validate application configuration (pending W4.2e).
+    /// Validate application configuration.
     Validate(AdminArgs),
     /// Display or edit application configuration (pending W4.2e).
     Config {
@@ -399,7 +403,11 @@ fn main() {
         .init();
     if let Err(error) = run() {
         eprintln!("error: {error}");
-        std::process::exit(1);
+        let code = match error {
+            ripuh::RipuhError::RemoteAdministration { code, .. } => code,
+            _ => 1,
+        };
+        std::process::exit(code);
     }
 }
 
@@ -876,7 +884,7 @@ fn run_server<R: ripuh::util::command::CommandRunner>(
                 );
             }
         },
-        ServerCommand::Doctor(_) => return pending("remote host doctor", "W4.2d"),
+        ServerCommand::Doctor(admin) => dev.administer(host, &admin.access(), &AdminRequest::Doctor, admin_terminal())?,
         ServerCommand::Service { command } => {
             match command {
                 ServiceCommand::Add { app, .. }
@@ -884,7 +892,7 @@ fn run_server<R: ripuh::util::command::CommandRunner>(
                 | ServiceCommand::Remove { app, .. } => {
                     app_name(app)?;
                 }
-                ServiceCommand::List(_) => {}
+                ServiceCommand::List(admin) => return dev.administer(host, &admin.access(), &AdminRequest::List, admin_terminal()),
             }
             return pending("remote service management", "W4.2e");
         }
@@ -939,6 +947,14 @@ fn run_identity<R: ripuh::util::command::CommandRunner>(
         }
     }
     Ok(())
+}
+
+fn admin_terminal() -> bool {
+    io::stdin().is_terminal() && io::stdout().is_terminal()
+}
+
+fn remote_application(host: &HostProfileName, app: &AppName, admin: AdminArgs, operation: ApplicationRequest) -> ripuh::Result<()> {
+    with_dev(|dev| dev.administer(host, &admin.access(), &AdminRequest::Application { app: app.clone(), operation }, admin_terminal()))
 }
 
 fn run_app(host: &HostProfileName, app: &AppName, command: AppCommand) -> ripuh::Result<()> {
@@ -1011,6 +1027,13 @@ fn run_app(host: &HostProfileName, app: &AppName, command: AppCommand) -> ripuh:
                 Ok(())
             })
         }
+        AppCommand::Status(admin) => remote_application(host, app, admin, ApplicationRequest::Status),
+        AppCommand::Start(admin) => remote_application(host, app, admin, ApplicationRequest::Start),
+        AppCommand::Stop(admin) => remote_application(host, app, admin, ApplicationRequest::Stop),
+        AppCommand::Restart(admin) => remote_application(host, app, admin, ApplicationRequest::Restart),
+        AppCommand::Logs { follow, lines, since, admin } => remote_application(host, app, admin, ApplicationRequest::Logs { follow, lines, since }),
+        AppCommand::Validate(admin) => remote_application(host, app, admin, ApplicationRequest::Validate),
+        AppCommand::Config { command: ConfigCommand::Show(admin) } => remote_application(host, app, admin, ApplicationRequest::Config),
         AppCommand::Version { command } => {
             if let VersionCommand::Set { version, .. } = command {
                 ReleaseId::parse(version)?;
