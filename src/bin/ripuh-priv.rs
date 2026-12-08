@@ -68,6 +68,8 @@ enum ServiceCommand {
 #[derive(Subcommand, Debug)]
 enum AppCommand {
     Install,
+    Configure,
+    InstallWithEnvironment,
     Remove { app: String },
 }
 
@@ -208,10 +210,20 @@ fn run_app<R: ripuh::util::command::CommandRunner>(
     operations: &PrivilegedOperations<'_, R>,
 ) -> ripuh::Result<()> {
     match command {
-        AppCommand::Install => {
+        AppCommand::Install | AppCommand::Configure => {
             let mut input = String::new();
-            std::io::stdin().read_to_string(&mut input)?;
-            operations.install_app(toml::from_str::<RawAppConfig>(&input)?)
+            std::io::stdin().take(1024 * 1024 + 1).read_to_string(&mut input)?;
+            if input.len() > 1024 * 1024 { return Err(ripuh::RipuhError::Validation("configuration exceeds 1 MiB".into())); }
+            let raw = toml::from_str::<RawAppConfig>(&input)?;
+            if matches!(command, AppCommand::Configure) { operations.configure_app(raw) } else { operations.install_app(raw) }
+        }
+        AppCommand::InstallWithEnvironment => {
+            // JSON escaping can expand the bounded TOML/env payload; bound the encoded frame too.
+            let mut input = Vec::new();
+            std::io::stdin().take(8 * 1024 * 1024 + 1).read_to_end(&mut input)?;
+            if input.len() > 8 * 1024 * 1024 { return Err(ripuh::RipuhError::Validation("registration request too large".into())); }
+            let request: ripuh::app::RegistrationWithEnvironment = serde_json::from_slice(&input).map_err(|_| ripuh::RipuhError::Validation("invalid registration request".into()))?;
+            operations.install_app_with_environment(request.config, Some(&request.environment))
         }
         AppCommand::Remove { app } => operations.remove_app(&AppName::parse(app)?),
     }

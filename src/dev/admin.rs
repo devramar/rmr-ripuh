@@ -11,6 +11,8 @@ pub enum ApplicationRequest {
     Start,
     Stop,
     Restart,
+    Enable,
+    Disable,
     Logs { follow: bool, lines: Option<u32>, since: Option<String> },
     Config,
     Validate,
@@ -20,12 +22,14 @@ pub enum ApplicationRequest {
 pub enum AdminRequest {
     Doctor,
     List,
+    Template { app: AppName },
+    Remove { app: AppName },
     Application { app: AppName, operation: ApplicationRequest },
 }
 
 impl AdminRequest {
     pub(super) fn needs_elevation(&self) -> bool {
-        matches!(self, Self::Doctor | Self::Application { operation: ApplicationRequest::Start | ApplicationRequest::Stop | ApplicationRequest::Restart | ApplicationRequest::Logs { .. }, .. })
+        matches!(self, Self::Doctor | Self::Remove { .. } | Self::Application { operation: ApplicationRequest::Start | ApplicationRequest::Stop | ApplicationRequest::Restart | ApplicationRequest::Enable | ApplicationRequest::Disable | ApplicationRequest::Logs { .. }, .. })
     }
 
     pub(super) fn can_capture(&self) -> bool {
@@ -36,6 +40,8 @@ impl AdminRequest {
         match self {
             Self::Doctor => vec!["doctor".to_owned()],
             Self::List => vec!["list".to_owned()],
+            Self::Template { app } => vec!["template".into(), app.to_string()],
+            Self::Remove { app } => vec!["remove".into(), app.to_string()],
             Self::Application { app, operation } => {
                 let mut args = vec![app.to_string()];
                 args.push(match operation {
@@ -43,6 +49,8 @@ impl AdminRequest {
                     ApplicationRequest::Start => "start",
                     ApplicationRequest::Stop => "stop",
                     ApplicationRequest::Restart => "restart",
+                    ApplicationRequest::Enable => "enable",
+                    ApplicationRequest::Disable => "disable",
                     ApplicationRequest::Logs { .. } => "logs",
                     ApplicationRequest::Config => "config",
                     ApplicationRequest::Validate => "validate",
@@ -58,7 +66,7 @@ impl AdminRequest {
     }
 
     pub(super) fn command(&self, interactive: bool) -> Result<String> {
-        if let Self::Application { app, .. } = self {
+        if let Self::Application { app, .. } | Self::Template { app } | Self::Remove { app } = self {
             validate_app_scope(app)?;
         }
         if let Self::Application { operation: ApplicationRequest::Logs { since: Some(since), .. }, .. } = self {
@@ -71,8 +79,8 @@ impl AdminRequest {
 }
 
 /// Names interpreted by the server's root clap command are not application scopes.
-pub(super) fn validate_app_scope(app: &AppName) -> Result<()> {
-    if matches!(app.as_str(), "version" | "install" | "uninstall" | "doctor" | "list" | "add" | "remove" | "hooks" | "deploy-keys" | "updater" | "edge" | "help") {
+pub fn validate_app_scope(app: &AppName) -> Result<()> {
+    if matches!(app.as_str(), "version" | "install" | "uninstall" | "doctor" | "list" | "add" | "remove" | "template" | "preflight" | "configure" | "hooks" | "deploy-keys" | "updater" | "edge" | "help") {
         return Err(RipuhError::Validation(format!("'{app}' is a reserved server CLI command name")));
     }
     Ok(())

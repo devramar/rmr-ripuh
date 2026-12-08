@@ -174,7 +174,7 @@ pub fn register<R: CommandRunner>(runner: &R, paths: &RipuhPaths, raw: RawAppCon
     ordinary_path(&paths.locks_dir)?;
     let _lock = FileLock::acquire(paths.locks_dir.join("windows-apps.lock"))?;
     let registry = AppRegistry::new(paths.clone());
-    let app = registry.validate_raw(raw.clone())?;
+    let app = registry.validate_new(raw.clone())?;
     for path in [
         &app.install_root,
         &app.environment_file,

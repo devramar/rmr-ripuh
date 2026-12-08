@@ -46,6 +46,10 @@ fn typed_operations_use_admin_endpoint_and_native_cli() {
         (app(ApplicationRequest::Start), "'my-api' 'start'", true),
         (app(ApplicationRequest::Stop), "'my-api' 'stop'", true),
         (app(ApplicationRequest::Restart), "'my-api' 'restart'", true),
+        (app(ApplicationRequest::Enable), "'my-api' 'enable'", true),
+        (app(ApplicationRequest::Disable), "'my-api' 'disable'", true),
+        (AdminRequest::Template { app: AppName::parse("my-api").unwrap() }, "'template' 'my-api'", false),
+        (AdminRequest::Remove { app: AppName::parse("my-api").unwrap() }, "'remove' 'my-api'", true),
         (app(ApplicationRequest::Config), "'my-api' 'config'", false),
         (app(ApplicationRequest::Validate), "'my-api' 'validate'", false),
     ];
@@ -265,4 +269,29 @@ fn cli_propagates_ssh_exit_status_and_streamed_output() {
     assert_eq!(output.status.code(), Some(255));
     assert!(String::from_utf8_lossy(&output.stdout).contains("remote log line"));
     assert!(String::from_utf8_lossy(&output.stderr).contains("Authentication failed"));
+}
+
+#[test]
+fn service_preflight_never_elevates_and_environment_values_stay_out_of_argv() {
+    let root = tempfile::tempdir().unwrap();
+    let (paths, host) = setup(root.path(), Some(HostPlatform::Linux));
+    let runner = RecordingCommandRunner::with_outputs([
+        CommandOutput::success(Vec::new()), CommandOutput::success(Vec::new()),
+        CommandOutput::success(Vec::new()), CommandOutput::success(b"name = 'my-api'\n".to_vec()),
+        CommandOutput::success(Vec::new()),
+    ]);
+    let dev = RipuhDev::new(&runner, paths);
+    let app = AppName::parse("my-api").unwrap();
+    let config = b"name = 'my-api'\n";
+    let env = b"TOKEN=secret-fixture\n";
+    let output = dev.preflight_registration(&host, &access(), &app, config, Some(env)).unwrap();
+    assert_eq!(output.stdout, config);
+    let calls = runner.calls();
+    assert_eq!(calls.len(), 5);
+    assert_eq!(calls[2].stdin_ref(), Some(&CommandInput::Bytes(env.to_vec())));
+    assert!(remote(&calls[3]).contains("'preflight' 'my-api' '--from'"));
+    assert!(remote(&calls[3]).contains("'--environment-from'"));
+    assert!(!remote(&calls[3]).contains("sudo"));
+    assert!(remote(&calls[4]).contains("app.env"));
+    assert!(calls.iter().all(|c| !c.display().contains("secret-fixture")));
 }

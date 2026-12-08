@@ -89,6 +89,25 @@ impl<'a, R: CommandRunner> SystemdUnitStore<'a, R> {
         Ok(())
     }
 
+    pub fn replace(&self, old: &AppConfig, new: &AppConfig) -> Result<()> {
+        let path = self.path_for(&old.name);
+        if old.name != new.name || !self.matches(old)? {
+            return Err(RipuhError::Validation("refusing to replace a non-matching systemd unit".into()));
+        }
+        let previous = SystemdUnitRenderer::render(old);
+        let desired = SystemdUnitRenderer::render(new);
+        if previous == desired { return Ok(()); }
+        write_atomic(&path, desired.as_bytes(), 0o644)?;
+        if let Err(error) = self.daemon_reload() {
+            let restore = write_atomic(&path, previous.as_bytes(), 0o644).and_then(|_| self.daemon_reload());
+            return match restore {
+                Ok(()) => Err(error),
+                Err(cleanup) => Err(RipuhError::Message(format!("unit update failed: {error}; restoration failed: {cleanup}"))),
+            };
+        }
+        Ok(())
+    }
+
     /// Removes only the unit RIPUH expects for this validated application. If another
     /// actor replaced the file, refuse to delete it rather than taking ownership of an
     /// unrelated systemd definition.

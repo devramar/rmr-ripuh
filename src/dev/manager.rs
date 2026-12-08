@@ -18,6 +18,9 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
+#[derive(Clone, Copy)]
+enum ConfigAction<'a> { Register { environment: Option<&'a [u8]> }, Edit, Preflight { edit: bool, environment: Option<&'a [u8]> } }
+
 #[derive(Clone, Debug, Default)]
 pub struct AdminAccess {
     pub ssh_host: Option<String>,
@@ -302,9 +305,9 @@ impl<'a, R: CommandRunner> RipuhDev<'a, R> {
         admin::check_output(self.runner.run(&spec)?)
     }
 
-    /// Internal building block for W4.2e: transfer an operator-selected TOML
-    /// to a private remote directory, register through the native server CLI,
-    /// and clean up. The future CLI will add preflight and confirmation.
+    /// Transfer an operator-selected TOML to a private remote directory,
+    /// register through the native server CLI, and clean up. Higher-level
+    /// interactive callers use preflight_registration and commit_registration.
     pub fn register_from_config(&self, host: &HostProfileName, access: &AdminAccess, app: &AppName, source: &Path, interactive: bool) -> Result<()> {
         admin::validate_app_scope(app)?;
         let metadata = fs::metadata(source).map_err(|error| io_error(source, error))?;
@@ -318,25 +321,77 @@ impl<'a, R: CommandRunner> RipuhDev<'a, R> {
         if bytes.len() > 1024 * 1024 {
             return Err(RipuhError::Validation("configuration exceeds 1 MiB".to_owned()));
         }
+        self.transfer_config(host, access, app, &bytes, ConfigAction::Register { environment: None }, interactive)?;
+        Ok(())
+    }
+
+    pub fn preflight_config(&self, host: &HostProfileName, access: &AdminAccess, app: &AppName, bytes: &[u8], edit: bool) -> Result<CommandOutput> {
+        self.transfer_config(host, access, app, bytes, ConfigAction::Preflight { edit, environment: None }, false)
+    }
+
+    pub fn commit_config(&self, host: &HostProfileName, access: &AdminAccess, app: &AppName, bytes: &[u8], edit: bool, interactive: bool) -> Result<()> {
+        let action = if edit { ConfigAction::Edit } else { ConfigAction::Register { environment: None } };
+        self.transfer_config(host, access, app, bytes, action, interactive)?;
+        Ok(())
+    }
+
+    pub fn preflight_registration(&self, host: &HostProfileName, access: &AdminAccess, app: &AppName, bytes: &[u8], environment: Option<&[u8]>) -> Result<CommandOutput> {
+        self.transfer_config(host, access, app, bytes, ConfigAction::Preflight { edit: false, environment }, false)
+    }
+
+    pub fn commit_registration(&self, host: &HostProfileName, access: &AdminAccess, app: &AppName, bytes: &[u8], environment: Option<&[u8]>, interactive: bool) -> Result<()> {
+        self.transfer_config(host, access, app, bytes, ConfigAction::Register { environment }, interactive)?;
+        Ok(())
+    }
+
+    fn transfer_config(&self, host: &HostProfileName, access: &AdminAccess, app: &AppName, bytes: &[u8], action: ConfigAction<'_>, interactive: bool) -> Result<CommandOutput> {
+        admin::validate_app_scope(app)?;
+        if bytes.len() > 1024 * 1024 {
+            return Err(RipuhError::Validation("configuration exceeds 1 MiB".to_owned()));
+        }
         let (profile, admin) = self.administration_target(host, access)?;
         let directory = format!("/tmp/ripuh-admin.{}", Uuid::new_v4().simple());
         let file = format!("{directory}/app.toml");
+        let environment_file = format!("{directory}/app.env");
+        let environment = match action {
+            ConfigAction::Register { environment } | ConfigAction::Preflight { environment, .. } => environment,
+            ConfigAction::Edit => None,
+        };
+        if let Some(bytes) = environment {
+            let text = std::str::from_utf8(bytes).map_err(|_| RipuhError::Validation("environment must be UTF-8".into()))?;
+            crate::app::validate_environment_input(text)?;
+        }
         let mkdir = format!("umask 077; mkdir -m 700 -- {}", admin::quote(&directory));
         let spec = self.administration_spec(&profile, &admin, &mkdir, false)?;
         admin::check_output(self.runner.run(&spec)?)?;
         // Only clean up a directory that this operation successfully created.
-        let result = (|| -> Result<()> {
-            let digest = format!("{:x}", Sha256::digest(&bytes));
+        let result = (|| -> Result<CommandOutput> {
+            let digest = format!("{:x}", Sha256::digest(bytes));
             let write = format!("umask 077; set -C; cat > {path} && printf '%s  %s\\n' {digest} {path} | sha256sum -c --status", path = admin::quote(&file), digest = admin::quote(&digest));
-            let spec = self.administration_spec(&profile, &admin, &write, false)?.stdin_bytes(bytes);
+            let spec = self.administration_spec(&profile, &admin, &write, false)?.stdin_bytes(bytes.to_vec());
             admin::check_output(self.runner.run(&spec)?)?;
-            let command = admin::linux_command(&["add".to_owned(), app.to_string(), "--from".to_owned(), file], true, interactive);
-            let spec = self.administration_spec(&profile, &admin, &command, interactive)?;
-            admin::check_output(self.runner.run_streaming(&spec)?)?;
-            Ok(())
+            let (verb, capture, edit) = match action {
+                ConfigAction::Register { .. } => ("add", false, false),
+                ConfigAction::Edit => ("configure", false, false),
+                ConfigAction::Preflight { edit, .. } => ("preflight", true, edit),
+            };
+            let mut args = vec![verb.to_owned(), app.to_string(), "--from".to_owned(), file];
+            if edit { args.push("--edit".into()); }
+            if let Some(bytes) = environment {
+                let digest = format!("{:x}", Sha256::digest(bytes));
+                let write = format!("umask 077; set -C; cat > {path} && printf '%s  %s\\n' {digest} {path} | sha256sum -c --status", path = admin::quote(&environment_file), digest = admin::quote(&digest));
+                let spec = self.administration_spec(&profile, &admin, &write, false)?.stdin_bytes(bytes.to_vec());
+                admin::check_output(self.runner.run(&spec)?)?;
+                args.extend(["--environment-from".into(), environment_file.clone()]);
+            }
+            let command = admin::linux_command(&args, !capture, interactive && !capture);
+            let spec = self.administration_spec(&profile, &admin, &command, interactive && !capture)?;
+            let output = if capture { self.runner.run(&spec)? } else { self.runner.run_streaming(&spec)? };
+            if capture && !output.is_success() { eprintln!("{}", output.stderr_string()); }
+            admin::check_output(output)
         })();
         let cleanup = (|| -> Result<()> {
-            let command = format!("rm -f -- {}/app.toml && rmdir -- {}", admin::quote(&directory), admin::quote(&directory));
+            let command = format!("rm -f -- {}/app.toml {}/app.env && rmdir -- {}", admin::quote(&directory), admin::quote(&directory), admin::quote(&directory));
             let spec = self.administration_spec(&profile, &admin, &command, false)?;
             admin::check_output(self.runner.run(&spec)?)?;
             Ok(())
@@ -344,8 +399,9 @@ impl<'a, R: CommandRunner> RipuhDev<'a, R> {
         if cleanup.is_err() {
             eprintln!("warning: remote administrative temporary directory cleanup failed: {directory}; inspect/remove it on the server");
         }
-        result?;
-        cleanup.map_err(|_| RipuhError::Message("registration succeeded but remote temporary configuration cleanup failed".to_owned()))
+        let output = result?;
+        cleanup.map_err(|_| RipuhError::Message("configuration operation succeeded but remote temporary cleanup failed".to_owned()))?;
+        Ok(output)
     }
 
     pub fn add_host(

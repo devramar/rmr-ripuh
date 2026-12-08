@@ -138,6 +138,43 @@ pub struct RawAppConfig {
     pub health: Option<HealthConfig>,
 }
 
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RegistrationWithEnvironment {
+    pub config: RawAppConfig,
+    pub environment: String,
+}
+
+/// Validate the portable single-line subset of native environment file syntax.
+/// Diagnostics never contain environment values.
+pub fn validate_environment_input(text: &str) -> Result<()> {
+    if text.len() > 1024 * 1024 {
+        return Err(RipuhError::Validation("environment exceeds 1 MiB".into()));
+    }
+    let mut keys = std::collections::HashSet::new();
+    for (index, line) in text.lines().enumerate() {
+        let line = line.trim();
+        if line.chars().any(|ch| ch.is_control() && ch != '\t') || line.ends_with('\\') {
+            return Err(RipuhError::Validation(format!("invalid control character or continuation in environment line {}", index + 1)));
+        }
+        if line.is_empty() || line.starts_with('#') || line.starts_with(';') { continue; }
+        let (key, _) = line.split_once('=').ok_or_else(|| RipuhError::Validation(format!("expected KEY=VALUE in environment line {}", index + 1)))?;
+        if key.is_empty() || !key.bytes().next().is_some_and(|ch| ch.is_ascii_alphabetic() || ch == b'_') || !key.bytes().all(|ch| ch.is_ascii_alphanumeric() || ch == b'_') || !keys.insert(key) {
+            return Err(RipuhError::Validation(format!("invalid or duplicate environment key at line {}", index + 1)));
+        }
+    }
+    Ok(())
+}
+
+impl RawAppConfig {
+    pub fn reject_retired_health(&self) -> Result<()> {
+        if self.health.is_some() {
+            return Err(RipuhError::Validation("[health] has been retired; remove the section (application monitoring is operator-owned)".into()));
+        }
+        Ok(())
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct AppConfig {
     pub schema: u32,

@@ -100,12 +100,6 @@ service_user = "ripuh-my-api"
 environment_file = "/etc/ripuh/env/my-api.env"
 keep_releases = 5
 
-[health]
-type = "http"
-url = "http://127.0.0.1:7248/health"
-timeout_seconds = 5
-attempts = 10
-delay_seconds = 2
 ```
 
 On the VM:
@@ -169,7 +163,7 @@ checksum     -> /incoming/payloads/
 ready marker -> /incoming/ready/       LAST
 ```
 
-The ready marker activates `ripuh-updater.path`. The server independently validates the upload, installs an immutable release, atomically replaces `active-release`, restarts the app, runs hooks/health checks, and automatically rolls back on failure when a healthy previous release exists.
+The ready marker activates `ripuh-updater.path`. The server independently validates the upload, installs an immutable release, atomically replaces `active-release`, restarts the app, runs trusted hooks, and automatically rolls back on transaction failure when a previous release exists. Application correctness is operator-owned.
 
 ## 7. Expose through Nginx
 

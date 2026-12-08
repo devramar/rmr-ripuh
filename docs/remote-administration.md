@@ -31,4 +31,4 @@ W4.2e can reuse `RipuhDev::register_from_config`: read an operator-selected regu
 
 Cleanup removes only the generated file and newly created directory, without recursive deletion. Cleanup is attempted after a successful or failed transfer/registration, and warnings identify residual paths. A lost connection, SIGKILL, or abrupt termination can leave a private remote directory; inspect and remove it as the operator. The code does not claim server-side rollback or cleanup under all interruption conditions. If registration succeeds but cleanup fails, it reports that distinction.
 
-The W4.1 server's existing HTTP health functionality has not been changed. W4.2e removes it; W4.2d adds no new application probes. Routine artifact uploads and the restricted SFTP security boundary are unchanged.
+W4.2e retires application HTTP probes. Upgrade the server package and workstation together; see `service-management.md`. Routine artifact uploads and the restricted SFTP security boundary are unchanged.

@@ -36,7 +36,7 @@ ripuhdev                                      ripuh
 Responsibilities stay deliberately separate:
 
 - **`ripuhdev`** — workstation profiles, private deployment keys, one-time privileged bootstrap/authorisation, connection tests, and uploads.
-- **`ripuh`** — VM applications, releases, public deployment identities, hooks, health/rollback, optional edge routing/TLS, installation, doctor, and uninstall.
+- **`ripuh`** — VM applications, releases, public deployment identities, hooks, rollback, optional edge routing/TLS, installation, doctor, and uninstall.
 - **`ripuh-priv`** — fixed root-owned Linux semantic helper. It does not accept arbitrary shell commands or arbitrary systemd unit names.
 - **`ripuh-host`** — native per-app launcher using the shared release marker; on Windows it also provides the privileged SCM broker.
 
@@ -308,7 +308,7 @@ The repository follows the SportsFix documentation/Git standards under [`docs/`]
 
 ### W4.2 workstation transition
 
-W4.2a introduces host-first commands. W4.2b adds optional administrator references and key generation. Run `ripuhdev --help` or `ripuhdev --quickstart` for the new-machine setup guide (paged on a terminal). W4.2c adds the interactive password-first `ripuhdev util bootstrap` wizard for Ubuntu; local packages only. W4.2d exposes Linux remote doctor, service list, status, start/stop/restart, logs, config show and validate using administrative SSH. Service creation/editing/removal, startup policy, retirement of HTTP health checks, transparent archive preparation and version management remain pending. The server-side CLI and W4.1 runtime are unchanged.
+W4.2a introduces host-first commands. W4.2b adds optional administrator references and key generation. Run `ripuhdev --help` or `ripuhdev --quickstart` for the new-machine setup guide (paged on a terminal). W4.2c adds the interactive password-first `ripuhdev util bootstrap` wizard for Ubuntu; local packages only. W4.2d exposes Linux remote doctor, service list, status, start/stop/restart, logs, config show and validate using administrative SSH. W4.2e implements Linux service creation/editing/removal and startup policy, with server-side preflight and optional initial environment files. Application HTTP health probes have been retired; native lifecycle failure recovery remains. Transparent archive preparation and version management remain pending. Upgrade both server and workstation for W4.2e.
 
 ```sh
 ripuhdev my-server doctor

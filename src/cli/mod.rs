@@ -8,7 +8,7 @@ use crate::app::{AppManager, AppName, AppRegistry, RawAppConfig, ValidationPolic
 use crate::config::RipuhPaths;
 use crate::deploy_keys::{DeployIdentityName, DeployKeyRegistry};
 use crate::deployment::{
-    AppStateStore, ArtifactName, HealthChecker, HttpHealthChecker, ReleaseId, ReleaseStore,
+    AppStateStore, ArtifactName, ReleaseId, ReleaseStore,
     read_checksum_file,
 };
 use crate::doctor::{CheckLevel, run_doctor};
@@ -48,6 +48,12 @@ enum Command {
     Add(AddArgs),
     /// Remove an application registration and generated service.
     Remove(RemoveArgs),
+    /// Print a default application definition without provisioning.
+    Template { app: String },
+    /// Validate a proposed registration or edit without provisioning.
+    Preflight(ConfigFileArgs),
+    /// Replace a registered application configuration.
+    Configure(ConfigFileArgs),
     /// Manage trusted host-side lifecycle hooks.
     Hooks(HooksArgs),
     /// Manage named public keys authorised for restricted artifact uploads.
@@ -97,6 +103,9 @@ struct AddArgs {
     /// Load the application definition from TOML. The name must match <app>.
     #[arg(long)]
     from: Option<PathBuf>,
+    /// Initial private environment file; refuses to overwrite an existing file.
+    #[arg(long)]
+    environment_from: Option<PathBuf>,
     /// Relative executable path beneath the active release.
     #[arg(long)]
     entrypoint: Option<PathBuf>,
@@ -108,6 +117,18 @@ struct AddArgs {
     environment_file: Option<PathBuf>,
     #[arg(long)]
     keep_releases: Option<u32>,
+}
+
+#[derive(Args, Debug)]
+struct ConfigFileArgs {
+    app: String,
+    #[arg(long)]
+    from: PathBuf,
+    #[arg(long)]
+    environment_from: Option<PathBuf>,
+    /// Validate against an existing application instead of a new registration.
+    #[arg(long)]
+    edit: bool,
 }
 
 #[derive(Args, Debug)]
@@ -250,8 +271,10 @@ enum AppCommand {
     Stop,
     Restart,
     Logs(LogArgs),
-    /// Run the configured local health check immediately.
-    Health,
+    /// Enable startup at boot without starting the service.
+    Enable,
+    /// Disable startup at boot without stopping the service.
+    Disable,
     /// Deploy a validated .tar.gz artifact and activate its immutable release.
     Deploy(DeployArgs),
     /// List installed immutable releases.
@@ -311,6 +334,15 @@ fn run_linux(command: Command) -> Result<()> {
         Command::Doctor => run_doctor_command(&runner, &paths)?,
         Command::List => print_list(manager.list()?),
         Command::Add(args) => run_add(args, &paths, &privileged)?,
+        Command::Template { app } => print_template(&paths, &AppName::parse(app)?)?,
+        Command::Preflight(args) => preflight(&registry, args)?,
+        Command::Configure(args) => {
+            let name = AppName::parse(args.app)?;
+            if args.environment_from.is_some() { return Err(RipuhError::Validation("environment changes are not supported by config edit".into())); }
+            let raw = read_config_file(&name, &args.from)?;
+            privileged.configure_app(&raw)?;
+            println!("updated {name}; restart explicitly to apply runtime changes");
+        }
         Command::Remove(args) => {
             let name = AppName::parse(args.app)?;
             // Fail early without prompting for sudo when the app does not exist.
@@ -385,6 +417,7 @@ fn run_add<R: CommandRunner>(
     paths: &RipuhPaths,
     privileged: &PrivilegedClient<R>,
 ) -> Result<()> {
+    let environment = args.environment_from.as_deref().map(read_environment_file).transpose()?;
     let raw = build_add_config(paths, args)?;
 
     // Validate before asking for sudo. ripuh-priv repeats validation after crossing
@@ -396,7 +429,7 @@ fn run_add<R: CommandRunner>(
         ));
     }
 
-    privileged.install_app(&raw)?;
+    if let Some(environment) = environment { privileged.install_app_with_environment(&raw, environment)?; } else { privileged.install_app(&raw)?; }
     println!("registered {}", validated.name);
     Ok(())
 }
@@ -574,7 +607,8 @@ fn run_app_command<S: crate::platform::ServiceManager, R: CommandRunner>(
                 lines: args.lines,
             },
         )?,
-        AppCommand::Health => run_health(&name, registry)?,
+        AppCommand::Enable => privileged.service_action("enable", name.as_str())?,
+        AppCommand::Disable => privileged.service_action("disable", name.as_str())?,
         AppCommand::Deploy(args) => run_manual_deploy(&name, args, privileged)?,
         AppCommand::Releases => {
             let app = registry.load(&name)?;
@@ -601,25 +635,6 @@ fn run_app_command<S: crate::platform::ServiceManager, R: CommandRunner>(
         }
     }
     Ok(())
-}
-
-fn run_health(name: &AppName, registry: &AppRegistry) -> Result<()> {
-    let app = registry.load(name)?;
-    let result = HttpHealthChecker.check(&app)?;
-    println!(
-        "{}: {}",
-        if result.healthy {
-            "healthy"
-        } else {
-            "unhealthy"
-        },
-        result.message
-    );
-    if result.healthy {
-        Ok(())
-    } else {
-        Err(RipuhError::Message(format!("{name} health check failed")))
-    }
 }
 
 fn run_manual_deploy<R: CommandRunner>(
@@ -658,16 +673,7 @@ fn build_add_config(paths: &RipuhPaths, args: AddArgs) -> Result<RawAppConfig> {
             ));
         }
 
-        let text =
-            fs::read_to_string(&from).map_err(|error| crate::error::io_error(&from, error))?;
-        let raw: RawAppConfig = toml::from_str(&text)?;
-        if raw.name != name.as_str() {
-            return Err(RipuhError::Validation(format!(
-                "--from config name '{}' does not match command application '{}'",
-                raw.name, name
-            )));
-        }
-        return Ok(raw);
+        return read_config_file(&name, &from);
     }
 
     let entrypoint = args.entrypoint.ok_or_else(|| {
@@ -689,6 +695,55 @@ fn build_add_config(paths: &RipuhPaths, args: AddArgs) -> Result<RawAppConfig> {
         keep_releases: args.keep_releases.unwrap_or(5),
         health: None,
     })
+}
+
+fn read_environment_file(path: &Path) -> Result<String> {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    fs::File::open(path)?.take(1024 * 1024 + 1).read_to_end(&mut bytes)?;
+    let text = String::from_utf8(bytes).map_err(|_| RipuhError::Validation("environment must be UTF-8".into()))?;
+    crate::app::validate_environment_input(&text)?;
+    Ok(text)
+}
+
+fn read_config_file(name: &AppName, path: &Path) -> Result<RawAppConfig> {
+    use std::io::Read;
+    let mut text = String::new();
+    fs::File::open(path)?.take(1024 * 1024 + 1).read_to_string(&mut text)?;
+    if text.len() > 1024 * 1024 {
+        return Err(RipuhError::Validation("configuration exceeds 1 MiB".into()));
+    }
+    let raw: RawAppConfig = toml::from_str(&text)?;
+    if raw.name != name.as_str() {
+        return Err(RipuhError::Validation(format!("configuration name '{}' does not match '{name}'", raw.name)));
+    }
+    raw.reject_retired_health()?;
+    Ok(raw)
+}
+
+fn print_template(paths: &RipuhPaths, name: &AppName) -> Result<()> {
+    let raw = RawAppConfig {
+        schema: 1, name: name.to_string(), description: String::new(),
+        install_root: paths.apps_root.join(name.as_str()),
+        entrypoint: PathBuf::from(if paths.platform == crate::platform::HostPlatform::Windows { format!("{name}.exe") } else { name.to_string() }),
+        service_user: name.service_user_name(),
+        environment_file: paths.env_dir.join(format!("{name}.env")),
+        keep_releases: 5, health: None,
+    };
+    print!("{}", toml::to_string_pretty(&raw)?);
+    Ok(())
+}
+
+fn preflight(registry: &AppRegistry, args: ConfigFileArgs) -> Result<()> {
+    let name = AppName::parse(args.app)?;
+    let raw = read_config_file(&name, &args.from)?;
+    if let Some(path) = args.environment_from.as_deref() {
+        if args.edit { return Err(RipuhError::Validation("environment changes are not supported by config edit".into())); }
+        read_environment_file(path)?;
+    }
+    let config = if args.edit { registry.validate_edit(raw)? } else { registry.validate_new(raw)? };
+    print!("{}", toml::to_string_pretty(&config.to_raw())?);
+    Ok(())
 }
 
 fn print_list(statuses: Vec<crate::app::AppStatus>) {
@@ -870,11 +925,15 @@ fn run_windows(command: Command) -> Result<()> {
         Command::Doctor => run_doctor_command(&runner, &paths)?,
         Command::List => print_list(manager.list()?),
         Command::Add(args) => {
+            if args.environment_from.is_some() { return Err(unsupported("W6 remote administration parity")); }
             let raw = build_add_config(&paths, args)?;
             let name = raw.name.clone();
             broker::request(&paths, Operation::Register(Box::new(raw)))?;
             println!("registered {name}; deploy an artifact before starting");
         }
+        Command::Template { app } => print_template(&paths, &AppName::parse(app)?)?,
+        Command::Preflight(args) => preflight(&registry, args)?,
+        Command::Configure(_) => return Err(unsupported("W6 remote administration parity")),
         Command::Remove(args) => {
             let name = AppName::parse(args.app)?;
             broker::request(&paths, Operation::Remove(name.to_string()))?;
@@ -900,7 +959,7 @@ fn run_windows(command: Command) -> Result<()> {
                     manager.status(&name)?,
                     AppStateStore::new(paths).load(&name)?,
                 ),
-                AppCommand::Health => run_health(&name, &registry)?,
+                AppCommand::Enable | AppCommand::Disable => return Err(unsupported("W6 remote administration parity")),
                 AppCommand::Start | AppCommand::Stop | AppCommand::Restart => {
                     let operation = match invocation.command {
                         AppCommand::Start => Operation::Start(name.to_string()),

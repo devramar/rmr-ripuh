@@ -94,6 +94,7 @@ pub struct HealthResult {
 }
 
 pub trait HealthChecker {
+    fn enabled(&self) -> bool { true }
     fn check(&self, app: &AppConfig) -> Result<HealthResult>;
 }
 
@@ -101,10 +102,11 @@ pub trait HealthChecker {
 pub struct AssumeHealthy;
 
 impl HealthChecker for AssumeHealthy {
+    fn enabled(&self) -> bool { false }
     fn check(&self, _app: &AppConfig) -> Result<HealthResult> {
         Ok(HealthResult {
             healthy: true,
-            message: "health checking not configured".to_owned(),
+            message: "native activation transaction completed; application correctness not checked".to_owned(),
         })
     }
 }
@@ -298,6 +300,7 @@ where
         context: &DeploymentContext,
         history: &DeploymentHistory,
     ) -> Result<HealthResult> {
+        if !self.health.enabled() { return self.health.check(app); }
         self.phase(history, DeploymentPhase::HealthChecking, context, None);
         let health = match self.health.check(app) {
             Ok(result) => result,
@@ -606,9 +609,9 @@ where
                 format!("health check failed: {}", health.message),
             );
         }
-        let _ = self
-            .events
-            .observe("health.passed", &context, Some(&health.message));
+        if self.health.enabled() {
+            let _ = self.events.observe("health.passed", &context, Some(&health.message));
+        }
 
         let state = AppRuntimeState {
             last_deployment_id: None,

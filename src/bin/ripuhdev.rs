@@ -203,7 +203,7 @@ enum ServerCommand {
         #[command(subcommand)]
         command: IdentityCommand,
     },
-    /// Manage registered remote applications (creation/removal pending W4.2e).
+    /// Manage registered remote applications.
     Service {
         #[command(subcommand)]
         command: ServiceCommand,
@@ -267,6 +267,9 @@ enum ServiceCommand {
         app: String,
         #[arg(long)]
         from: PathBuf,
+        /// Optional initial private environment file (KEY=VALUE).
+        #[arg(long)]
+        environment_from: Option<PathBuf>,
         #[arg(long)]
         non_interactive: bool,
         #[command(flatten)]
@@ -289,7 +292,7 @@ enum ServiceCommand {
 #[derive(Parser, Debug)]
 #[command(
     about = "Manage a RIPUH application",
-    after_help = "Uploads use restricted deploy credentials. Administrative operations use admin SSH. Creation/editing, startup policy and version selection are pending W4.2e/g.",
+    after_help = "Uploads use restricted deploy credentials. Administrative operations use admin SSH. Version selection is pending W4.2g.",
     disable_help_subcommand = true
 )]
 struct AppCli {
@@ -311,9 +314,9 @@ enum AppCommand {
     Stop(AdminArgs),
     /// Restart the application.
     Restart(AdminArgs),
-    /// Enable startup at boot (pending W4.2e).
+    /// Enable startup at boot without starting the service.
     Enable(AdminArgs),
-    /// Disable startup at boot (pending W4.2e).
+    /// Disable startup at boot without stopping the service.
     Disable(AdminArgs),
     /// Upload a canonical artifact; plain tar and stdin pending W4.2f.
     Upload(UploadArgs),
@@ -332,7 +335,7 @@ enum AppCommand {
     },
     /// Validate application configuration.
     Validate(AdminArgs),
-    /// Display or edit application configuration (pending W4.2e).
+    /// Display or edit application configuration.
     Config {
         #[command(subcommand)]
         command: ConfigCommand,
@@ -433,7 +436,9 @@ fn server_name(value: String) -> ripuh::Result<HostProfileName> {
 
 fn app_name(value: String) -> ripuh::Result<AppName> {
     reject_reserved(&value, SERVER_RESERVED, "server")?;
-    AppName::parse(value)
+    let app = AppName::parse(value)?;
+    ripuh::dev::validate_admin_app_scope(&app)?;
+    Ok(app)
 }
 
 /// External subcommands retain native OsStrings for paths. Parse the dynamic scope
@@ -887,14 +892,35 @@ fn run_server<R: ripuh::util::command::CommandRunner>(
         ServerCommand::Doctor(admin) => dev.administer(host, &admin.access(), &AdminRequest::Doctor, admin_terminal())?,
         ServerCommand::Service { command } => {
             match command {
-                ServiceCommand::Add { app, .. }
-                | ServiceCommand::Create { app, .. }
-                | ServiceCommand::Remove { app, .. } => {
-                    app_name(app)?;
+                ServiceCommand::List(admin) => dev.administer(host, &admin.access(), &AdminRequest::List, admin_terminal())?,
+                ServiceCommand::Add { app, from, environment_from, non_interactive, admin } => {
+                    let app = app_name(app)?;
+                    let bytes = read_service_file(&from)?;
+                    let environment = environment_from.as_deref().map(read_service_file).transpose()?;
+                    if !non_interactive { require_service_terminal()?; }
+                    let access = admin.access();
+                    let validated = dev.preflight_registration(host, &access, &app, &bytes, environment.as_deref())?;
+                    print_service_summary(host, &app, &validated.stdout_string(), false, environment.is_some());
+                    if non_interactive || confirm_service()? {
+                        dev.commit_registration(host, &access, &app, &bytes, environment.as_deref(), admin_terminal() && !non_interactive)?;
+                    } else { println!("Service creation cancelled."); }
                 }
-                ServiceCommand::List(admin) => return dev.administer(host, &admin.access(), &AdminRequest::List, admin_terminal()),
+                ServiceCommand::Create { app, admin } => {
+                    let app = app_name(app)?;
+                    require_service_terminal()?;
+                    let access = admin.access();
+                    let template = dev.capture_administration(host, &access, &AdminRequest::Template { app: app.clone() })?;
+                    edit_service(dev, host, &access, &app, &template.stdout, false)?;
+                }
+                ServiceCommand::Remove { app, admin } => {
+                    let app = app_name(app)?;
+                    require_service_terminal()?;
+                    println!("Service removal transaction:\n  Server: {host}\n  Application: {app}\n  Stop and unregister; application files and home are retained.");
+                    if confirm_service()? {
+                        dev.administer(host, &admin.access(), &AdminRequest::Remove { app }, admin_terminal())?;
+                    } else { println!("Service removal cancelled."); }
+                }
             }
-            return pending("remote service management", "W4.2e");
         }
         ServerCommand::App(_) => unreachable!("application scope parsed before server dispatch"),
     }
@@ -1031,16 +1057,106 @@ fn run_app(host: &HostProfileName, app: &AppName, command: AppCommand) -> ripuh:
         AppCommand::Start(admin) => remote_application(host, app, admin, ApplicationRequest::Start),
         AppCommand::Stop(admin) => remote_application(host, app, admin, ApplicationRequest::Stop),
         AppCommand::Restart(admin) => remote_application(host, app, admin, ApplicationRequest::Restart),
+        AppCommand::Enable(admin) => remote_application(host, app, admin, ApplicationRequest::Enable),
+        AppCommand::Disable(admin) => remote_application(host, app, admin, ApplicationRequest::Disable),
         AppCommand::Logs { follow, lines, since, admin } => remote_application(host, app, admin, ApplicationRequest::Logs { follow, lines, since }),
         AppCommand::Validate(admin) => remote_application(host, app, admin, ApplicationRequest::Validate),
         AppCommand::Config { command: ConfigCommand::Show(admin) } => remote_application(host, app, admin, ApplicationRequest::Config),
+        AppCommand::Config { command: ConfigCommand::Edit(admin) } => {
+            require_service_terminal()?;
+            with_dev(|dev| {
+                let access = admin.access();
+                let current = dev.capture_administration(host, &access, &AdminRequest::Application { app: app.clone(), operation: ApplicationRequest::Config })?;
+                edit_service(dev, host, &access, app, &current.stdout, true)
+            })
+        }
         AppCommand::Version { command } => {
             if let VersionCommand::Set { version, .. } = command {
                 ReleaseId::parse(version)?;
             }
             pending("remote version management", "W4.2g")
         }
-        _ => pending("remote application management", "W4.2e"),
+    }
+}
+
+fn require_service_terminal() -> ripuh::Result<()> {
+    if !admin_terminal() {
+        return Err(ripuh::RipuhError::Validation("service confirmation requires an interactive terminal; use service add --non-interactive for automation".into()));
+    }
+    Ok(())
+}
+
+fn confirm_service() -> ripuh::Result<bool> {
+    println!("Confirm:");
+    prompt_yes_no("", false)
+}
+
+fn read_service_file(path: &std::path::Path) -> ripuh::Result<Vec<u8>> {
+    use std::io::Read;
+    if !std::fs::metadata(path)?.is_file() {
+        return Err(ripuh::RipuhError::Validation("configuration must be a regular file".into()));
+    }
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)?.take(1024 * 1024 + 1).read_to_end(&mut bytes)?;
+    if bytes.len() > 1024 * 1024 {
+        return Err(ripuh::RipuhError::Validation("configuration exceeds 1 MiB".into()));
+    }
+    Ok(bytes)
+}
+
+fn print_service_summary(host: &HostProfileName, app: &AppName, canonical: &str, edit: bool, environment: bool) {
+    println!("Service {} transaction:", if edit { "configuration" } else { "creation" });
+    println!("  Server: {host}\n  Application: {app}\n\n{canonical}");
+    if edit { println!("The service will not restart automatically."); }
+    else { println!("The service is enabled at boot; upload an initial release before starting it.\nEnvironment file: {}.\nPublic routing: not configured by this transaction.", if environment { "provided (contents hidden; existing files will not be overwritten)" } else { "empty by default (existing files retained)" }); }
+}
+
+fn edit_service<R: ripuh::util::command::CommandRunner>(dev: &RipuhDev<'_, R>, host: &HostProfileName, access: &AdminAccess, app: &AppName, initial: &[u8], edit: bool) -> ripuh::Result<()> {
+    // Store drafts under the user-only workstation configuration tree. No remote
+    // provisioning occurs during editor interaction or validation.
+    let draft = ripuh::dev::ConfigDraft::create(initial)?;
+    loop {
+        draft.open_editor()?;
+        let bytes = match read_service_file(draft.path()) {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                eprintln!("{error}");
+                if prompt_yes_no("Reopen editor?", true)? { continue; }
+                return Ok(());
+            }
+        };
+        match dev.preflight_config(host, access, app, &bytes, edit) {
+            Ok(validated) => {
+                let environment = if !edit && prompt_yes_no("Configure an initial environment file?", false)? {
+                    let env_draft = ripuh::dev::ConfigDraft::create_environment()?;
+                    loop {
+                        env_draft.open_editor()?;
+                        let data = read_service_file(env_draft.path())?;
+                        let result = std::str::from_utf8(&data).map_err(|_| ripuh::RipuhError::Validation("environment must be UTF-8".into())).and_then(ripuh::app::validate_environment_input);
+                        match result {
+                            Ok(()) => break Some(data),
+                            Err(error) => {
+                                eprintln!("{error}");
+                                if !prompt_yes_no("Reopen environment editor?", true)? { return Ok(()); }
+                            }
+                        }
+                    }
+                } else { None };
+                if let Some(environment) = environment.as_deref() {
+                    dev.preflight_registration(host, access, app, &bytes, Some(environment))?;
+                }
+                print_service_summary(host, app, &validated.stdout_string(), edit, environment.is_some());
+                if confirm_service()? {
+                    if edit { dev.commit_config(host, access, app, &bytes, true, true)?; }
+                    else { dev.commit_registration(host, access, app, &bytes, environment.as_deref(), true)?; }
+                } else { println!("Service transaction cancelled."); }
+                return Ok(());
+            }
+            Err(error) => {
+                eprintln!("Configuration preflight failed: {error}");
+                if !prompt_yes_no("Reopen editor?", true)? { return Ok(()); }
+            }
+        }
     }
 }
 

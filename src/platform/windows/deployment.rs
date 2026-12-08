@@ -5,7 +5,7 @@ use crate::app::{AppName, AppRegistry};
 use crate::config::RipuhPaths;
 use crate::deployment::artifact::MAX_ARCHIVE_BYTES;
 use crate::deployment::{
-    ArtifactName, DeploymentEngine, HttpHealthChecker, NoopDeploymentEvents, ReleaseId, activation,
+    ArtifactName, DeploymentEngine, AssumeHealthy, NoopDeploymentEvents, ReleaseId, activation,
     parse_checksum,
 };
 use crate::error::{Result, RipuhError};
@@ -102,7 +102,7 @@ pub fn deploy(
 }
 
 type Engine<'a> =
-    DeploymentEngine<'a, WindowsServiceManager, HttpHealthChecker, NoopDeploymentEvents>;
+    DeploymentEngine<'a, WindowsServiceManager, AssumeHealthy, NoopDeploymentEvents>;
 
 fn with_engine<T>(
     paths: &RipuhPaths,
@@ -120,7 +120,7 @@ fn with_engine<T>(
     let engine = DeploymentEngine::new(
         paths.clone(),
         &services,
-        &HttpHealthChecker,
+        &AssumeHealthy,
         &NoopDeploymentEvents,
     );
     operation(&engine)

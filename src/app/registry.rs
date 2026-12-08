@@ -40,6 +40,25 @@ impl AppRegistry {
         Ok(config)
     }
 
+    pub fn validate_new(&self, raw: RawAppConfig) -> Result<AppConfig> {
+        raw.reject_retired_health()?;
+        let config = self.validate_raw(raw)?;
+        if self.config_path(&config.name).exists() {
+            return Err(RipuhError::AppAlreadyExists(config.name.to_string()));
+        }
+        Ok(config)
+    }
+
+    pub fn validate_edit(&self, raw: RawAppConfig) -> Result<AppConfig> {
+        raw.reject_retired_health()?;
+        let config = self.validate_raw(raw)?;
+        let previous = self.load(&config.name)?;
+        if config.install_root != previous.install_root || config.environment_file != previous.environment_file || config.service_user != previous.service_user {
+            return Err(RipuhError::Validation("install_root, environment_file and service_user cannot be changed on an existing service".into()));
+        }
+        Ok(config)
+    }
+
     fn validate_platform(&self, raw: RawAppConfig) -> Result<AppConfig> {
         let config = self.policy.validate(raw)?;
         if self.paths.platform == crate::platform::HostPlatform::Windows {
@@ -73,7 +92,10 @@ impl AppRegistry {
                 io_error(&path, e)
             }
         })?;
-        let raw: RawAppConfig = toml::from_str(&text)?;
+        let mut raw: RawAppConfig = toml::from_str(&text)?;
+        if raw.health.take().is_some() {
+            eprintln!("warning: {name}: legacy [health] policy is retired; remove it with config edit");
+        }
         let config = self.validate_platform(raw)?;
         if &config.name != name {
             return Err(RipuhError::Validation(format!(
@@ -128,6 +150,9 @@ impl AppRegistry {
             if existing.name == candidate.name {
                 continue;
             }
+            if paths_overlap(&existing.environment_file, &candidate.environment_file) {
+                return Err(RipuhError::Validation(format!("environment_file overlaps application '{}'", existing.name)));
+            }
             if paths_overlap(&existing.install_root, &candidate.install_root) {
                 return Err(RipuhError::Validation(format!(
                     "install_root '{}' overlaps application '{}' at '{}'",
@@ -161,7 +186,10 @@ impl AppRegistry {
             };
             let file_name = AppName::parse(stem.to_owned())?;
             let text = fs::read_to_string(&path).map_err(|e| io_error(&path, e))?;
-            let raw: RawAppConfig = toml::from_str(&text)?;
+            let mut raw: RawAppConfig = toml::from_str(&text)?;
+            if raw.health.take().is_some() {
+                eprintln!("warning: {file_name}: legacy [health] policy is retired; remove it with config edit");
+            }
             let config = self.validate_platform(raw)?;
             if config.name != file_name {
                 return Err(RipuhError::Validation(format!(

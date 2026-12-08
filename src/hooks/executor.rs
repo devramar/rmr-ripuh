@@ -61,7 +61,7 @@ impl<'a, R: CommandRunner> HookDispatcher<'a, R> {
     /// Gate hooks fail the caller immediately. Observer failures are collected so callers
     /// can log them without turning notification/telemetry problems into deployment policy.
     pub fn dispatch(&self, event: &str, ctx: &HookContext, gate: bool) -> Result<()> {
-        if self.suppressed() {
+        if self.suppressed() || matches!(event, "health.passed" | "health.failed") {
             return Ok(());
         }
 
@@ -91,6 +91,7 @@ impl<'a, R: CommandRunner> HookDispatcher<'a, R> {
 
     pub fn test(&self, id: &HookId) -> Result<()> {
         let hook = self.registry.load(id)?;
+        if matches!(hook.event.as_str(), "health.passed" | "health.failed") { return Err(RipuhError::Validation("application health hooks are retired".into())); }
         self.execute(
             &hook,
             "hook.test",

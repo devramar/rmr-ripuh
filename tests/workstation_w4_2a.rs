@@ -118,7 +118,6 @@ fn local_profiles_are_compatible_and_reserved_names_are_rejected() {
 fn pending_and_invalid_operations_fail_without_remote_access() {
     let root = tempfile::tempdir().unwrap();
     for args in [
-        vec!["my-server", "service", "create", "my-api"],
         vec![
             "my-server",
             "my-api",

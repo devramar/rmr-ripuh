@@ -34,6 +34,19 @@ impl<'a, R: CommandRunner> PrivilegedClient<'a, R> {
         }
     }
 
+    pub fn configure_app(&self, config: &RawAppConfig) -> Result<()> {
+        let text = toml::to_string_pretty(config)?;
+        self.run_privileged(["app", "configure"], Some(CommandInput::Bytes(text.into_bytes())), true)?;
+        Ok(())
+    }
+
+    pub fn install_app_with_environment(&self, config: &RawAppConfig, environment: String) -> Result<()> {
+        let payload = crate::app::RegistrationWithEnvironment { config: config.clone(), environment };
+        let bytes = serde_json::to_vec(&payload).map_err(|_| RipuhError::Message("could not encode registration request".into()))?;
+        self.run_privileged(["app", "install-with-environment"], Some(CommandInput::Bytes(bytes)), true)?;
+        Ok(())
+    }
+
     pub fn install_app(&self, config: &RawAppConfig) -> Result<()> {
         let toml = toml::to_string_pretty(config)?;
         self.run_privileged(

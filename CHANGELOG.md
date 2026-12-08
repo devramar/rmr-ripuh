@@ -70,3 +70,9 @@ RIPUH 1.0 establishes the supported Ubuntu small-host deployment platform.
 - Typed requests, shell argument quoting, separate administrative and deployment access, explicit sudo and SSH failures, and remote exit-code propagation.
 - Private, checksummed stdin-based TOML transfer and cleanup building block for W4.2e; no service-creation CLI yet.
 - Windows remote administration gated pending W6. Existing application HTTP checks remain until W4.2e.
+
+### W4.2e (development)
+
+- Linux service create/add/remove, editor-driven config edit, initial private environment input, read-only server preflight and startup policy.
+- Retire HTTP application health probes and health hooks; preserve native transaction recovery.
+- Server and workstation upgrade required; verification pending.

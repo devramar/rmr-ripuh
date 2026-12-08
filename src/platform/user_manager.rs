@@ -51,6 +51,13 @@ impl<R: CommandRunner> UserManager for UbuntuUserManager<'_, R> {
     }
 
     fn ensure_system_user(&self, user: &ServiceUser, home: &Path) -> Result<()> {
+        let mut created = false;
+        self.ensure_recorded(user, home, &mut created)
+    }
+}
+
+impl<R: CommandRunner> UbuntuUserManager<'_, R> {
+    pub(crate) fn ensure_recorded(&self, user: &ServiceUser, home: &Path, created: &mut bool) -> Result<()> {
         crate::deployment::activation::check_ordinary(home)?;
         let name = user.as_str();
         let shell = "/usr/sbin/nologin";
@@ -75,6 +82,9 @@ impl<R: CommandRunner> UserManager for UbuntuUserManager<'_, R> {
                 )));
             }
         } else {
+            if home.exists() {
+                return Err(RipuhError::Validation("refusing to adopt a pre-existing home for a newly created service identity".into()));
+            }
             let spec = CommandSpec::new("useradd")
                 .args([
                     "--system",
@@ -87,6 +97,7 @@ impl<R: CommandRunner> UserManager for UbuntuUserManager<'_, R> {
                 .arg(home.as_os_str())
                 .args(["--", name]);
             self.runner.run(&spec)?.ensure_success(&spec)?;
+            *created = true;
         }
         // Parent is root-owned. Never traverse application-owned descendants as root.
         match std::fs::symlink_metadata(home) {

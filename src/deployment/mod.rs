@@ -3,7 +3,6 @@
 pub mod activation;
 pub mod artifact;
 pub mod engine;
-pub mod health;
 pub mod history;
 pub mod release;
 pub mod state;
@@ -16,6 +15,5 @@ pub use engine::{
     AssumeHealthy, DeploymentContext, DeploymentEngine, DeploymentEvents, DeploymentOutcome,
     DeploymentPhase, HealthChecker, HealthResult, NoopDeploymentEvents,
 };
-pub use health::HttpHealthChecker;
 pub use release::{ReleaseInfo, ReleaseStore};
 pub use state::{AppRuntimeState, AppStateStore};
