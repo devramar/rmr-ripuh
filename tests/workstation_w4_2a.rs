@@ -117,10 +117,23 @@ fn local_profiles_are_compatible_and_reserved_names_are_rejected() {
 #[test]
 fn invalid_and_unconfigured_operations_fail_without_remote_access() {
     let root = tempfile::tempdir().unwrap();
-    let output = invoke(&["my-server", "my-api", "version", "set", "1.0.0", "--restart-now"], root.path());
+    let output = invoke(
+        &[
+            "my-server",
+            "my-api",
+            "version",
+            "set",
+            "1.0.0",
+            "--restart-now",
+        ],
+        root.path(),
+    );
     assert!(!output.status.success());
     assert!(text(&output.stderr).contains("host profile 'my-server' does not exist"));
-    let output = invoke(&["my-server", "my-api", "upload", "-", "--version", "1.0.0"], root.path());
+    let output = invoke(
+        &["my-server", "my-api", "upload", "-", "--version", "1.0.0"],
+        root.path(),
+    );
     assert!(!output.status.success());
     assert!(text(&output.stderr).contains("host profile 'my-server' does not exist"));
     let output = invoke(

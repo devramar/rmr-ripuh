@@ -242,9 +242,13 @@ impl CommandRunner for ProcessCommandRunner {
             None
         };
         let output = child.wait_with_output();
-        let write_result = writer.map(|writer| writer.join().map_err(|_| {
-            RipuhError::Message("command stdin writer panicked".to_owned())
-        })).transpose()?;
+        let write_result = writer
+            .map(|writer| {
+                writer
+                    .join()
+                    .map_err(|_| RipuhError::Message("command stdin writer panicked".to_owned()))
+            })
+            .transpose()?;
         let output = output?;
         if output.status.success() {
             let _ = write_result.transpose()?;
@@ -292,7 +296,9 @@ impl CommandRunner for ProcessCommandRunner {
         // This path is for terminal SSH, never for transferring stdin payloads.
         // OpenSSH handles terminal authentication and Ctrl-C itself.
         if spec.stdin_ref().is_some() {
-            return Err(RipuhError::Message("streaming commands do not accept input payloads".to_owned()));
+            return Err(RipuhError::Message(
+                "streaming commands do not accept input payloads".to_owned(),
+            ));
         }
         let mut child = Self::command(spec)
             .stdin(Stdio::inherit())
@@ -305,7 +311,9 @@ impl CommandRunner for ProcessCommandRunner {
         let read_result = (|| -> std::io::Result<()> {
             loop {
                 let count = stderr.read(&mut buffer)?;
-                if count == 0 { break; }
+                if count == 0 {
+                    break;
+                }
                 // Do not abandon the child if the caller closed its stderr pipe.
                 let _ = std::io::stderr().write_all(&buffer[..count]);
                 tail.extend_from_slice(&buffer[..count]);
@@ -316,12 +324,17 @@ impl CommandRunner for ProcessCommandRunner {
             }
             Ok(())
         })();
-        if read_result.is_err() { let _ = child.kill(); }
+        if read_result.is_err() {
+            let _ = child.kill();
+        }
         let status = child.wait()?;
         read_result?;
-        Ok(CommandOutput { code: status.code(), stdout: Vec::new(), stderr: tail })
+        Ok(CommandOutput {
+            code: status.code(),
+            stdout: Vec::new(),
+            stderr: tail,
+        })
     }
-
 }
 
 /// Deterministic test runner. Every call is recorded and consumes one queued output.

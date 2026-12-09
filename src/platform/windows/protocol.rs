@@ -39,7 +39,11 @@ pub enum Operation {
         app: String,
         release: Option<String>,
     },
-    SetVersion { app: String, release: String, restart_now: bool },
+    SetVersion {
+        app: String,
+        release: String,
+        restart_now: bool,
+    },
     Prune(String),
 }
 

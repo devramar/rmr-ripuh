@@ -57,7 +57,12 @@ impl<R: CommandRunner> UserManager for UbuntuUserManager<'_, R> {
 }
 
 impl<R: CommandRunner> UbuntuUserManager<'_, R> {
-    pub(crate) fn ensure_recorded(&self, user: &ServiceUser, home: &Path, created: &mut bool) -> Result<()> {
+    pub(crate) fn ensure_recorded(
+        &self,
+        user: &ServiceUser,
+        home: &Path,
+        created: &mut bool,
+    ) -> Result<()> {
         crate::deployment::activation::check_ordinary(home)?;
         let name = user.as_str();
         let shell = "/usr/sbin/nologin";
@@ -83,7 +88,10 @@ impl<R: CommandRunner> UbuntuUserManager<'_, R> {
             }
         } else {
             if home.exists() {
-                return Err(RipuhError::Validation("refusing to adopt a pre-existing home for a newly created service identity".into()));
+                return Err(RipuhError::Validation(
+                    "refusing to adopt a pre-existing home for a newly created service identity"
+                        .into(),
+                ));
             }
             let spec = CommandSpec::new("useradd")
                 .args([

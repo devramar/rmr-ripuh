@@ -223,17 +223,36 @@ fn run_app<R: ripuh::util::command::CommandRunner>(
     match command {
         AppCommand::Install | AppCommand::Configure => {
             let mut input = String::new();
-            std::io::stdin().take(1024 * 1024 + 1).read_to_string(&mut input)?;
-            if input.len() > 1024 * 1024 { return Err(ripuh::RipuhError::Validation("configuration exceeds 1 MiB".into())); }
+            std::io::stdin()
+                .take(1024 * 1024 + 1)
+                .read_to_string(&mut input)?;
+            if input.len() > 1024 * 1024 {
+                return Err(ripuh::RipuhError::Validation(
+                    "configuration exceeds 1 MiB".into(),
+                ));
+            }
             let raw = toml::from_str::<RawAppConfig>(&input)?;
-            if matches!(command, AppCommand::Configure) { operations.configure_app(raw) } else { operations.install_app(raw) }
+            if matches!(command, AppCommand::Configure) {
+                operations.configure_app(raw)
+            } else {
+                operations.install_app(raw)
+            }
         }
         AppCommand::InstallWithEnvironment => {
             // JSON escaping can expand the bounded TOML/env payload; bound the encoded frame too.
             let mut input = Vec::new();
-            std::io::stdin().take(8 * 1024 * 1024 + 1).read_to_end(&mut input)?;
-            if input.len() > 8 * 1024 * 1024 { return Err(ripuh::RipuhError::Validation("registration request too large".into())); }
-            let request: ripuh::app::RegistrationWithEnvironment = serde_json::from_slice(&input).map_err(|_| ripuh::RipuhError::Validation("invalid registration request".into()))?;
+            std::io::stdin()
+                .take(8 * 1024 * 1024 + 1)
+                .read_to_end(&mut input)?;
+            if input.len() > 8 * 1024 * 1024 {
+                return Err(ripuh::RipuhError::Validation(
+                    "registration request too large".into(),
+                ));
+            }
+            let request: ripuh::app::RegistrationWithEnvironment = serde_json::from_slice(&input)
+                .map_err(|_| {
+                ripuh::RipuhError::Validation("invalid registration request".into())
+            })?;
             operations.install_app_with_environment(request.config, Some(&request.environment))
         }
         AppCommand::Remove { app } => operations.remove_app(&AppName::parse(app)?),
@@ -260,10 +279,18 @@ fn run_deployment<R: ripuh::util::command::CommandRunner>(
             println!("{}", operations.rollback(&app, release.as_ref())?);
             Ok(())
         }
-        DeploymentCommand::SetVersion { app, release, restart_now } => {
-            operations.set_version(&AppName::parse(app)?, &ReleaseId::parse(release)?, restart_now)
+        DeploymentCommand::SetVersion {
+            app,
+            release,
+            restart_now,
+        } => operations.set_version(
+            &AppName::parse(app)?,
+            &ReleaseId::parse(release)?,
+            restart_now,
+        ),
+        DeploymentCommand::ReportVersions { app, list } => {
+            operations.report_versions(&AppName::parse(app)?, list)
         }
-        DeploymentCommand::ReportVersions { app, list } => operations.report_versions(&AppName::parse(app)?, list),
         DeploymentCommand::Prune { app } => {
             for release in operations.prune(&AppName::parse(app)?)? {
                 println!("{release}");

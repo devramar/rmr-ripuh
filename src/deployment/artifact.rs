@@ -213,8 +213,11 @@ pub fn inspect_artifact_for_runtime(
     })?;
     validate_manifest(&manifest, expected_name, runtime)?;
     Ok(InspectedArtifact {
-        name: expected_name.clone(), manifest, checksum: actual_checksum,
-        uncompressed_bytes: scan.total, members: scan.members,
+        name: expected_name.clone(),
+        manifest,
+        checksum: actual_checksum,
+        uncompressed_bytes: scan.total,
+        members: scan.members,
     })
 }
 
@@ -229,7 +232,9 @@ pub(crate) struct ArchiveScan {
 
 pub(crate) fn bounded_tar(path: &Path) -> Result<tar::Archive<io::Take<MultiGzDecoder<File>>>> {
     let file = File::open(path).map_err(|error| io_error(path, error))?;
-    Ok(tar::Archive::new(MultiGzDecoder::new(file).take(MAX_TAR_STREAM_BYTES + 1)))
+    Ok(tar::Archive::new(
+        MultiGzDecoder::new(file).take(MAX_TAR_STREAM_BYTES + 1),
+    ))
 }
 
 /// Consume padding and verify the gzip trailer, including when tar stops at a zero header.
@@ -237,13 +242,19 @@ pub(crate) fn finish_tar(mut reader: io::Take<MultiGzDecoder<File>>) -> Result<(
     let mut buffer = [0_u8; 64 * 1024];
     loop {
         let count = reader.read(&mut buffer)?;
-        if count == 0 { break; }
+        if count == 0 {
+            break;
+        }
         if buffer[..count].iter().any(|&byte| byte != 0) {
-            return Err(RipuhError::Validation("unexpected data after tar end marker".into()));
+            return Err(RipuhError::Validation(
+                "unexpected data after tar end marker".into(),
+            ));
         }
     }
     if reader.limit() == 0 {
-        return Err(RipuhError::Validation("artifact exceeds decompressed tar stream limit".into()));
+        return Err(RipuhError::Validation(
+            "artifact exceeds decompressed tar stream limit".into(),
+        ));
     }
     Ok(())
 }
@@ -254,23 +265,39 @@ pub(crate) fn preparation_path(bytes: &[u8], directory: bool) -> Result<Option<S
     let text = std::str::from_utf8(bytes)
         .map_err(|_| RipuhError::Validation("upload archive paths must be UTF-8".into()))?;
     let mut text = text;
-    while let Some(rest) = text.strip_prefix("./") { text = rest; }
+    while let Some(rest) = text.strip_prefix("./") {
+        text = rest;
+    }
     if directory && (text == "." || (text.is_empty() && !bytes.is_empty())) {
         return Ok(None);
     }
-    if directory { text = text.strip_suffix('/').unwrap_or(text); }
-    if text.len() > 2048 || text.split('/').count() > 64 {
-        return Err(RipuhError::Validation("upload path exceeds supported depth or length".into()));
+    if directory {
+        text = text.strip_suffix('/').unwrap_or(text);
     }
-    if text.is_empty() || text.contains(['\\', ':']) || text.chars().any(char::is_control)
-        || text.split('/').any(|part| part.is_empty() || part == "." || part == "..")
+    if text.len() > 2048 || text.split('/').count() > 64 {
+        return Err(RipuhError::Validation(
+            "upload path exceeds supported depth or length".into(),
+        ));
+    }
+    if text.is_empty()
+        || text.contains(['\\', ':'])
+        || text.chars().any(char::is_control)
+        || text
+            .split('/')
+            .any(|part| part.is_empty() || part == "." || part == "..")
     {
-        return Err(RipuhError::Validation(format!("unsafe archive member path '{text}'")));
+        return Err(RipuhError::Validation(format!(
+            "unsafe archive member path '{text}'"
+        )));
     }
     Ok(Some(text.to_owned()))
 }
 
-pub(crate) fn scan_archive(path: &Path, runtime: Option<&str>, preparation: bool) -> Result<ArchiveScan> {
+pub(crate) fn scan_archive(
+    path: &Path,
+    runtime: Option<&str>,
+    preparation: bool,
+) -> Result<ArchiveScan> {
     let mut archive = bounded_tar(path)?;
     let mut members = 0_usize;
     let mut total = 0_u64;
@@ -282,20 +309,26 @@ pub(crate) fn scan_archive(path: &Path, runtime: Option<&str>, preparation: bool
         let mut entry = item.map_err(RipuhError::PlainIo)?;
         members += 1;
         if members > MAX_ARCHIVE_MEMBERS {
-            return Err(RipuhError::Validation("artifact contains too many archive members".into()));
+            return Err(RipuhError::Validation(
+                "artifact contains too many archive members".into(),
+            ));
         }
         let kind = entry.header().entry_type().as_byte();
         let directory = kind == b'5';
         let raw = entry.path_bytes();
         if raw.len() > 2048 {
-            return Err(RipuhError::Validation("artifact path exceeds supported length".into()));
+            return Err(RipuhError::Validation(
+                "artifact path exceeds supported length".into(),
+            ));
         }
         let member_path = if preparation {
             match preparation_path(&raw, directory)? {
                 Some(name) => std::path::PathBuf::from(name),
                 None => {
                     if root_seen || entry.size() != 0 {
-                        return Err(RipuhError::Validation("invalid or duplicate archive root directory".into()));
+                        return Err(RipuhError::Validation(
+                            "invalid or duplicate archive root directory".into(),
+                        ));
                     }
                     root_seen = true;
                     continue;
@@ -311,34 +344,60 @@ pub(crate) fn scan_archive(path: &Path, runtime: Option<&str>, preparation: bool
         };
         validate_entry_type(kind, &member_path)?;
         if member_path.components().count() > 64 {
-            return Err(RipuhError::Validation("artifact path exceeds supported depth or length".into()));
+            return Err(RipuhError::Validation(
+                "artifact path exceeds supported depth or length".into(),
+            ));
         }
         if tree.insert(member_path.clone(), directory).is_some() {
-            return Err(RipuhError::Validation(format!("artifact contains duplicate member '{}'", member_path.display())));
+            return Err(RipuhError::Validation(format!(
+                "artifact contains duplicate member '{}'",
+                member_path.display()
+            )));
         }
         let size = entry.size();
         if directory && size != 0 {
-            return Err(RipuhError::Validation("artifact directory contains data".into()));
+            return Err(RipuhError::Validation(
+                "artifact directory contains data".into(),
+            ));
         }
-        total = total.checked_add(size).ok_or_else(|| RipuhError::Validation("artifact uncompressed size overflow".into()))?;
+        total = total
+            .checked_add(size)
+            .ok_or_else(|| RipuhError::Validation("artifact uncompressed size overflow".into()))?;
         if total > MAX_UNCOMPRESSED_BYTES {
-            return Err(RipuhError::Validation("artifact exceeds uncompressed size limit".into()));
+            return Err(RipuhError::Validation(
+                "artifact exceeds uncompressed size limit".into(),
+            ));
         }
         if member_path == Path::new("artifact.json") {
-            manifest = Some(read_manifest_entry(&mut entry, kind, size, manifest.is_some())?);
+            manifest = Some(read_manifest_entry(
+                &mut entry,
+                kind,
+                size,
+                manifest.is_some(),
+            )?);
         } else if io::copy(&mut entry, &mut io::sink())? != size {
             return Err(RipuhError::Validation("truncated archive member".into()));
         }
     }
     for member in tree.keys() {
-        for parent in member.ancestors().skip(1).filter(|p| !p.as_os_str().is_empty()) {
+        for parent in member
+            .ancestors()
+            .skip(1)
+            .filter(|p| !p.as_os_str().is_empty())
+        {
             if tree.get(parent) == Some(&false) {
-                return Err(RipuhError::Validation("artifact file/directory collision".into()));
+                return Err(RipuhError::Validation(
+                    "artifact file/directory collision".into(),
+                ));
             }
         }
     }
     finish_tar(archive.into_inner())?;
-    Ok(ArchiveScan { manifest, total, members })
+    Ok(ArchiveScan {
+        manifest,
+        total,
+        members,
+    })
 }
 
 fn validate_entry_type(kind: u8, path: &Path) -> Result<()> {
@@ -454,7 +513,11 @@ fn create_release_directories(root: &Path, directory: &Path) -> Result<()> {
     Ok(())
 }
 
-fn validate_manifest(manifest: &ArtifactManifest, expected: &ArtifactName, runtime: &str) -> Result<()> {
+fn validate_manifest(
+    manifest: &ArtifactManifest,
+    expected: &ArtifactName,
+    runtime: &str,
+) -> Result<()> {
     if manifest.schema != 1 {
         return Err(RipuhError::Validation(format!(
             "unsupported artifact schema {}",

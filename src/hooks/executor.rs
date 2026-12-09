@@ -91,7 +91,11 @@ impl<'a, R: CommandRunner> HookDispatcher<'a, R> {
 
     pub fn test(&self, id: &HookId) -> Result<()> {
         let hook = self.registry.load(id)?;
-        if matches!(hook.event.as_str(), "health.passed" | "health.failed") { return Err(RipuhError::Validation("application health hooks are retired".into())); }
+        if matches!(hook.event.as_str(), "health.passed" | "health.failed") {
+            return Err(RipuhError::Validation(
+                "application health hooks are retired".into(),
+            ));
+        }
         self.execute(
             &hook,
             "hook.test",

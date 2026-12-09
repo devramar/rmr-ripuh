@@ -14,26 +14,56 @@ pub enum ApplicationRequest {
     Restart,
     Enable,
     Disable,
-    Logs { follow: bool, lines: Option<u32>, since: Option<String> },
+    Logs {
+        follow: bool,
+        lines: Option<u32>,
+        since: Option<String>,
+    },
     Config,
     Validate,
     VersionList,
     VersionCurrent,
-    VersionSet { release: ReleaseId, restart_now: bool },
+    VersionSet {
+        release: ReleaseId,
+        restart_now: bool,
+    },
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum AdminRequest {
     Doctor,
     List,
-    Template { app: AppName },
-    Remove { app: AppName },
-    Application { app: AppName, operation: ApplicationRequest },
+    Template {
+        app: AppName,
+    },
+    Remove {
+        app: AppName,
+    },
+    Application {
+        app: AppName,
+        operation: ApplicationRequest,
+    },
 }
 
 impl AdminRequest {
     pub(super) fn needs_elevation(&self) -> bool {
-        matches!(self, Self::Doctor | Self::Remove { .. } | Self::Application { operation: ApplicationRequest::Start | ApplicationRequest::Stop | ApplicationRequest::Restart | ApplicationRequest::Enable | ApplicationRequest::Disable | ApplicationRequest::Logs { .. } | ApplicationRequest::VersionList | ApplicationRequest::VersionCurrent | ApplicationRequest::VersionSet { .. }, .. })
+        matches!(
+            self,
+            Self::Doctor
+                | Self::Remove { .. }
+                | Self::Application {
+                    operation: ApplicationRequest::Start
+                        | ApplicationRequest::Stop
+                        | ApplicationRequest::Restart
+                        | ApplicationRequest::Enable
+                        | ApplicationRequest::Disable
+                        | ApplicationRequest::Logs { .. }
+                        | ApplicationRequest::VersionList
+                        | ApplicationRequest::VersionCurrent
+                        | ApplicationRequest::VersionSet { .. },
+                    ..
+                }
+        )
     }
 
     pub(super) fn can_capture(&self) -> bool {
@@ -48,29 +78,50 @@ impl AdminRequest {
             Self::Remove { app } => vec!["remove".into(), app.to_string()],
             Self::Application { app, operation } => {
                 let mut args = vec![app.to_string()];
-                args.push(match operation {
-                    ApplicationRequest::Status => "status",
-                    ApplicationRequest::Start => "start",
-                    ApplicationRequest::Stop => "stop",
-                    ApplicationRequest::Restart => "restart",
-                    ApplicationRequest::Enable => "enable",
-                    ApplicationRequest::Disable => "disable",
-                    ApplicationRequest::Logs { .. } => "logs",
-                    ApplicationRequest::Config => "config",
-                    ApplicationRequest::Validate => "validate",
-                    ApplicationRequest::VersionList | ApplicationRequest::VersionCurrent | ApplicationRequest::VersionSet { .. } => "version",
-                }.to_owned());
-                if let ApplicationRequest::Logs { follow, lines, since } = operation {
-                    if *follow { args.push("--follow".to_owned()); }
-                    if let Some(lines) = lines { args.extend(["--lines".to_owned(), lines.to_string()]); }
-                    if let Some(since) = since { args.push(format!("--since={since}")); }
+                args.push(
+                    match operation {
+                        ApplicationRequest::Status => "status",
+                        ApplicationRequest::Start => "start",
+                        ApplicationRequest::Stop => "stop",
+                        ApplicationRequest::Restart => "restart",
+                        ApplicationRequest::Enable => "enable",
+                        ApplicationRequest::Disable => "disable",
+                        ApplicationRequest::Logs { .. } => "logs",
+                        ApplicationRequest::Config => "config",
+                        ApplicationRequest::Validate => "validate",
+                        ApplicationRequest::VersionList
+                        | ApplicationRequest::VersionCurrent
+                        | ApplicationRequest::VersionSet { .. } => "version",
+                    }
+                    .to_owned(),
+                );
+                if let ApplicationRequest::Logs {
+                    follow,
+                    lines,
+                    since,
+                } = operation
+                {
+                    if *follow {
+                        args.push("--follow".to_owned());
+                    }
+                    if let Some(lines) = lines {
+                        args.extend(["--lines".to_owned(), lines.to_string()]);
+                    }
+                    if let Some(since) = since {
+                        args.push(format!("--since={since}"));
+                    }
                 }
                 match operation {
                     ApplicationRequest::VersionList => args.push("list".into()),
                     ApplicationRequest::VersionCurrent => args.push("current".into()),
-                    ApplicationRequest::VersionSet { release, restart_now } => {
+                    ApplicationRequest::VersionSet {
+                        release,
+                        restart_now,
+                    } => {
                         args.extend(["set".into(), release.to_string()]);
-                        if *restart_now { args.push("--restart-now".into()); }
+                        if *restart_now {
+                            args.push("--restart-now".into());
+                        }
                     }
                     _ => {}
                 }
@@ -80,15 +131,27 @@ impl AdminRequest {
     }
 
     pub(super) fn command(&self, interactive: bool) -> Result<String> {
-        if let Self::Application { app, .. } | Self::Template { app } | Self::Remove { app } = self {
+        if let Self::Application { app, .. } | Self::Template { app } | Self::Remove { app } = self
+        {
             validate_app_scope(app)?;
         }
-        if let Self::Application { operation: ApplicationRequest::Logs { since: Some(since), .. }, .. } = self {
+        if let Self::Application {
+            operation:
+                ApplicationRequest::Logs {
+                    since: Some(since), ..
+                },
+            ..
+        } = self
+        {
             if since.is_empty() || since.len() > 256 || since.chars().any(char::is_control) {
                 return Err(RipuhError::Validation("--since must be a nonempty timestamp or relative time (at most 256 bytes, no control characters)".to_owned()));
             }
         }
-        Ok(linux_command(&self.arguments(), self.needs_elevation(), interactive))
+        Ok(linux_command(
+            &self.arguments(),
+            self.needs_elevation(),
+            interactive,
+        ))
     }
 }
 
@@ -99,7 +162,10 @@ pub fn validate_app_scope(app: &AppName) -> Result<()> {
 
 pub(super) fn require_linux(platform: HostPlatform) -> Result<()> {
     if platform == HostPlatform::Windows {
-        return Err(RipuhError::UnsupportedPlatform("remote Windows administration awaits W6 SSH integration; use the native server CLI".to_owned()));
+        return Err(RipuhError::UnsupportedPlatform(
+            "remote Windows administration awaits W6 SSH integration; use the native server CLI"
+                .to_owned(),
+        ));
     }
     Ok(())
 }
@@ -111,7 +177,11 @@ pub(super) fn quote(value: &str) -> String {
 }
 
 pub(super) fn linux_command(args: &[String], elevate: bool, interactive: bool) -> String {
-    let argv = args.iter().map(|arg| quote(arg)).collect::<Vec<_>>().join(" ");
+    let argv = args
+        .iter()
+        .map(|arg| quote(arg))
+        .collect::<Vec<_>>()
+        .join(" ");
     if elevate {
         // Preflight distinguishes sudo denial from a server CLI error. The fixed
         // server binary still owns all semantic validation and privileged actions.
@@ -128,18 +198,28 @@ pub(super) fn check_transport(output: &CommandOutput) -> Result<()> {
     if output.code == Some(255) {
         let stderr = output.stderr_string();
         let message = if stderr.contains("Permission denied")
-            && (stderr.contains("publickey") || stderr.contains("password") || stderr.contains("keyboard-interactive"))
+            && (stderr.contains("publickey")
+                || stderr.contains("password")
+                || stderr.contains("keyboard-interactive"))
         {
             "Authentication failed"
-        } else if stderr.contains("Host key verification failed") || stderr.contains("REMOTE HOST IDENTIFICATION HAS CHANGED") {
+        } else if stderr.contains("Host key verification failed")
+            || stderr.contains("REMOTE HOST IDENTIFICATION HAS CHANGED")
+        {
             "SSH host-key verification failed"
         } else {
             "Administrator SSH connection failed"
         };
-        return Err(RipuhError::RemoteAdministration { code: 255, message: message.to_owned() });
+        return Err(RipuhError::RemoteAdministration {
+            code: 255,
+            message: message.to_owned(),
+        });
     }
     if output.code.is_none() {
-        return Err(RipuhError::RemoteAdministration { code: 130, message: "Remote operation interrupted".to_owned() });
+        return Err(RipuhError::RemoteAdministration {
+            code: 130,
+            message: "Remote operation interrupted".to_owned(),
+        });
     }
     Ok(())
 }
@@ -148,8 +228,14 @@ pub(super) fn check_output(output: CommandOutput) -> Result<CommandOutput> {
     check_transport(&output)?;
     match output.code {
         Some(0) => Ok(output),
-        Some(77) => Err(RipuhError::RemoteAdministration { code: 77, message: "Administrator elevation failed (sudo)".to_owned() }),
-        Some(code) => Err(RipuhError::RemoteAdministration { code, message: format!("Remote operation failed (exit {code})") }),
+        Some(77) => Err(RipuhError::RemoteAdministration {
+            code: 77,
+            message: "Administrator elevation failed (sudo)".to_owned(),
+        }),
+        Some(code) => Err(RipuhError::RemoteAdministration {
+            code,
+            message: format!("Remote operation failed (exit {code})"),
+        }),
         None => unreachable!("transport check handles interrupted processes"),
     }
 }

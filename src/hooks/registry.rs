@@ -40,7 +40,9 @@ impl HookRegistry {
         script: &[u8],
     ) -> Result<HookConfig> {
         if matches!(event.as_str(), "health.passed" | "health.failed") {
-            return Err(RipuhError::Validation("application health hooks are retired".into()));
+            return Err(RipuhError::Validation(
+                "application health hooks are retired".into(),
+            ));
         }
         if script.is_empty() || script.len() > 1024 * 1024 {
             return Err(RipuhError::Validation(
@@ -97,7 +99,9 @@ impl HookRegistry {
         let raw: RawHookConfig = toml::from_str(&text)?;
         let config = HookConfig::validate(raw)?;
         if matches!(config.event.as_str(), "health.passed" | "health.failed") {
-            eprintln!("warning: hook {id} subscribes to a retired health event; remove it or replace it with a non-health hook");
+            eprintln!(
+                "warning: hook {id} subscribes to a retired health event; remove it or replace it with a non-health hook"
+            );
         }
         if &config.id != id {
             return Err(RipuhError::Validation(format!(
@@ -159,7 +163,11 @@ impl HookRegistry {
 
     pub fn set_enabled(&self, id: &HookId, enabled: bool) -> Result<HookConfig> {
         let mut config = self.load(id)?;
-        if enabled && matches!(config.event.as_str(), "health.passed" | "health.failed") { return Err(RipuhError::Validation("application health hooks are retired".into())); }
+        if enabled && matches!(config.event.as_str(), "health.passed" | "health.failed") {
+            return Err(RipuhError::Validation(
+                "application health hooks are retired".into(),
+            ));
+        }
         config.enabled = enabled;
         let text = toml::to_string_pretty(&config.to_raw())?;
         write_atomic(&self.config_path(id), text.as_bytes(), 0o644)?;

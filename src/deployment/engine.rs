@@ -97,7 +97,9 @@ pub struct HealthResult {
 /// Historical injectable transaction-test seam. Production uses AssumeHealthy;
 /// this is not an application monitoring or endpoint-check feature.
 pub trait HealthChecker {
-    fn enabled(&self) -> bool { true }
+    fn enabled(&self) -> bool {
+        true
+    }
     fn check(&self, app: &AppConfig) -> Result<HealthResult>;
 }
 
@@ -105,11 +107,14 @@ pub trait HealthChecker {
 pub struct AssumeHealthy;
 
 impl HealthChecker for AssumeHealthy {
-    fn enabled(&self) -> bool { false }
+    fn enabled(&self) -> bool {
+        false
+    }
     fn check(&self, _app: &AppConfig) -> Result<HealthResult> {
         Ok(HealthResult {
             healthy: true,
-            message: "native activation transaction completed; application correctness not checked".to_owned(),
+            message: "native activation transaction completed; application correctness not checked"
+                .to_owned(),
         })
     }
 }
@@ -163,7 +168,8 @@ where
         let _lock = FileLock::acquire(self.app_lock_path(app_name))?;
         let app = self.registry.load(app_name)?;
         let selected = ReleaseStore::current_release(&app)?;
-        let previous_release = SelectionPins::recovery_target(&app, self.services, selected.as_ref())?;
+        let previous_release =
+            SelectionPins::recovery_target(&app, self.services, selected.as_ref())?;
         let context = DeploymentContext {
             deployment_id: Uuid::new_v4(),
             app: app_name.clone(),
@@ -313,7 +319,9 @@ where
         context: &DeploymentContext,
         history: &DeploymentHistory,
     ) -> Result<HealthResult> {
-        if !self.health.enabled() { return self.health.check(app); }
+        if !self.health.enabled() {
+            return self.health.check(app);
+        }
         self.phase(history, DeploymentPhase::HealthChecking, context, None);
         let health = match self.health.check(app) {
             Ok(result) => result,
@@ -500,7 +508,10 @@ where
             degraded: false,
             message: Some(original.to_string()),
         };
-        if AppStateStore::new(self.paths.clone()).save(&app.name, &state).is_ok() {
+        if AppStateStore::new(self.paths.clone())
+            .save(&app.name, &state)
+            .is_ok()
+        {
             let _ = SelectionPins::clear(app);
         }
 
@@ -564,22 +575,33 @@ where
         let current = ReleaseStore::current_release(&app)?;
         let target = self.resolve_rollback_target(&app, app_name, current.as_ref(), target)?;
         if current.as_ref() == Some(&target) {
-            return Err(RipuhError::Validation(format!("release '{target}' is already current")));
+            return Err(RipuhError::Validation(format!(
+                "release '{target}' is already current"
+            )));
         }
         self.activate_existing(&app, current, target, true)
     }
 
     /// Select an installed release without touching the running process, or reuse
     /// the native activation/recovery transaction for an immediate restart.
-    pub fn set_version(&self, app_name: &AppName, target: &ReleaseId, restart_now: bool) -> Result<()> {
+    pub fn set_version(
+        &self,
+        app_name: &AppName,
+        target: &ReleaseId,
+        restart_now: bool,
+    ) -> Result<()> {
         let _lock = FileLock::acquire(self.app_lock_path(app_name))?;
         let app = self.registry.load(app_name)?;
         let current = ReleaseStore::current_release(&app)?;
         if restart_now {
-            return self.activate_existing(&app, current, target.clone(), false).map(|_| ());
+            return self
+                .activate_existing(&app, current, target.clone(), false)
+                .map(|_| ());
         }
         self.validate_installed(&app, target)?;
-        if current.as_ref() == Some(target) { return Ok(()); }
+        if current.as_ref() == Some(target) {
+            return Ok(());
+        }
         let store = AppStateStore::new(self.paths.clone());
         let mut state = store.load(app_name)?;
         SelectionPins::before_selection(&app, self.services, target)?;
@@ -593,10 +615,14 @@ where
             };
             return match restore {
                 Ok(()) => Err(error),
-                Err(restore) => Err(RipuhError::Message(format!("selection state update failed: {error}; marker restoration failed: {restore}"))),
+                Err(restore) => Err(RipuhError::Message(format!(
+                    "selection state update failed: {error}; marker restoration failed: {restore}"
+                ))),
             };
         }
-        let _ = self.history().append(Uuid::new_v4(), app_name, target, "version_selected", None);
+        let _ = self
+            .history()
+            .append(Uuid::new_v4(), app_name, target, "version_selected", None);
         Ok(())
     }
 
@@ -605,12 +631,20 @@ where
         let executable = directory.join(&app.entrypoint);
         super::activation::check_ordinary(&executable)?;
         if !executable.is_file() {
-            return Err(RipuhError::Validation(format!("release '{target}' has no configured entrypoint")));
+            return Err(RipuhError::Validation(format!(
+                "release '{target}' has no configured entrypoint"
+            )));
         }
         ensure_executable(&executable)
     }
 
-    fn activate_existing(&self, app: &AppConfig, current: Option<ReleaseId>, target: ReleaseId, legacy: bool) -> Result<ReleaseId> {
+    fn activate_existing(
+        &self,
+        app: &AppConfig,
+        current: Option<ReleaseId>,
+        target: ReleaseId,
+        legacy: bool,
+    ) -> Result<ReleaseId> {
         self.validate_installed(app, &target)?;
         let app_name = &app.name;
         let current = SelectionPins::recovery_target(app, self.services, current.as_ref())?;
@@ -624,18 +658,20 @@ where
             artifact: None,
         };
         let history = self.history();
-        let requested = if legacy { "manual rollback requested" } else { "manual version activation requested" };
+        let requested = if legacy {
+            "manual rollback requested"
+        } else {
+            "manual version activation requested"
+        };
         self.phase(
             &history,
             DeploymentPhase::RollingBack,
             &context,
             Some(requested),
         );
-        let _ = self.events.observe(
-            "rollback.started",
-            &context,
-            Some(requested),
-        );
+        let _ = self
+            .events
+            .observe("rollback.started", &context, Some(requested));
 
         SelectionPins::before_selection(app, self.services, &target)?;
         ReleaseStore::activate(app, &target)?;
@@ -671,14 +707,27 @@ where
             );
         }
         if self.health.enabled() {
-            let _ = self.events.observe("health.passed", &context, Some(&health.message));
+            let _ = self
+                .events
+                .observe("health.passed", &context, Some(&health.message));
         }
 
         let state = AppRuntimeState {
             last_deployment_id: None,
             current_release: Some(target.to_string()),
-            previous_release: if current.as_ref() == Some(&target) { previous } else { current.as_ref().map(ToString::to_string) },
-            last_deployment_status: Some(if legacy { "manual_rollback" } else { "manual_activation" }.to_owned()),
+            previous_release: if current.as_ref() == Some(&target) {
+                previous
+            } else {
+                current.as_ref().map(ToString::to_string)
+            },
+            last_deployment_status: Some(
+                if legacy {
+                    "manual_rollback"
+                } else {
+                    "manual_activation"
+                }
+                .to_owned(),
+            ),
             last_deployment_unix_time: Some(AppStateStore::now()),
             degraded: false,
             message: Some(health.message),
@@ -694,18 +743,20 @@ where
             );
         }
 
-        let succeeded = if legacy { "manual rollback succeeded" } else { "manual version activation succeeded" };
+        let succeeded = if legacy {
+            "manual rollback succeeded"
+        } else {
+            "manual version activation succeeded"
+        };
         self.phase(
             &history,
             DeploymentPhase::RolledBack,
             &context,
             Some(succeeded),
         );
-        let _ = self.events.observe(
-            "rollback.succeeded",
-            &context,
-            Some(succeeded),
-        );
+        let _ = self
+            .events
+            .observe("rollback.succeeded", &context, Some(succeeded));
         let _ = SelectionPins::clear(app);
         Ok(target)
     }

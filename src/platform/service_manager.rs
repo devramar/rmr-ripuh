@@ -35,10 +35,18 @@ pub struct LogOptions {
 pub trait ServiceManager {
     fn status(&self, app: &AppConfig) -> Result<ServiceStatus>;
     /// Native per-invocation identity where available; not used for privilege decisions.
-    fn invocation_id(&self, _app: &AppConfig) -> Result<Option<String>> { Ok(None) }
+    fn invocation_id(&self, _app: &AppConfig) -> Result<Option<String>> {
+        Ok(None)
+    }
     /// Capture identity of an invocation already in the selected release, before
     /// a deferred marker change. Unsupported platforms report no observation.
-    fn observe_selected_invocation(&self, _app: &AppConfig, _selected: &crate::deployment::ReleaseId) -> Result<Option<String>> { Ok(None) }
+    fn observe_selected_invocation(
+        &self,
+        _app: &AppConfig,
+        _selected: &crate::deployment::ReleaseId,
+    ) -> Result<Option<String>> {
+        Ok(None)
+    }
     fn start(&self, app: &AppConfig) -> Result<()>;
     fn stop(&self, app: &AppConfig) -> Result<()>;
     fn restart(&self, app: &AppConfig) -> Result<()>;
@@ -109,24 +117,43 @@ impl<R: CommandRunner> ServiceManager for SystemdServiceManager<'_, R> {
 
     fn invocation_id(&self, app: &AppConfig) -> Result<Option<String>> {
         let service = app.service_name();
-        let spec = CommandSpec::new("systemctl").args(["show", service.as_str(), "--property=InvocationID", "--value", "--no-pager"]);
+        let spec = CommandSpec::new("systemctl").args([
+            "show",
+            service.as_str(),
+            "--property=InvocationID",
+            "--value",
+            "--no-pager",
+        ]);
         let output = self.runner.run(&spec)?.ensure_success(&spec)?;
         let value = output.stdout_string();
-        Ok((value.len() == 32 && value.bytes().all(|b| b.is_ascii_hexdigit()) && value.bytes().any(|b| b != b'0')).then_some(value))
+        Ok((value.len() == 32
+            && value.bytes().all(|b| b.is_ascii_hexdigit())
+            && value.bytes().any(|b| b != b'0'))
+        .then_some(value))
     }
 
     #[cfg(target_os = "linux")]
-    fn observe_selected_invocation(&self, app: &AppConfig, selected: &crate::deployment::ReleaseId) -> Result<Option<String>> {
-        let Some(invocation) = self.invocation_id(app)? else { return Ok(None); };
+    fn observe_selected_invocation(
+        &self,
+        app: &AppConfig,
+        selected: &crate::deployment::ReleaseId,
+    ) -> Result<Option<String>> {
+        let Some(invocation) = self.invocation_id(app)? else {
+            return Ok(None);
+        };
         let status = self.status(app)?;
-        let Some(pid) = status.main_pid.filter(|_| status.active_state == "active") else { return Ok(None); };
+        let Some(pid) = status.main_pid.filter(|_| status.active_state == "active") else {
+            return Ok(None);
+        };
         // Type=simple may report active before the launcher has resolved the
         // marker. Only infer an old invocation if it was already in the release.
         let expected = crate::deployment::ReleaseStore::release_path(app, selected);
         if std::fs::read_link(format!("/proc/{pid}/cwd")).ok().as_ref() != Some(&expected) {
             return Ok(None);
         }
-        if self.invocation_id(app)?.as_ref() != Some(&invocation) { return Ok(None); }
+        if self.invocation_id(app)?.as_ref() != Some(&invocation) {
+            return Ok(None);
+        }
         Ok(Some(invocation))
     }
 

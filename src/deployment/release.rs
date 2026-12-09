@@ -134,8 +134,9 @@ impl ReleaseStore {
         let mut removed = Vec::new();
 
         for release in releases.drain(..) {
-            let protected =
-                current.as_ref() == Some(&release.id) || additionally_protect == Some(&release.id) || pins.protects(&release.id);
+            let protected = current.as_ref() == Some(&release.id)
+                || additionally_protect == Some(&release.id)
+                || pins.protects(&release.id);
             if protected {
                 continue;
             }

@@ -208,7 +208,10 @@ fn installed_release_id_cannot_be_deployed_twice() {
     let digest = sha256_file(&archive).unwrap();
     engine.deploy(&name.app, &name, &archive, &digest).unwrap();
     assert!(engine.deploy(&name.app, &name, &archive, &digest).is_err());
-    assert_eq!(ReleaseStore::current_release(&config).unwrap(), Some(name.release));
+    assert_eq!(
+        ReleaseStore::current_release(&config).unwrap(),
+        Some(name.release)
+    );
     assert_eq!(services.actions.lock().unwrap().as_slice(), &["restart"]);
 }
 
@@ -362,7 +365,6 @@ fn state_write_failure_after_activation_restores_previous_release() {
         &["restart", "restart", "restart"]
     );
 }
-
 
 #[test]
 fn extracted_releases_do_not_depend_on_global_staging() {

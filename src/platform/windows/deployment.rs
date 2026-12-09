@@ -5,7 +5,7 @@ use crate::app::{AppName, AppRegistry};
 use crate::config::RipuhPaths;
 use crate::deployment::artifact::MAX_ARCHIVE_BYTES;
 use crate::deployment::{
-    ArtifactName, DeploymentEngine, AssumeHealthy, NoopDeploymentEvents, ReleaseId, activation,
+    ArtifactName, AssumeHealthy, DeploymentEngine, NoopDeploymentEvents, ReleaseId, activation,
     parse_checksum,
 };
 use crate::error::{Result, RipuhError};
@@ -101,8 +101,7 @@ pub fn deploy(
     result
 }
 
-type Engine<'a> =
-    DeploymentEngine<'a, WindowsServiceManager, AssumeHealthy, NoopDeploymentEvents>;
+type Engine<'a> = DeploymentEngine<'a, WindowsServiceManager, AssumeHealthy, NoopDeploymentEvents>;
 
 fn with_engine<T>(
     paths: &RipuhPaths,
@@ -132,8 +131,15 @@ pub fn rollback(paths: &RipuhPaths, app: &AppName, release: Option<&ReleaseId>) 
     })
 }
 
-pub fn set_version(paths: &RipuhPaths, app: &AppName, release: &ReleaseId, restart_now: bool) -> Result<()> {
-    with_engine(paths, app, |engine| engine.set_version(app, release, restart_now))
+pub fn set_version(
+    paths: &RipuhPaths,
+    app: &AppName,
+    release: &ReleaseId,
+    restart_now: bool,
+) -> Result<()> {
+    with_engine(paths, app, |engine| {
+        engine.set_version(app, release, restart_now)
+    })
 }
 
 pub fn prune(paths: &RipuhPaths, app: &AppName) -> Result<()> {

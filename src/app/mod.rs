@@ -6,7 +6,10 @@ mod registry;
 pub mod runtime;
 mod unit;
 
-pub use config::{AppConfig, AppName, HealthConfig, RawAppConfig, RegistrationWithEnvironment, ServiceUser, ValidationPolicy, validate_environment_input};
+pub use config::{
+    AppConfig, AppName, HealthConfig, RawAppConfig, RegistrationWithEnvironment, ServiceUser,
+    ValidationPolicy, validate_environment_input,
+};
 pub use manager::{AppManager, AppStatus};
 pub use registry::AppRegistry;
 pub use unit::{SystemdUnitRenderer, SystemdUnitStore};

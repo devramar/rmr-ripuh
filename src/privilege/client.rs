@@ -36,14 +36,30 @@ impl<'a, R: CommandRunner> PrivilegedClient<'a, R> {
 
     pub fn configure_app(&self, config: &RawAppConfig) -> Result<()> {
         let text = toml::to_string_pretty(config)?;
-        self.run_privileged(["app", "configure"], Some(CommandInput::Bytes(text.into_bytes())), true)?;
+        self.run_privileged(
+            ["app", "configure"],
+            Some(CommandInput::Bytes(text.into_bytes())),
+            true,
+        )?;
         Ok(())
     }
 
-    pub fn install_app_with_environment(&self, config: &RawAppConfig, environment: String) -> Result<()> {
-        let payload = crate::app::RegistrationWithEnvironment { config: config.clone(), environment };
-        let bytes = serde_json::to_vec(&payload).map_err(|_| RipuhError::Message("could not encode registration request".into()))?;
-        self.run_privileged(["app", "install-with-environment"], Some(CommandInput::Bytes(bytes)), true)?;
+    pub fn install_app_with_environment(
+        &self,
+        config: &RawAppConfig,
+        environment: String,
+    ) -> Result<()> {
+        let payload = crate::app::RegistrationWithEnvironment {
+            config: config.clone(),
+            environment,
+        };
+        let bytes = serde_json::to_vec(&payload)
+            .map_err(|_| RipuhError::Message("could not encode registration request".into()))?;
+        self.run_privileged(
+            ["app", "install-with-environment"],
+            Some(CommandInput::Bytes(bytes)),
+            true,
+        )?;
         Ok(())
     }
 
@@ -113,14 +129,18 @@ impl<'a, R: CommandRunner> PrivilegedClient<'a, R> {
 
     pub fn set_version(&self, app: &str, release: &ReleaseId, restart_now: bool) -> Result<()> {
         let mut args = vec!["deployment", "set-version", app, release.as_str()];
-        if restart_now { args.push("--restart-now"); }
+        if restart_now {
+            args.push("--restart-now");
+        }
         self.run_privileged(args, None, true)?;
         Ok(())
     }
 
     pub fn report_versions(&self, app: &str, list: bool) -> Result<()> {
         let mut args = vec!["deployment", "report-versions", app];
-        if list { args.push("--list"); }
+        if list {
+            args.push("--list");
+        }
         self.run_privileged(args, None, true)?;
         Ok(())
     }
@@ -283,7 +303,11 @@ impl<R: CommandRunner> ServiceManager for PrivilegedServiceManager<'_, R> {
         self.direct.invocation_id(app)
     }
 
-    fn observe_selected_invocation(&self, app: &AppConfig, selected: &ReleaseId) -> Result<Option<String>> {
+    fn observe_selected_invocation(
+        &self,
+        app: &AppConfig,
+        selected: &ReleaseId,
+    ) -> Result<Option<String>> {
         self.direct.observe_selected_invocation(app, selected)
     }
 

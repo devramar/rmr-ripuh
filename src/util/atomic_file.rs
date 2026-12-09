@@ -26,8 +26,7 @@ pub fn write_atomic(path: &Path, bytes: &[u8], mode: u32) -> Result<()> {
             use std::os::unix::fs::OpenOptionsExt;
             options.mode(0o600);
         }
-        let mut file = options.open(&temp)
-            .map_err(|e| io_error(&temp, e))?;
+        let mut file = options.open(&temp).map_err(|e| io_error(&temp, e))?;
         file.write_all(bytes).map_err(|e| io_error(&temp, e))?;
         file.sync_all().map_err(|e| io_error(&temp, e))?;
         set_mode(&temp, mode)?;

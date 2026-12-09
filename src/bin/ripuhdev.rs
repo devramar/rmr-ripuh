@@ -6,8 +6,10 @@ use ripuh::app::AppName;
 use ripuh::deploy_keys::DeployIdentityName;
 use ripuh::deployment::ReleaseId;
 use ripuh::dev::{
-    AdminAccess, AdminCredentials, AdminRequest, ApplicationRequest, DevPaths, HostProfile, HostProfileName, InitialAuth, InitOptions, RemoteModules, RipuhDev, UploadMetadata,
-    authorise_admin_key, create_admin_keypair, default_ssh_directory, inspect_bootstrap_package, probe_bootstrap, verify_bootstrap_key, verify_bootstrap_sudo,
+    AdminAccess, AdminCredentials, AdminRequest, ApplicationRequest, DevPaths, HostProfile,
+    HostProfileName, InitOptions, InitialAuth, RemoteModules, RipuhDev, UploadMetadata,
+    authorise_admin_key, create_admin_keypair, default_ssh_directory, inspect_bootstrap_package,
+    probe_bootstrap, verify_bootstrap_key, verify_bootstrap_sudo,
 };
 use ripuh::edge::validate_email;
 use ripuh::util::command::ProcessCommandRunner;
@@ -610,11 +612,19 @@ fn run_bootstrap(
     args: BootstrapArgs,
 ) -> ripuh::Result<()> {
     if args.profile.is_none() {
-        if args.non_interactive || args.admin.admin_user.is_some() || args.admin.admin_identity.is_some()
-            || args.admin.admin_ssh_host.is_some() || args.admin.admin_port.is_some()
-            || args.admin.no_stored_credentials || args.server_package.is_some()
-            || args.nginx || args.auto_tls || args.tls_email.is_some()
-            || args.skip_system_upgrade || args.port != 22 {
+        if args.non_interactive
+            || args.admin.admin_user.is_some()
+            || args.admin.admin_identity.is_some()
+            || args.admin.admin_ssh_host.is_some()
+            || args.admin.admin_port.is_some()
+            || args.admin.no_stored_credentials
+            || args.server_package.is_some()
+            || args.nginx
+            || args.auto_tls
+            || args.tls_email.is_some()
+            || args.skip_system_upgrade
+            || args.port != 22
+        {
             return Err(ripuh::RipuhError::Validation("explicit bootstrap flags require a profile name; run util bootstrap without arguments for the wizard".to_owned()));
         }
         return run_interactive_bootstrap(dev);
@@ -658,7 +668,11 @@ fn prompt_default(label: &str, default: &str) -> ripuh::Result<String> {
         return Err(ripuh::RipuhError::Message("input cancelled".to_owned()));
     }
     let value = line.trim();
-    Ok(if value.is_empty() { default.to_owned() } else { value.to_owned() })
+    Ok(if value.is_empty() {
+        default.to_owned()
+    } else {
+        value.to_owned()
+    })
 }
 
 fn choose(label: &str, default: &str, available: &[&str]) -> ripuh::Result<String> {
@@ -667,13 +681,19 @@ fn choose(label: &str, default: &str, available: &[&str]) -> ripuh::Result<Strin
         if available.contains(&value.as_str()) {
             return Ok(value);
         }
-        println!("That option is unavailable. Select {}.", available.join(" or "));
+        println!(
+            "That option is unavailable. Select {}.",
+            available.join(" or ")
+        );
     }
 }
 
 fn existing_key() -> ripuh::Result<PathBuf> {
-    let path = PathBuf::from(prompt_line("Existing private key path (absolute or relative; no shell expansion)")?);
-    path.canonicalize().map_err(|error| ripuh::error::io_error(path, error))
+    let path = PathBuf::from(prompt_line(
+        "Existing private key path (absolute or relative; no shell expansion)",
+    )?);
+    path.canonicalize()
+        .map_err(|error| ripuh::error::io_error(path, error))
 }
 
 fn public_path(private: &std::path::Path) -> PathBuf {
@@ -692,26 +712,41 @@ fn run_interactive_bootstrap(dev: &RipuhDev<'_, ProcessCommandRunner>) -> ripuh:
     println!("RIPUH Server Bootstrap\n----------------------");
     let name = server_name(prompt_line("Server name")?)?;
     if dev.paths().host_file(&name).exists() {
-        return Err(ripuh::RipuhError::Validation(format!("server profile '{name}' already exists; use explicit bootstrap to reinstall or select a new profile")));
+        return Err(ripuh::RipuhError::Validation(format!(
+            "server profile '{name}' already exists; use explicit bootstrap to reinstall or select a new profile"
+        )));
     }
     let host = prompt_line("Hostname or IP")?;
-    let port = prompt_default("SSH port", "22")?.parse::<u16>().map_err(|_| ripuh::RipuhError::Validation("invalid SSH port".to_owned()))?;
+    let port = prompt_default("SSH port", "22")?
+        .parse::<u16>()
+        .map_err(|_| ripuh::RipuhError::Validation("invalid SSH port".to_owned()))?;
     let user = prompt_line("Administrator username")?;
     let identity = DeployIdentityName::parse(prompt_default("Deployment identity", "default")?)?;
     let mut profile = HostProfile::new(&name, host, port, &identity)?;
-    println!("Initial authentication:\n  1. Username and password\n  2. Existing SSH keypair\n  3. SSH agent");
+    println!(
+        "Initial authentication:\n  1. Username and password\n  2. Existing SSH keypair\n  3. SSH agent"
+    );
     let auth = match choose("Select", "1", &["1", "2", "3"])?.as_str() {
         "1" => InitialAuth::Password,
         "2" => InitialAuth::Key(existing_key()?),
         _ => InitialAuth::Agent,
     };
-    println!("Connecting to {}. Verify the SSH host fingerprint against the server console before accepting it.", profile.host);
+    println!(
+        "Connecting to {}. Verify the SSH host fingerprint against the server console before accepting it.",
+        profile.host
+    );
     let runtime = probe_bootstrap(&runner, &profile, &user, &auth)?;
     profile.platform = Some(ripuh::platform::HostPlatform::Linux);
     profile.runtime = Some(runtime.clone());
     println!("Detected server: Ubuntu ({runtime})");
-    println!("Administrative keypair:\n  1. Generate new credentials\n  2. Use existing credentials");
-    let default = if matches!(&auth, InitialAuth::Key(_)) { "2" } else { "1" };
+    println!(
+        "Administrative keypair:\n  1. Generate new credentials\n  2. Use existing credentials"
+    );
+    let default = if matches!(&auth, InitialAuth::Key(_)) {
+        "2"
+    } else {
+        "1"
+    };
     let generate = choose("Select", default, &["1", "2"])? == "1";
     let mut generation = None;
     let private = if generate {
@@ -719,7 +754,10 @@ fn run_interactive_bootstrap(dev: &RipuhDev<'_, ProcessCommandRunner>) -> ripuh:
         let key_name = prompt_default("Credential name", &default_name)?;
         HostProfileName::parse(key_name.clone())?;
         let default_directory = default_ssh_directory()?;
-        let directory = PathBuf::from(prompt_default("Storage directory", &default_directory.to_string_lossy())?);
+        let directory = PathBuf::from(prompt_default(
+            "Storage directory",
+            &default_directory.to_string_lossy(),
+        )?);
         let private = directory.join(&key_name);
         if private.exists() || public_path(&private).exists() {
             return Err(ripuh::RipuhError::Validation("credential already exists; rerun bootstrap and select existing credentials to retry without regenerating keys".to_owned()));
@@ -728,27 +766,53 @@ fn run_interactive_bootstrap(dev: &RipuhDev<'_, ProcessCommandRunner>) -> ripuh:
         generation = Some((key_name, directory, no_passphrase));
         private
     } else if let InitialAuth::Key(key) = &auth {
-        if prompt_yes_no("Reuse the initial administrator key?", true)? { key.clone() } else { existing_key()? }
+        if prompt_yes_no("Reuse the initial administrator key?", true)? {
+            key.clone()
+        } else {
+            existing_key()?
+        }
     } else {
         existing_key()?
     };
     let already_authorised = matches!(&auth, InitialAuth::Key(key) if key == &private);
     if !generate && !already_authorised && !public_path(&private).is_file() {
-        return Err(ripuh::RipuhError::Validation("existing administrator key requires its adjacent .pub file".to_owned()));
+        return Err(ripuh::RipuhError::Validation(
+            "existing administrator key requires its adjacent .pub file".to_owned(),
+        ));
     }
-    println!("RIPUH distribution:\n  1. Latest stable release (not yet implemented)\n  2. Specific release      (not yet implemented)\n  3. Local distribution package");
+    println!(
+        "RIPUH distribution:\n  1. Latest stable release (not yet implemented)\n  2. Specific release      (not yet implemented)\n  3. Local distribution package"
+    );
     choose("Select", "3", &["3"])?;
     let package = PathBuf::from(prompt_line("Package path")?);
-    let package = package.canonicalize().map_err(|error| ripuh::error::io_error(package, error))?;
+    let package = package
+        .canonicalize()
+        .map_err(|error| ripuh::error::io_error(package, error))?;
     let version = inspect_bootstrap_package(&package, &runtime)?;
     let modules = resolve_modules(false, false, None, false)?;
     let skip_system_upgrade = !prompt_yes_no("Upgrade system packages?", false)?;
     let store = prompt_yes_no("Store administrator credential references?", true)?;
     println!("\nServer bootstrap transaction:");
-    println!("  Server:        {name}\n  Address:       {}:{}\n  Administrator: {user}\n  Runtime:       {runtime}\n  Distribution:  RIPUH {version} ({})\n  Admin key:     {}\n  Deploy key:    {identity}\n  Edge:          {}\n  Auto TLS:      {}\n  Upgrade:       {}\n  Store refs:    {}", profile.host, profile.port, package.display(), private.display(), modules.nginx, modules.auto_tls, !skip_system_upgrade, store);
-    if let Some(email) = &modules.tls_email { println!("  ACME email:    {email}"); }
-    if !already_authorised { println!("  Authorise administrator public key: yes"); }
-    println!("Host trust may already have been recorded by OpenSSH; no installation or key authorisation has occurred.");
+    println!(
+        "  Server:        {name}\n  Address:       {}:{}\n  Administrator: {user}\n  Runtime:       {runtime}\n  Distribution:  RIPUH {version} ({})\n  Admin key:     {}\n  Deploy key:    {identity}\n  Edge:          {}\n  Auto TLS:      {}\n  Upgrade:       {}\n  Store refs:    {}",
+        profile.host,
+        profile.port,
+        package.display(),
+        private.display(),
+        modules.nginx,
+        modules.auto_tls,
+        !skip_system_upgrade,
+        store
+    );
+    if let Some(email) = &modules.tls_email {
+        println!("  ACME email:    {email}");
+    }
+    if !already_authorised {
+        println!("  Authorise administrator public key: yes");
+    }
+    println!(
+        "Host trust may already have been recorded by OpenSSH; no installation or key authorisation has occurred."
+    );
     if !prompt_yes_no("Confirm:\n", false)? {
         println!("Bootstrap cancelled. No server installation or key authorisation performed.");
         return Ok(());
@@ -757,10 +821,14 @@ fn run_interactive_bootstrap(dev: &RipuhDev<'_, ProcessCommandRunner>) -> ripuh:
         let (private, _) = create_admin_keypair(&runner, &key_name, &directory, no_passphrase)?;
         println!("Administrator key created: {}", private.display());
         private
-    } else { private };
+    } else {
+        private
+    };
     let result = (|| -> ripuh::Result<()> {
         if !already_authorised {
-            println!("Authorising administrator public key (initial authentication may prompt again)...");
+            println!(
+                "Authorising administrator public key (initial authentication may prompt again)..."
+            );
             authorise_admin_key(&runner, &profile, &user, &auth, &public_path(&private))?;
         }
         println!("Verifying independent administrator key authentication...");
@@ -768,15 +836,34 @@ fn run_interactive_bootstrap(dev: &RipuhDev<'_, ProcessCommandRunner>) -> ripuh:
         println!("Verifying administrator sudo access...");
         verify_bootstrap_sudo(&runner, &profile, &user, &private)?;
         if store {
-            profile.credentials.admin = Some(AdminCredentials { user: user.clone(), identity: private.clone() });
+            profile.credentials.admin = Some(AdminCredentials {
+                user: user.clone(),
+                identity: private.clone(),
+            });
         }
-        let admin = AdminAccess { user: Some(user), identity: Some(private.clone()), direct: true, ..Default::default() };
+        let admin = AdminAccess {
+            user: Some(user),
+            identity: Some(private.clone()),
+            direct: true,
+            ..Default::default()
+        };
         println!("Installing RIPUH; SSH passphrase and sudo prompts may follow...");
-        dev.init_prepared(profile, &admin, InitOptions { server_package: Some(&package), skip_system_upgrade, modules })?;
+        dev.init_prepared(
+            profile,
+            &admin,
+            InitOptions {
+                server_package: Some(&package),
+                skip_system_upgrade,
+                modules,
+            },
+        )?;
         Ok(())
     })();
     if result.is_err() {
-        eprintln!("Bootstrap did not complete. Keep the administrator key at {} and retry with existing credentials. Any remote public-key authorisation or partial installation is retained; no new ready profile was published.", private.display());
+        eprintln!(
+            "Bootstrap did not complete. Keep the administrator key at {} and retry with existing credentials. Any remote public-key authorisation or partial installation is retained; no new ready profile was published.",
+            private.display()
+        );
     }
     result?;
     println!("{name}: RIPUH host ready");
@@ -856,7 +943,10 @@ fn run_server<R: ripuh::util::command::CommandRunner>(
             println!("Host:             {}:{}", profile.host, profile.port);
             println!("Deploy user:      {}", profile.deploy_user);
             println!("Default identity: {}", profile.default_identity);
-            println!("Runtime:          {}", profile.runtime.as_deref().unwrap_or("unknown"));
+            println!(
+                "Runtime:          {}",
+                profile.runtime.as_deref().unwrap_or("unknown")
+            );
             println!(
                 "Platform:         {}",
                 profile
@@ -888,43 +978,95 @@ fn run_server<R: ripuh::util::command::CommandRunner>(
         },
         ServerCommand::Ssh(admin) => {
             if !admin_terminal() {
-                return Err(ripuh::RipuhError::Validation("ssh requires an interactive terminal".into()));
+                return Err(ripuh::RipuhError::Validation(
+                    "ssh requires an interactive terminal".into(),
+                ));
             }
             dev.admin_shell(host, &admin.access())?;
         }
-        ServerCommand::Doctor(admin) => dev.administer(host, &admin.access(), &AdminRequest::Doctor, admin_terminal())?,
-        ServerCommand::Service { command } => {
-            match command {
-                ServiceCommand::List(admin) => dev.administer(host, &admin.access(), &AdminRequest::List, admin_terminal())?,
-                ServiceCommand::Add { app, from, environment_from, non_interactive, admin } => {
-                    let app = app_name(app)?;
-                    let bytes = read_service_file(&from)?;
-                    let environment = environment_from.as_deref().map(read_service_file).transpose()?;
-                    if !non_interactive { require_service_terminal()?; }
-                    let access = admin.access();
-                    let validated = dev.preflight_registration(host, &access, &app, &bytes, environment.as_deref())?;
-                    print_service_summary(host, &app, &validated.stdout_string(), false, environment.is_some());
-                    if non_interactive || confirm_service()? {
-                        dev.commit_registration(host, &access, &app, &bytes, environment.as_deref(), admin_terminal() && !non_interactive)?;
-                    } else { println!("Service creation cancelled."); }
-                }
-                ServiceCommand::Create { app, admin } => {
-                    let app = app_name(app)?;
+        ServerCommand::Doctor(admin) => dev.administer(
+            host,
+            &admin.access(),
+            &AdminRequest::Doctor,
+            admin_terminal(),
+        )?,
+        ServerCommand::Service { command } => match command {
+            ServiceCommand::List(admin) => {
+                dev.administer(host, &admin.access(), &AdminRequest::List, admin_terminal())?
+            }
+            ServiceCommand::Add {
+                app,
+                from,
+                environment_from,
+                non_interactive,
+                admin,
+            } => {
+                let app = app_name(app)?;
+                let bytes = read_service_file(&from)?;
+                let environment = environment_from
+                    .as_deref()
+                    .map(read_service_file)
+                    .transpose()?;
+                if !non_interactive {
                     require_service_terminal()?;
-                    let access = admin.access();
-                    let template = dev.capture_administration(host, &access, &AdminRequest::Template { app: app.clone() })?;
-                    edit_service(dev, host, &access, &app, &template.stdout, false)?;
                 }
-                ServiceCommand::Remove { app, admin } => {
-                    let app = app_name(app)?;
-                    require_service_terminal()?;
-                    println!("Service removal transaction:\n  Server: {host}\n  Application: {app}\n  Stop and unregister; application files and home are retained.");
-                    if confirm_service()? {
-                        dev.administer(host, &admin.access(), &AdminRequest::Remove { app }, admin_terminal())?;
-                    } else { println!("Service removal cancelled."); }
+                let access = admin.access();
+                let validated = dev.preflight_registration(
+                    host,
+                    &access,
+                    &app,
+                    &bytes,
+                    environment.as_deref(),
+                )?;
+                print_service_summary(
+                    host,
+                    &app,
+                    &validated.stdout_string(),
+                    false,
+                    environment.is_some(),
+                );
+                if non_interactive || confirm_service()? {
+                    dev.commit_registration(
+                        host,
+                        &access,
+                        &app,
+                        &bytes,
+                        environment.as_deref(),
+                        admin_terminal() && !non_interactive,
+                    )?;
+                } else {
+                    println!("Service creation cancelled.");
                 }
             }
-        }
+            ServiceCommand::Create { app, admin } => {
+                let app = app_name(app)?;
+                require_service_terminal()?;
+                let access = admin.access();
+                let template = dev.capture_administration(
+                    host,
+                    &access,
+                    &AdminRequest::Template { app: app.clone() },
+                )?;
+                edit_service(dev, host, &access, &app, &template.stdout, false)?;
+            }
+            ServiceCommand::Remove { app, admin } => {
+                let app = app_name(app)?;
+                require_service_terminal()?;
+                println!(
+                    "Service removal transaction:\n  Server: {host}\n  Application: {app}\n  Stop and unregister; application files and home are retained."
+                );
+                if confirm_service()? {
+                    dev.administer(
+                        host,
+                        &admin.access(),
+                        &AdminRequest::Remove { app },
+                        admin_terminal(),
+                    )?;
+                } else {
+                    println!("Service removal cancelled.");
+                }
+            }
+        },
         ServerCommand::App(_) => unreachable!("application scope parsed before server dispatch"),
     }
     Ok(())
@@ -982,48 +1124,131 @@ fn admin_terminal() -> bool {
     io::stdin().is_terminal() && io::stdout().is_terminal()
 }
 
-fn remote_application(host: &HostProfileName, app: &AppName, admin: AdminArgs, operation: ApplicationRequest) -> ripuh::Result<()> {
-    with_dev(|dev| dev.administer(host, &admin.access(), &AdminRequest::Application { app: app.clone(), operation }, admin_terminal()))
+fn remote_application(
+    host: &HostProfileName,
+    app: &AppName,
+    admin: AdminArgs,
+    operation: ApplicationRequest,
+) -> ripuh::Result<()> {
+    with_dev(|dev| {
+        dev.administer(
+            host,
+            &admin.access(),
+            &AdminRequest::Application {
+                app: app.clone(),
+                operation,
+            },
+            admin_terminal(),
+        )
+    })
 }
 
 fn run_app(host: &HostProfileName, app: &AppName, command: AppCommand) -> ripuh::Result<()> {
     match command {
         AppCommand::Upload(args) => {
             if args.artifact.as_os_str() == "-" && io::stdin().is_terminal() {
-                return Err(ripuh::RipuhError::Validation("upload - requires a gzip tar archive on stdin (pipe or redirect a file)".into()));
+                return Err(ripuh::RipuhError::Validation(
+                    "upload - requires a gzip tar archive on stdin (pipe or redirect a file)"
+                        .into(),
+                ));
             }
             let identity = parse_optional_identity(args.identity.identity)?;
             let metadata = UploadMetadata {
-                version: args.version, git_commit: args.git_commit,
-                runtime: args.runtime, configuration: args.configuration,
+                version: args.version,
+                git_commit: args.git_commit,
+                runtime: args.runtime,
+                configuration: args.configuration,
             };
             with_dev(|dev| {
-                let artifact = dev.upload_application(host, app, &args.artifact, &mut io::stdin().lock(), &metadata, identity.as_ref())?;
-                println!("{host}/{app}: uploaded {} and published {} (release {}; server deployment is asynchronous)", artifact.archive_filename(), artifact.ready_filename(), artifact.release);
+                let artifact = dev.upload_application(
+                    host,
+                    app,
+                    &args.artifact,
+                    &mut io::stdin().lock(),
+                    &metadata,
+                    identity.as_ref(),
+                )?;
+                println!(
+                    "{host}/{app}: uploaded {} and published {} (release {}; server deployment is asynchronous)",
+                    artifact.archive_filename(),
+                    artifact.ready_filename(),
+                    artifact.release
+                );
                 Ok(())
             })
         }
-        AppCommand::Status(admin) => remote_application(host, app, admin, ApplicationRequest::Status),
+        AppCommand::Status(admin) => {
+            remote_application(host, app, admin, ApplicationRequest::Status)
+        }
         AppCommand::Start(admin) => remote_application(host, app, admin, ApplicationRequest::Start),
         AppCommand::Stop(admin) => remote_application(host, app, admin, ApplicationRequest::Stop),
-        AppCommand::Restart(admin) => remote_application(host, app, admin, ApplicationRequest::Restart),
-        AppCommand::Enable(admin) => remote_application(host, app, admin, ApplicationRequest::Enable),
-        AppCommand::Disable(admin) => remote_application(host, app, admin, ApplicationRequest::Disable),
-        AppCommand::Logs { follow, lines, since, admin } => remote_application(host, app, admin, ApplicationRequest::Logs { follow, lines, since }),
-        AppCommand::Validate(admin) => remote_application(host, app, admin, ApplicationRequest::Validate),
-        AppCommand::Config { command: ConfigCommand::Show(admin) } => remote_application(host, app, admin, ApplicationRequest::Config),
-        AppCommand::Config { command: ConfigCommand::Edit(admin) } => {
+        AppCommand::Restart(admin) => {
+            remote_application(host, app, admin, ApplicationRequest::Restart)
+        }
+        AppCommand::Enable(admin) => {
+            remote_application(host, app, admin, ApplicationRequest::Enable)
+        }
+        AppCommand::Disable(admin) => {
+            remote_application(host, app, admin, ApplicationRequest::Disable)
+        }
+        AppCommand::Logs {
+            follow,
+            lines,
+            since,
+            admin,
+        } => remote_application(
+            host,
+            app,
+            admin,
+            ApplicationRequest::Logs {
+                follow,
+                lines,
+                since,
+            },
+        ),
+        AppCommand::Validate(admin) => {
+            remote_application(host, app, admin, ApplicationRequest::Validate)
+        }
+        AppCommand::Config {
+            command: ConfigCommand::Show(admin),
+        } => remote_application(host, app, admin, ApplicationRequest::Config),
+        AppCommand::Config {
+            command: ConfigCommand::Edit(admin),
+        } => {
             require_service_terminal()?;
             with_dev(|dev| {
                 let access = admin.access();
-                let current = dev.capture_administration(host, &access, &AdminRequest::Application { app: app.clone(), operation: ApplicationRequest::Config })?;
+                let current = dev.capture_administration(
+                    host,
+                    &access,
+                    &AdminRequest::Application {
+                        app: app.clone(),
+                        operation: ApplicationRequest::Config,
+                    },
+                )?;
                 edit_service(dev, host, &access, app, &current.stdout, true)
             })
         }
         AppCommand::Version { command } => match command {
-            VersionCommand::List(admin) => remote_application(host, app, admin, ApplicationRequest::VersionList),
-            VersionCommand::Current(admin) => remote_application(host, app, admin, ApplicationRequest::VersionCurrent),
-            VersionCommand::Set { version, restart_now, admin } => remote_application(host, app, admin, ApplicationRequest::VersionSet { release: ReleaseId::parse(version)?, restart_now }),
+            VersionCommand::List(admin) => {
+                remote_application(host, app, admin, ApplicationRequest::VersionList)
+            }
+            VersionCommand::Current(admin) => {
+                remote_application(host, app, admin, ApplicationRequest::VersionCurrent)
+            }
+            VersionCommand::Set {
+                version,
+                restart_now,
+                admin,
+            } => remote_application(
+                host,
+                app,
+                admin,
+                ApplicationRequest::VersionSet {
+                    release: ReleaseId::parse(version)?,
+                    restart_now,
+                },
+            ),
         },
     }
 }
@@ -1043,24 +1268,56 @@ fn confirm_service() -> ripuh::Result<bool> {
 fn read_service_file(path: &std::path::Path) -> ripuh::Result<Vec<u8>> {
     use std::io::Read;
     if !std::fs::metadata(path)?.is_file() {
-        return Err(ripuh::RipuhError::Validation("configuration must be a regular file".into()));
+        return Err(ripuh::RipuhError::Validation(
+            "configuration must be a regular file".into(),
+        ));
     }
     let mut bytes = Vec::new();
-    std::fs::File::open(path)?.take(1024 * 1024 + 1).read_to_end(&mut bytes)?;
+    std::fs::File::open(path)?
+        .take(1024 * 1024 + 1)
+        .read_to_end(&mut bytes)?;
     if bytes.len() > 1024 * 1024 {
-        return Err(ripuh::RipuhError::Validation("configuration exceeds 1 MiB".into()));
+        return Err(ripuh::RipuhError::Validation(
+            "configuration exceeds 1 MiB".into(),
+        ));
     }
     Ok(bytes)
 }
 
-fn print_service_summary(host: &HostProfileName, app: &AppName, canonical: &str, edit: bool, environment: bool) {
-    println!("Service {} transaction:", if edit { "configuration" } else { "creation" });
+fn print_service_summary(
+    host: &HostProfileName,
+    app: &AppName,
+    canonical: &str,
+    edit: bool,
+    environment: bool,
+) {
+    println!(
+        "Service {} transaction:",
+        if edit { "configuration" } else { "creation" }
+    );
     println!("  Server: {host}\n  Application: {app}\n\n{canonical}");
-    if edit { println!("The service will not restart automatically."); }
-    else { println!("The service is enabled at boot; upload an initial release before starting it.\nEnvironment file: {}.\nPublic routing: not configured by this transaction.", if environment { "provided (contents hidden; existing files will not be overwritten)" } else { "empty by default (existing files retained)" }); }
+    if edit {
+        println!("The service will not restart automatically.");
+    } else {
+        println!(
+            "The service is enabled at boot; upload an initial release before starting it.\nEnvironment file: {}.\nPublic routing: not configured by this transaction.",
+            if environment {
+                "provided (contents hidden; existing files will not be overwritten)"
+            } else {
+                "empty by default (existing files retained)"
+            }
+        );
+    }
 }
 
-fn edit_service<R: ripuh::util::command::CommandRunner>(dev: &RipuhDev<'_, R>, host: &HostProfileName, access: &AdminAccess, app: &AppName, initial: &[u8], edit: bool) -> ripuh::Result<()> {
+fn edit_service<R: ripuh::util::command::CommandRunner>(
+    dev: &RipuhDev<'_, R>,
+    host: &HostProfileName,
+    access: &AdminAccess,
+    app: &AppName,
+    initial: &[u8],
+    edit: bool,
+) -> ripuh::Result<()> {
     // Store drafts under the user-only workstation configuration tree. No remote
     // provisioning occurs during editor interaction or validation.
     let draft = ripuh::dev::ConfigDraft::create(initial)?;
@@ -1070,40 +1327,72 @@ fn edit_service<R: ripuh::util::command::CommandRunner>(dev: &RipuhDev<'_, R>, h
             Ok(bytes) => bytes,
             Err(error) => {
                 eprintln!("{error}");
-                if prompt_yes_no("Reopen editor?", true)? { continue; }
+                if prompt_yes_no("Reopen editor?", true)? {
+                    continue;
+                }
                 return Ok(());
             }
         };
         match dev.preflight_config(host, access, app, &bytes, edit) {
             Ok(validated) => {
-                let environment = if !edit && prompt_yes_no("Configure an initial environment file?", false)? {
+                let environment = if !edit
+                    && prompt_yes_no("Configure an initial environment file?", false)?
+                {
                     let env_draft = ripuh::dev::ConfigDraft::create_environment()?;
                     loop {
                         env_draft.open_editor()?;
                         let data = read_service_file(env_draft.path())?;
-                        let result = std::str::from_utf8(&data).map_err(|_| ripuh::RipuhError::Validation("environment must be UTF-8".into())).and_then(ripuh::app::validate_environment_input);
+                        let result = std::str::from_utf8(&data)
+                            .map_err(|_| {
+                                ripuh::RipuhError::Validation("environment must be UTF-8".into())
+                            })
+                            .and_then(ripuh::app::validate_environment_input);
                         match result {
                             Ok(()) => break Some(data),
                             Err(error) => {
                                 eprintln!("{error}");
-                                if !prompt_yes_no("Reopen environment editor?", true)? { return Ok(()); }
+                                if !prompt_yes_no("Reopen environment editor?", true)? {
+                                    return Ok(());
+                                }
                             }
                         }
                     }
-                } else { None };
+                } else {
+                    None
+                };
                 if let Some(environment) = environment.as_deref() {
                     dev.preflight_registration(host, access, app, &bytes, Some(environment))?;
                 }
-                print_service_summary(host, app, &validated.stdout_string(), edit, environment.is_some());
+                print_service_summary(
+                    host,
+                    app,
+                    &validated.stdout_string(),
+                    edit,
+                    environment.is_some(),
+                );
                 if confirm_service()? {
-                    if edit { dev.commit_config(host, access, app, &bytes, true, true)?; }
-                    else { dev.commit_registration(host, access, app, &bytes, environment.as_deref(), true)?; }
-                } else { println!("Service transaction cancelled."); }
+                    if edit {
+                        dev.commit_config(host, access, app, &bytes, true, true)?;
+                    } else {
+                        dev.commit_registration(
+                            host,
+                            access,
+                            app,
+                            &bytes,
+                            environment.as_deref(),
+                            true,
+                        )?;
+                    }
+                } else {
+                    println!("Service transaction cancelled.");
+                }
                 return Ok(());
             }
             Err(error) => {
                 eprintln!("Configuration preflight failed: {error}");
-                if !prompt_yes_no("Reopen editor?", true)? { return Ok(()); }
+                if !prompt_yes_no("Reopen editor?", true)? {
+                    return Ok(());
+                }
             }
         }
     }

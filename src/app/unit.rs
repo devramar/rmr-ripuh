@@ -23,7 +23,10 @@ impl SystemdUnitRenderer {
         );
         tracked.replace(
             "Restart=always\n",
-            &format!("UnsetEnvironment={}\nRestart=always\n", super::config::CALLBACK_UNSET_ENV.join(" ")),
+            &format!(
+                "UnsetEnvironment={}\nRestart=always\n",
+                super::config::CALLBACK_UNSET_ENV.join(" ")
+            ),
         )
     }
 
@@ -108,16 +111,21 @@ impl<'a, R: CommandRunner> SystemdUnitStore<'a, R> {
         crate::deployment::activation::check_ordinary(&path)?;
         let previous = fs::read(&path).map_err(|e| io_error(&path, e))?;
         let desired = SystemdUnitRenderer::render(config);
-        if previous == desired.as_bytes() { return Ok(()); }
+        if previous == desired.as_bytes() {
+            return Ok(());
+        }
         if previous != SystemdUnitRenderer::render_legacy(config).as_bytes() {
-            return Err(RipuhError::Validation(format!("refusing to migrate non-matching systemd unit '{}'", path.display())));
+            return Err(RipuhError::Validation(format!(
+                "refusing to migrate non-matching systemd unit '{}'",
+                path.display()
+            )));
         }
         // Do not silently reinterpret an existing operator environment as a
         // privileged callback environment. Non-portable legacy files need review.
         crate::deployment::activation::check_ordinary(&config.environment_file)?;
         match fs::read_to_string(&config.environment_file) {
             Ok(text) => crate::app::validate_environment_input(&text)?,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {},
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
             Err(error) => return Err(io_error(&config.environment_file, error)),
         }
         write_atomic(&path, desired.as_bytes(), 0o644)?;
@@ -132,17 +140,24 @@ impl<'a, R: CommandRunner> SystemdUnitStore<'a, R> {
     pub fn replace(&self, old: &AppConfig, new: &AppConfig) -> Result<()> {
         let path = self.path_for(&old.name);
         if old.name != new.name || !self.matches(old)? {
-            return Err(RipuhError::Validation("refusing to replace a non-matching systemd unit".into()));
+            return Err(RipuhError::Validation(
+                "refusing to replace a non-matching systemd unit".into(),
+            ));
         }
         let previous = SystemdUnitRenderer::render(old);
         let desired = SystemdUnitRenderer::render(new);
-        if previous == desired { return Ok(()); }
+        if previous == desired {
+            return Ok(());
+        }
         write_atomic(&path, desired.as_bytes(), 0o644)?;
         if let Err(error) = self.daemon_reload() {
-            let restore = write_atomic(&path, previous.as_bytes(), 0o644).and_then(|_| self.daemon_reload());
+            let restore =
+                write_atomic(&path, previous.as_bytes(), 0o644).and_then(|_| self.daemon_reload());
             return match restore {
                 Ok(()) => Err(error),
-                Err(cleanup) => Err(RipuhError::Message(format!("unit update failed: {error}; restoration failed: {cleanup}"))),
+                Err(cleanup) => Err(RipuhError::Message(format!(
+                    "unit update failed: {error}; restoration failed: {cleanup}"
+                ))),
             };
         }
         Ok(())

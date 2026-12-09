@@ -95,9 +95,13 @@ fn dispatch(paths: &RipuhPaths, operation: Operation) -> Result<()> {
         Operation::Ping => Ok(()),
         Operation::Register(raw) => administration::register(&runner, paths, *raw),
         Operation::Remove(name) => administration::remove(&runner, paths, &AppName::parse(name)?),
-        Operation::Start(name) => lifecycle(paths, &name, false, |manager, name| manager.start(name)),
+        Operation::Start(name) => {
+            lifecycle(paths, &name, false, |manager, name| manager.start(name))
+        }
         Operation::Stop(name) => lifecycle(paths, &name, true, |manager, name| manager.stop(name)),
-        Operation::Restart(name) => lifecycle(paths, &name, true, |manager, name| manager.restart(name)),
+        Operation::Restart(name) => {
+            lifecycle(paths, &name, true, |manager, name| manager.restart(name))
+        }
         Operation::Deploy {
             app,
             artifact,
@@ -110,7 +114,16 @@ fn dispatch(paths: &RipuhPaths, operation: Operation) -> Result<()> {
                 .transpose()?;
             super::deployment::rollback(paths, &AppName::parse(app)?, release.as_ref())
         }
-        Operation::SetVersion { app, release, restart_now } => super::deployment::set_version(paths, &AppName::parse(app)?, &crate::deployment::ReleaseId::parse(release)?, restart_now),
+        Operation::SetVersion {
+            app,
+            release,
+            restart_now,
+        } => super::deployment::set_version(
+            paths,
+            &AppName::parse(app)?,
+            &crate::deployment::ReleaseId::parse(release)?,
+            restart_now,
+        ),
         Operation::Prune(name) => super::deployment::prune(paths, &AppName::parse(name)?),
     }
 }
@@ -127,8 +140,13 @@ fn lifecycle(
     administration::ordinary_path(&registry.config_path(&name))?;
     let _app_lock = FileLock::acquire(paths.locks_dir.join(format!("app-{name}.lock")))?;
     let app = registry.load(&name)?;
-    action(&AppManager::new(registry, WindowsServiceManager::new(paths)), &name)?;
-    if clear_pins { crate::deployment::selection::SelectionPins::clear(&app)?; }
+    action(
+        &AppManager::new(registry, WindowsServiceManager::new(paths)),
+        &name,
+    )?;
+    if clear_pins {
+        crate::deployment::selection::SelectionPins::clear(&app)?;
+    }
     Ok(())
 }
 

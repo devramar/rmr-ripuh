@@ -54,7 +54,10 @@ impl AppRegistry {
         raw.reject_retired_health()?;
         let config = self.validate_raw(raw)?;
         let previous = self.load(&config.name)?;
-        if config.install_root != previous.install_root || config.environment_file != previous.environment_file || config.service_user != previous.service_user {
+        if config.install_root != previous.install_root
+            || config.environment_file != previous.environment_file
+            || config.service_user != previous.service_user
+        {
             return Err(RipuhError::Validation("install_root, environment_file and service_user cannot be changed on an existing service".into()));
         }
         Ok(config)
@@ -95,7 +98,9 @@ impl AppRegistry {
         })?;
         let mut raw: RawAppConfig = toml::from_str(&text)?;
         if raw.health.take().is_some() {
-            eprintln!("warning: {name}: legacy [health] policy is retired; remove it with config edit");
+            eprintln!(
+                "warning: {name}: legacy [health] policy is retired; remove it with config edit"
+            );
         }
         let config = self.validate_platform(raw)?;
         if &config.name != name {
@@ -152,7 +157,10 @@ impl AppRegistry {
                 continue;
             }
             if paths_overlap(&existing.environment_file, &candidate.environment_file) {
-                return Err(RipuhError::Validation(format!("environment_file overlaps application '{}'", existing.name)));
+                return Err(RipuhError::Validation(format!(
+                    "environment_file overlaps application '{}'",
+                    existing.name
+                )));
             }
             if paths_overlap(&existing.install_root, &candidate.install_root) {
                 return Err(RipuhError::Validation(format!(
@@ -189,7 +197,9 @@ impl AppRegistry {
             let text = fs::read_to_string(&path).map_err(|e| io_error(&path, e))?;
             let mut raw: RawAppConfig = toml::from_str(&text)?;
             if raw.health.take().is_some() {
-                eprintln!("warning: {file_name}: legacy [health] policy is retired; remove it with config edit");
+                eprintln!(
+                    "warning: {file_name}: legacy [health] policy is retired; remove it with config edit"
+                );
             }
             let config = self.validate_platform(raw)?;
             if config.name != file_name {

@@ -7,10 +7,7 @@
 use crate::app::{AppManager, AppName, AppRegistry, RawAppConfig, ValidationPolicy};
 use crate::config::RipuhPaths;
 use crate::deploy_keys::{DeployIdentityName, DeployKeyRegistry};
-use crate::deployment::{
-    AppStateStore, ArtifactName, ReleaseId, ReleaseStore,
-    read_checksum_file,
-};
+use crate::deployment::{AppStateStore, ArtifactName, ReleaseId, ReleaseStore, read_checksum_file};
 use crate::doctor::{CheckLevel, run_doctor};
 use crate::edge::{EdgeHost, EdgeManager, EdgeRouteRegistry, RawEdgeRoute, TlsMode};
 use crate::error::{Result, RipuhError};
@@ -295,7 +292,10 @@ enum HooksCommand {
 }
 
 #[derive(Parser, Debug)]
-#[command(about = "Manage a local RIPUH application", disable_help_subcommand = true)]
+#[command(
+    about = "Manage a local RIPUH application",
+    disable_help_subcommand = true
+)]
 struct AppInvocation {
     #[command(subcommand)]
     command: AppCommand,
@@ -411,14 +411,21 @@ pub fn run() -> Result<()> {
         Command::App(args) => {
             // Parse dynamic application help before touching server state.
             let mut args = args.into_iter();
-            let app = args.next().and_then(|name| name.into_string().ok())
+            let app = args
+                .next()
+                .and_then(|name| name.into_string().ok())
                 .ok_or_else(|| RipuhError::Validation("application name must be UTF-8".into()))?;
             AppName::parse(app.clone())?;
             let bin = format!("ripuh {app}");
-            let matches = AppInvocation::command().bin_name(bin.clone())
+            let matches = AppInvocation::command()
+                .bin_name(bin.clone())
                 .get_matches_from(std::iter::once(OsString::from(bin)).chain(args));
-            let invocation = AppInvocation::from_arg_matches(&matches).unwrap_or_else(|error| error.exit());
-            Command::Application { app, command: invocation.command }
+            let invocation =
+                AppInvocation::from_arg_matches(&matches).unwrap_or_else(|error| error.exit());
+            Command::Application {
+                app,
+                command: invocation.command,
+            }
         }
         other => other,
     };
@@ -449,7 +456,9 @@ fn prompt_native(prompt: &str, default: bool) -> Result<bool> {
         print!("{prompt} {suffix} ");
         io::stdout().flush()?;
         let mut answer = String::new();
-        if io::stdin().read_line(&mut answer)? == 0 { return Ok(false); }
+        if io::stdin().read_line(&mut answer)? == 0 {
+            return Ok(false);
+        }
         match answer.trim().to_ascii_lowercase().as_str() {
             "y" | "yes" => return Ok(true),
             "" => return Ok(default),
@@ -464,17 +473,29 @@ fn run_native_service(command: NativeServiceCommand) -> Result<()> {
     let registry = AppRegistry::new(paths.clone());
     match command {
         NativeServiceCommand::List => run_platform(Command::List),
-        NativeServiceCommand::Add { app, from, environment_from, non_interactive } => {
+        NativeServiceCommand::Add {
+            app,
+            from,
+            environment_from,
+            non_interactive,
+        } => {
             let name = AppName::parse(app)?;
             name.validate_cli_scope()?;
-            if !non_interactive { require_terminal()?; }
+            if !non_interactive {
+                require_terminal()?;
+            }
             let raw = read_config_file(&name, &from)?;
-            let environment = environment_from.as_deref().map(read_environment_file).transpose()?;
+            let environment = environment_from
+                .as_deref()
+                .map(read_environment_file)
+                .transpose()?;
             let config = registry.validate_new(raw)?.to_raw();
             print_native_summary(&config, false, environment.is_some())?;
             if non_interactive || prompt_native("Confirm:\n", false)? {
                 register_native(&paths, &config, environment)?;
-            } else { println!("Service creation cancelled."); }
+            } else {
+                println!("Service creation cancelled.");
+            }
             Ok(())
         }
         NativeServiceCommand::Create { app } => {
@@ -486,19 +507,32 @@ fn run_native_service(command: NativeServiceCommand) -> Result<()> {
             require_terminal()?;
             let name = AppName::parse(app)?;
             registry.load(&name)?;
-            println!("Service removal transaction:\n  Application: {name}\n  Stop and unregister; application files and home are retained.");
+            println!(
+                "Service removal transaction:\n  Application: {name}\n  Stop and unregister; application files and home are retained."
+            );
             if prompt_native("Confirm:\n", false)? {
-                run_platform(Command::Remove(RemoveArgs { app: name.to_string() }))
-            } else { println!("Service removal cancelled."); Ok(()) }
+                run_platform(Command::Remove(RemoveArgs {
+                    app: name.to_string(),
+                }))
+            } else {
+                println!("Service removal cancelled.");
+                Ok(())
+            }
         }
     }
 }
 
-fn register_native(paths: &RipuhPaths, config: &RawAppConfig, environment: Option<String>) -> Result<()> {
+fn register_native(
+    paths: &RipuhPaths,
+    config: &RawAppConfig,
+    environment: Option<String>,
+) -> Result<()> {
     #[cfg(windows)]
     {
         if environment.is_some() {
-            return Err(RipuhError::UnsupportedPlatform("Windows initial environment configuration awaits W6 parity".into()));
+            return Err(RipuhError::UnsupportedPlatform(
+                "Windows initial environment configuration awaits W6 parity".into(),
+            ));
         }
         use crate::platform::windows::{broker, protocol::Operation};
         broker::request(paths, Operation::Register(Box::new(config.clone())))?;
@@ -513,14 +547,32 @@ fn register_native(paths: &RipuhPaths, config: &RawAppConfig, environment: Optio
             privileged.install_app(config)?;
         }
     }
-    println!("registered {}; deploy an artifact before starting", config.name);
+    println!(
+        "registered {}; deploy an artifact before starting",
+        config.name
+    );
     Ok(())
 }
 
 fn print_native_summary(config: &RawAppConfig, edit: bool, environment: bool) -> Result<()> {
-    println!("Service {} transaction:\n  Application: {}\n\n{}", if edit { "configuration" } else { "creation" }, config.name, toml::to_string_pretty(config)?);
-    if edit { println!("The service will not restart automatically."); }
-    else { println!("The service is enabled at boot; upload an initial release before starting it.\nEnvironment file: {}.\nPublic routing: not configured by this transaction.", if environment { "provided (contents hidden; existing files will not be overwritten)" } else { "empty by default (existing files retained)" }); }
+    println!(
+        "Service {} transaction:\n  Application: {}\n\n{}",
+        if edit { "configuration" } else { "creation" },
+        config.name,
+        toml::to_string_pretty(config)?
+    );
+    if edit {
+        println!("The service will not restart automatically.");
+    } else {
+        println!(
+            "The service is enabled at boot; upload an initial release before starting it.\nEnvironment file: {}.\nPublic routing: not configured by this transaction.",
+            if environment {
+                "provided (contents hidden; existing files will not be overwritten)"
+            } else {
+                "empty by default (existing files retained)"
+            }
+        );
+    }
     Ok(())
 }
 
@@ -528,24 +580,39 @@ fn edit_native_config(registry: &AppRegistry, name: &AppName, edit: bool) -> Res
     require_terminal()?;
     let paths = registry.paths();
     if edit && paths.platform == crate::platform::HostPlatform::Windows {
-        return Err(RipuhError::UnsupportedPlatform("Windows configuration editing awaits W6 parity".into()));
+        return Err(RipuhError::UnsupportedPlatform(
+            "Windows configuration editing awaits W6 parity".into(),
+        ));
     }
-    let initial = if edit { registry.raw_text(name)? } else { toml::to_string_pretty(&template(paths, name))? };
+    let initial = if edit {
+        registry.raw_text(name)?
+    } else {
+        toml::to_string_pretty(&template(paths, name))?
+    };
     let draft = crate::dev::ConfigDraft::create(initial.as_bytes())?;
     loop {
         draft.open_editor()?;
         let result = read_config_file(name, draft.path()).and_then(|raw| {
-            if edit { registry.validate_edit(raw) } else { registry.validate_new(raw) }
+            if edit {
+                registry.validate_edit(raw)
+            } else {
+                registry.validate_new(raw)
+            }
         });
         let config = match result {
             Ok(config) => config.to_raw(),
             Err(error) => {
                 eprintln!("Configuration preflight failed: {error}");
-                if prompt_native("Reopen editor?", true)? { continue; }
+                if prompt_native("Reopen editor?", true)? {
+                    continue;
+                }
                 return Ok(());
             }
         };
-        let environment = if !edit && paths.platform == crate::platform::HostPlatform::Linux && prompt_native("Configure an initial environment file?", false)? {
+        let environment = if !edit
+            && paths.platform == crate::platform::HostPlatform::Linux
+            && prompt_native("Configure an initial environment file?", false)?
+        {
             let env_draft = crate::dev::ConfigDraft::create_environment()?;
             loop {
                 env_draft.open_editor()?;
@@ -553,27 +620,46 @@ fn edit_native_config(registry: &AppRegistry, name: &AppName, edit: bool) -> Res
                     Ok(text) => break Some(text),
                     Err(error) => {
                         eprintln!("{error}");
-                        if !prompt_native("Reopen environment editor?", true)? { return Ok(()); }
+                        if !prompt_native("Reopen environment editor?", true)? {
+                            return Ok(());
+                        }
                     }
                 }
             }
-        } else { None };
+        } else {
+            None
+        };
         print_native_summary(&config, edit, environment.is_some())?;
-        if !prompt_native("Confirm:\n", false)? { println!("Service transaction cancelled."); return Ok(()); }
+        if !prompt_native("Confirm:\n", false)? {
+            println!("Service transaction cancelled.");
+            return Ok(());
+        }
         if edit {
             let runner = ProcessCommandRunner;
             PrivilegedClient::production(&runner, paths).configure_app(&config)?;
             println!("updated {name}; restart explicitly to apply runtime changes");
-        } else { register_native(paths, &config, environment)?; }
+        } else {
+            register_native(paths, &config, environment)?;
+        }
         return Ok(());
     }
 }
 
-fn prepare_native_upload(name: &AppName, args: NativeUploadArgs) -> Result<crate::dev::PreparedArtifact> {
+fn prepare_native_upload(
+    name: &AppName,
+    args: NativeUploadArgs,
+) -> Result<crate::dev::PreparedArtifact> {
     if args.artifact.as_os_str() == "-" && io::stdin().is_terminal() {
-        return Err(RipuhError::Validation("upload - requires a gzip tar archive on stdin".into()));
+        return Err(RipuhError::Validation(
+            "upload - requires a gzip tar archive on stdin".into(),
+        ));
     }
-    let metadata = crate::dev::UploadMetadata { version: args.version, git_commit: args.git_commit, runtime: args.runtime, configuration: args.configuration };
+    let metadata = crate::dev::UploadMetadata {
+        version: args.version,
+        git_commit: args.git_commit,
+        runtime: args.runtime,
+        configuration: args.configuration,
+    };
     crate::dev::prepare_local_upload(name, &args.artifact, &mut io::stdin().lock(), &metadata)
 }
 
@@ -598,7 +684,11 @@ fn run_linux(command: Command) -> Result<()> {
         Command::Preflight(args) => preflight(&registry, args)?,
         Command::Configure(args) => {
             let name = AppName::parse(args.app)?;
-            if args.environment_from.is_some() { return Err(RipuhError::Validation("environment changes are not supported by config edit".into())); }
+            if args.environment_from.is_some() {
+                return Err(RipuhError::Validation(
+                    "environment changes are not supported by config edit".into(),
+                ));
+            }
             let raw = read_config_file(&name, &args.from)?;
             privileged.configure_app(&raw)?;
             println!("updated {name}; restart explicitly to apply runtime changes");
@@ -619,8 +709,17 @@ fn run_linux(command: Command) -> Result<()> {
             UpdaterCommand::Process => privileged.updater_process()?,
         },
         Command::Edge(args) => run_edge(args, &paths, &runner, &privileged)?,
-        Command::Application { app, command } => run_app_command(AppName::parse(app)?, command, &paths, &registry, &manager, &privileged)?,
-        Command::App(_) | Command::Service { .. } => unreachable!("resolved before platform dispatch"),
+        Command::Application { app, command } => run_app_command(
+            AppName::parse(app)?,
+            command,
+            &paths,
+            &registry,
+            &manager,
+            &privileged,
+        )?,
+        Command::App(_) | Command::Service { .. } => {
+            unreachable!("resolved before platform dispatch")
+        }
     }
     Ok(())
 }
@@ -678,7 +777,11 @@ fn run_add<R: CommandRunner>(
     paths: &RipuhPaths,
     privileged: &PrivilegedClient<R>,
 ) -> Result<()> {
-    let environment = args.environment_from.as_deref().map(read_environment_file).transpose()?;
+    let environment = args
+        .environment_from
+        .as_deref()
+        .map(read_environment_file)
+        .transpose()?;
     let raw = build_add_config(paths, args)?;
 
     // Validate before asking for sudo. ripuh-priv repeats validation after crossing
@@ -690,7 +793,11 @@ fn run_add<R: CommandRunner>(
         ));
     }
 
-    if let Some(environment) = environment { privileged.install_app_with_environment(&raw, environment)?; } else { privileged.install_app(&raw)?; }
+    if let Some(environment) = environment {
+        privileged.install_app_with_environment(&raw, environment)?;
+    } else {
+        privileged.install_app(&raw)?;
+    }
     println!("registered {}", validated.name);
     Ok(())
 }
@@ -835,13 +942,22 @@ fn run_app_command<S: crate::platform::ServiceManager, R: CommandRunner>(
     privileged: &PrivilegedClient<R>,
 ) -> Result<()> {
     match command {
-        AppCommand::Config { command: None | Some(NativeConfigCommand::Show) } => print!("{}", registry.raw_text(&name)?),
-        AppCommand::Config { command: Some(NativeConfigCommand::Edit) } => edit_native_config(registry, &name, true)?,
+        AppCommand::Config {
+            command: None | Some(NativeConfigCommand::Show),
+        } => print!("{}", registry.raw_text(&name)?),
+        AppCommand::Config {
+            command: Some(NativeConfigCommand::Edit),
+        } => edit_native_config(registry, &name, true)?,
         AppCommand::Upload(args) => {
             registry.load(&name)?;
             let artifact = prepare_native_upload(&name, args)?;
             let checksum = crate::deployment::sha256_file(artifact.path())?;
-            privileged.deploy_artifact(name.as_str(), artifact.name(), &checksum, artifact.path())?;
+            privileged.deploy_artifact(
+                name.as_str(),
+                artifact.name(),
+                &checksum,
+                artifact.path(),
+            )?;
             println!("deployed {}", artifact.name().release);
         }
         AppCommand::Validate => {
@@ -897,7 +1013,10 @@ fn run_app_command<S: crate::platform::ServiceManager, R: CommandRunner>(
         AppCommand::Version { command } => match command {
             VersionCommand::List => privileged.report_versions(name.as_str(), true)?,
             VersionCommand::Current => privileged.report_versions(name.as_str(), false)?,
-            VersionCommand::Set { release, restart_now } => {
+            VersionCommand::Set {
+                release,
+                restart_now,
+            } => {
                 let release = ReleaseId::parse(release)?;
                 privileged.set_version(name.as_str(), &release, restart_now)?;
                 print_version_selected(&release, restart_now);
@@ -974,8 +1093,11 @@ fn build_add_config(paths: &RipuhPaths, args: AddArgs) -> Result<RawAppConfig> {
 fn read_environment_file(path: &Path) -> Result<String> {
     use std::io::Read;
     let mut bytes = Vec::new();
-    fs::File::open(path)?.take(1024 * 1024 + 1).read_to_end(&mut bytes)?;
-    let text = String::from_utf8(bytes).map_err(|_| RipuhError::Validation("environment must be UTF-8".into()))?;
+    fs::File::open(path)?
+        .take(1024 * 1024 + 1)
+        .read_to_end(&mut bytes)?;
+    let text = String::from_utf8(bytes)
+        .map_err(|_| RipuhError::Validation("environment must be UTF-8".into()))?;
     crate::app::validate_environment_input(&text)?;
     Ok(text)
 }
@@ -983,13 +1105,18 @@ fn read_environment_file(path: &Path) -> Result<String> {
 fn read_config_file(name: &AppName, path: &Path) -> Result<RawAppConfig> {
     use std::io::Read;
     let mut text = String::new();
-    fs::File::open(path)?.take(1024 * 1024 + 1).read_to_string(&mut text)?;
+    fs::File::open(path)?
+        .take(1024 * 1024 + 1)
+        .read_to_string(&mut text)?;
     if text.len() > 1024 * 1024 {
         return Err(RipuhError::Validation("configuration exceeds 1 MiB".into()));
     }
     let raw: RawAppConfig = toml::from_str(&text)?;
     if raw.name != name.as_str() {
-        return Err(RipuhError::Validation(format!("configuration name '{}' does not match '{name}'", raw.name)));
+        return Err(RipuhError::Validation(format!(
+            "configuration name '{}' does not match '{name}'",
+            raw.name
+        )));
     }
     raw.reject_retired_health()?;
     Ok(raw)
@@ -997,12 +1124,21 @@ fn read_config_file(name: &AppName, path: &Path) -> Result<RawAppConfig> {
 
 fn template(paths: &RipuhPaths, name: &AppName) -> RawAppConfig {
     RawAppConfig {
-        schema: 1, name: name.to_string(), description: String::new(),
+        schema: 1,
+        name: name.to_string(),
+        description: String::new(),
         install_root: paths.apps_root.join(name.as_str()),
-        entrypoint: PathBuf::from(if paths.platform == crate::platform::HostPlatform::Windows { format!("{name}.exe") } else { name.to_string() }),
+        entrypoint: PathBuf::from(
+            if paths.platform == crate::platform::HostPlatform::Windows {
+                format!("{name}.exe")
+            } else {
+                name.to_string()
+            },
+        ),
         service_user: name.service_user_name(),
         environment_file: paths.env_dir.join(format!("{name}.env")),
-        keep_releases: 5, health: None,
+        keep_releases: 5,
+        health: None,
     }
 }
 
@@ -1015,10 +1151,18 @@ fn preflight(registry: &AppRegistry, args: ConfigFileArgs) -> Result<()> {
     let name = AppName::parse(args.app)?;
     let raw = read_config_file(&name, &args.from)?;
     if let Some(path) = args.environment_from.as_deref() {
-        if args.edit { return Err(RipuhError::Validation("environment changes are not supported by config edit".into())); }
+        if args.edit {
+            return Err(RipuhError::Validation(
+                "environment changes are not supported by config edit".into(),
+            ));
+        }
         read_environment_file(path)?;
     }
-    let config = if args.edit { registry.validate_edit(raw)? } else { registry.validate_new(raw)? };
+    let config = if args.edit {
+        registry.validate_edit(raw)?
+    } else {
+        registry.validate_new(raw)?
+    };
     print!("{}", toml::to_string_pretty(&config.to_raw())?);
     Ok(())
 }
@@ -1042,8 +1186,11 @@ fn print_list(statuses: Vec<crate::app::AppStatus>) {
 }
 
 fn print_version_selected(release: &ReleaseId, restart_now: bool) {
-    if restart_now { println!("Selected {release} and completed native restart transaction"); }
-    else { println!("Selected {release} for the next service start (no restart requested)"); }
+    if restart_now {
+        println!("Selected {release} and completed native restart transaction");
+    } else {
+        println!("Selected {release} for the next service start (no restart requested)");
+    }
 }
 
 fn print_status(status: crate::app::AppStatus, runtime: crate::deployment::AppRuntimeState) {
@@ -1077,7 +1224,9 @@ fn print_status(status: crate::app::AppStatus, runtime: crate::deployment::AppRu
     println!("Entrypoint:     {}", status.config.entrypoint.display());
     println!(
         "Current:        {}",
-        crate::deployment::ReleaseStore::current_release(&status.config).map(|id| id.map_or_else(|| "-".to_owned(), |id| id.to_string())).unwrap_or_else(|_| "unknown".to_owned())
+        crate::deployment::ReleaseStore::current_release(&status.config)
+            .map(|id| id.map_or_else(|| "-".to_owned(), |id| id.to_string()))
+            .unwrap_or_else(|_| "unknown".to_owned())
     );
     println!(
         "Previous:       {}",
@@ -1207,7 +1356,9 @@ fn run_windows(command: Command) -> Result<()> {
         Command::Doctor => run_doctor_command(&runner, &paths)?,
         Command::List => print_list(manager.list()?),
         Command::Add(args) => {
-            if args.environment_from.is_some() { return Err(unsupported("W6 remote administration parity")); }
+            if args.environment_from.is_some() {
+                return Err(unsupported("W6 remote administration parity"));
+            }
             let raw = build_add_config(&paths, args)?;
             let name = raw.name.clone();
             broker::request(&paths, Operation::Register(Box::new(raw)))?;
@@ -1225,17 +1376,28 @@ fn run_windows(command: Command) -> Result<()> {
         Command::DeployKeys(_) => return Err(unsupported("W6")),
         Command::Updater(_) => return Err(unsupported("W5")),
         Command::Edge(_) => return Err(unsupported("W8")),
-        Command::App(_) | Command::Service { .. } => unreachable!("resolved before platform dispatch"),
+        Command::App(_) | Command::Service { .. } => {
+            unreachable!("resolved before platform dispatch")
+        }
         Command::Application { app, command } => {
             let name = AppName::parse(app)?;
             match command {
-                AppCommand::Config { command: None | Some(NativeConfigCommand::Show) } => print!("{}", registry.raw_text(&name)?),
-                AppCommand::Config { command: Some(NativeConfigCommand::Edit) } => return Err(unsupported("W6 remote administration parity")),
+                AppCommand::Config {
+                    command: None | Some(NativeConfigCommand::Show),
+                } => print!("{}", registry.raw_text(&name)?),
+                AppCommand::Config {
+                    command: Some(NativeConfigCommand::Edit),
+                } => return Err(unsupported("W6 remote administration parity")),
                 AppCommand::Upload(args) => {
                     registry.load(&name)?;
                     let artifact = prepare_native_upload(&name, args)?;
                     let checksum = crate::deployment::sha256_file(artifact.path())?;
-                    crate::platform::windows::deployment::submit(&paths, &name, artifact.path(), &checksum)?;
+                    crate::platform::windows::deployment::submit(
+                        &paths,
+                        &name,
+                        artifact.path(),
+                        &checksum,
+                    )?;
                     println!("deployed {}", artifact.name().release);
                 }
                 AppCommand::Validate => {
@@ -1246,7 +1408,9 @@ fn run_windows(command: Command) -> Result<()> {
                     manager.status(&name)?,
                     AppStateStore::new(paths).load(&name)?,
                 ),
-                AppCommand::Enable | AppCommand::Disable => return Err(unsupported("W6 remote administration parity")),
+                AppCommand::Enable | AppCommand::Disable => {
+                    return Err(unsupported("W6 remote administration parity"));
+                }
                 AppCommand::Start | AppCommand::Stop | AppCommand::Restart => {
                     let operation = match command {
                         AppCommand::Start => Operation::Start(name.to_string()),
@@ -1300,16 +1464,33 @@ fn run_windows(command: Command) -> Result<()> {
                     println!("rollback requested for {name}");
                 }
                 AppCommand::Version { command } => match command {
-                    VersionCommand::Set { release, restart_now } => {
+                    VersionCommand::Set {
+                        release,
+                        restart_now,
+                    } => {
                         let release = ReleaseId::parse(release)?;
-                        broker::request(&paths, Operation::SetVersion { app: name.to_string(), release: release.to_string(), restart_now })?;
+                        broker::request(
+                            &paths,
+                            Operation::SetVersion {
+                                app: name.to_string(),
+                                release: release.to_string(),
+                                restart_now,
+                            },
+                        )?;
                         print_version_selected(&release, restart_now);
                     }
                     other => {
-                        let _lock = crate::util::lock::FileLock::acquire(paths.locks_dir.join(format!("app-{name}.lock")))?;
+                        let _lock = crate::util::lock::FileLock::acquire(
+                            paths.locks_dir.join(format!("app-{name}.lock")),
+                        )?;
                         let app = registry.load(&name)?;
                         let state = AppStateStore::new(paths.clone()).load(&name)?;
-                        crate::deployment::selection::print_versions(&app, &WindowsServiceManager::new(&paths), state.previous_release.as_deref(), matches!(other, VersionCommand::List))?;
+                        crate::deployment::selection::print_versions(
+                            &app,
+                            &WindowsServiceManager::new(&paths),
+                            state.previous_release.as_deref(),
+                            matches!(other, VersionCommand::List),
+                        )?;
                     }
                 },
                 AppCommand::Prune => {
