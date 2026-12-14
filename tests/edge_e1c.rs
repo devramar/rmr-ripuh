@@ -45,6 +45,7 @@ fn every_edge_operation_maps_to_native_cli_and_correct_elevation() {
         (EdgeRequest::RouteRemove { host: hostname.clone() }, "'route' 'remove' 'api.example.test'", true),
         (EdgeRequest::Test, "'test'", true),
         (EdgeRequest::Reload, "'reload'", true),
+        (EdgeRequest::Uninstall { provider: Some(ripuh::edge::EdgeProviderKind::Nginx) }, "'uninstall' 'nginx'", true),
         (EdgeRequest::TlsIssue { host: hostname }, "'tls' 'issue' 'api.example.test'", true),
         (EdgeRequest::TlsRenew { dry_run: false }, "'tls' 'renew'", true),
         (EdgeRequest::TlsRenew { dry_run: true }, "'tls' 'renew' '--dry-run'", true),
@@ -116,7 +117,7 @@ fn native_and_workstation_edge_help_is_offline_and_aligned() {
         &["edge"], &["edge", "status"], &["edge", "routes"],
         &["edge", "route"], &["edge", "route", "list"], &["edge", "route", "add"],
         &["edge", "route", "edit"], &["edge", "route", "show"], &["edge", "route", "remove"],
-        &["edge", "test"], &["edge", "reload"], &["edge", "tls"], &["edge", "tls", "issue"],
+        &["edge", "test"], &["edge", "reload"], &["edge", "uninstall"], &["edge", "tls"], &["edge", "tls", "issue"],
         &["edge", "tls", "renew"], &["edge", "install"], &["edge", "install", "nginx"], &["edge", "install", "cloudflare"],
     ];
     for scope in scopes {

@@ -15,3 +15,5 @@ ARCH_REFERENCE:Deployment Engine
 ARCH_REFERENCE:Edge Delivery
 
 `dev/admin.rs` delegates validated edge requests to the native `edge` CLI; reads are unprivileged, while mutations and provider maintenance use administrator elevation.
+
+The existing-server update path in `manager.rs` reuses distribution inspection and the native installer; see [server update](../../docs/server-update.md).

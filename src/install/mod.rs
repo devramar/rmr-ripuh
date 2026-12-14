@@ -102,7 +102,7 @@ impl<'a, R: CommandRunner> Installer<'a, R> {
         self.install_sudoers()?;
         self.install_updater_units()?;
 
-        if options.nginx || options.auto_tls {
+        if options.nginx && !options.auto_tls {
             EdgeModuleInstaller::new(self.runner, self.paths.clone()).install_nginx()?;
         }
         if options.auto_tls {
@@ -152,6 +152,13 @@ impl<'a, R: CommandRunner> Installer<'a, R> {
         self.ensure_root()?;
         self.validate_ubuntu()?;
         EdgeModuleInstaller::new(self.runner, self.paths.clone()).install_auto_tls(email)
+    }
+
+    /// Unplug only the selected provider; desired routes remain on disk.
+    pub fn uninstall_edge_module(&self, provider: Option<crate::edge::EdgeProviderKind>) -> Result<()> {
+        self.ensure_root()?;
+        self.validate_ubuntu()?;
+        crate::edge::uninstall_provider(self.runner, &self.paths, provider)
     }
 
     fn ensure_root(&self) -> Result<()> {

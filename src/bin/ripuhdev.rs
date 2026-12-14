@@ -24,6 +24,7 @@ const SERVER_RESERVED: &[&str] = &[
     "status",
     "doctor",
     "ssh",
+    "update",
     "credentials",
     "identity",
     "service",
@@ -197,6 +198,13 @@ enum ServerCommand {
     Doctor(AdminArgs),
     /// Open an interactive administrator SSH shell (no automatic sudo).
     Ssh(AdminArgs),
+    /// Update the installed server from a local distribution without reauthorising keys.
+    Update {
+        #[arg(long)]
+        server_package: PathBuf,
+        #[command(flatten)]
+        admin: AdminArgs,
+    },
     /// Manage local admin credential references.
     Credentials {
         #[command(subcommand)]
@@ -308,6 +316,12 @@ enum EdgeCommand {
     Install {
         #[command(subcommand)]
         command: EdgeInstallCommand,
+    },
+    /// Unplug the selected provider, keeping routes for reinstallation.
+    Uninstall {
+        provider: Option<String>,
+        #[command(flatten)]
+        admin: AdminArgs,
     },
     /// Manage public hostnames and their loopback upstreams.
     Route {
@@ -990,6 +1004,7 @@ fn run_server<R: ripuh::util::command::CommandRunner>(
             }
             dev.admin_shell(host, &admin.access())?;
         }
+        ServerCommand::Update { server_package, admin } => dev.update_server(host, &admin.access(), &server_package, admin_terminal())?,
         ServerCommand::Doctor(admin) => dev.administer(host, &admin.access(), &AdminRequest::Doctor, admin_terminal())?,
         ServerCommand::Edge { command } => run_remote_edge(dev, host, command)?,
         ServerCommand::Service { command } => {
@@ -1037,6 +1052,10 @@ fn run_remote_edge<R: ripuh::util::command::CommandRunner>(
         EdgeCommand::Routes(admin) => (EdgeRequest::RouteList, admin),
         EdgeCommand::Test(admin) => (EdgeRequest::Test, admin),
         EdgeCommand::Reload(admin) => (EdgeRequest::Reload, admin),
+        EdgeCommand::Uninstall { provider, admin } => {
+            let provider = provider.as_deref().map(ripuh::edge::EdgeProviderKind::parse_installed).transpose()?;
+            (EdgeRequest::Uninstall { provider }, admin)
+        }
         EdgeCommand::Install { command: EdgeInstallCommand::Cloudflare { credentials, admin } } =>
             return dev.install_cloudflare(host, &admin.access(), &credentials, admin_terminal()),
         EdgeCommand::Install { command: EdgeInstallCommand::Nginx { tls_email, admin } } =>

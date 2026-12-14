@@ -598,7 +598,11 @@ fn check_edge_modules<R: CommandRunner>(
     checks.push(ok(format!("edge provider: {selected}")));
     if selected == EdgeProviderKind::None {
         match EdgeRouteRegistry::new(paths.clone()).list() {
-            Ok(routes) if !routes.is_empty() => checks.push(error("edge routes exist without a selected provider")),
+            Ok(routes) if !routes.is_empty() => match crate::edge::routes_detached(paths) {
+                Ok(true) => checks.push(ok(format!("{} saved edge route(s) intentionally unplugged", routes.len()))),
+                Ok(false) => checks.push(error("edge routes exist without a selected provider")),
+                Err(err) => checks.push(error(format!("edge detach state: {err}"))),
+            },
             Err(err) => checks.push(error(format!("edge route registry validation failed: {err}"))),
             _ => {}
         }

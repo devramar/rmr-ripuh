@@ -329,6 +329,46 @@ impl<'a, R: CommandRunner> RipuhDev<'a, R> {
         Ok(())
     }
 
+    /// Upgrade an existing Ubuntu installation using the same distribution installer.
+    /// Do not regenerate/import keys, modify the saved profile or upgrade the OS.
+    pub fn update_server(&self, host: &HostProfileName, access: &AdminAccess, package: &Path, interactive: bool) -> Result<()> {
+        let package = self.resolve_server_package(Some(package))?;
+        let (profile, admin) = self.administrator_credentials(host, access)?;
+        if profile.platform == Some(HostPlatform::Windows) && admin.ssh_host.is_none() && admin.port.is_none() {
+            admin::require_linux(HostPlatform::Windows)?;
+        }
+        // Verify the actual endpoint and architecture even when a cached runtime exists.
+        let probe = self.administration_spec(&profile, &admin,
+            "set -e; test -x /usr/local/bin/ripuh; uname -sm; . /etc/os-release; printf '%s\\n' \"$ID\"", false)?;
+        let output = admin::check_output(self.runner.run(&probe)?)?.stdout_string();
+        let runtime = match output.lines().collect::<Vec<_>>().as_slice() {
+            ["Linux x86_64", "ubuntu"] => "linux-x64",
+            ["Linux aarch64", "ubuntu"] => "linux-arm64",
+            _ => return Err(RipuhError::UnsupportedPlatform("update requires an existing RIPUH installation on Ubuntu x64/arm64".into())),
+        };
+        let version = super::bootstrap::inspect_bootstrap_package(&package, runtime)?;
+        let digest = sha256_file(&package)?;
+        let directory = format!("/tmp/ripuh-update.{}", Uuid::new_v4().simple());
+        let mkdir = format!("umask 077; mkdir -m 700 -- {}", admin::quote(&directory));
+        let spec = self.administration_spec(&profile, &admin, &mkdir, false)?;
+        admin::check_output(self.runner.run(&spec)?)?;
+        println!("Updating {host} to RIPUH {version} ({runtime})");
+        let result = (|| -> Result<()> {
+            self.admin_scp(&profile, &admin, &package, &format!("{directory}/server.tar.gz"))?;
+            let sudo = if interactive { "sudo" } else { "sudo -n" };
+            let command = format!("set -e; cd {}; printf '%s  server.tar.gz\\n' '{}' | sha256sum -c -; mkdir package; tar -xzf server.tar.gz -C package --strip-components=1; cd package; {sudo} -v || exit 77; exec {sudo} -- ./INSTALL --skip-system-upgrade --non-interactive", admin::quote(&directory), digest);
+            let spec = self.administration_spec(&profile, &admin, &command, interactive)?;
+            admin::check_output(self.runner.run_streaming(&spec)?)?;
+            Ok(())
+        })();
+        let cleanup = format!("rm -rf -- {}", admin::quote(&directory));
+        let spec = self.administration_spec(&profile, &admin, &cleanup, false)?;
+        let cleaned = self.runner.run(&spec).and_then(admin::check_output);
+        if cleaned.is_err() { eprintln!("warning: remote update cleanup failed; remove {directory} on the server"); }
+        result?;
+        cleaned.map(|_| ())
+    }
+
     /// Import a tunnel credential through the administrator channel. The secret is
     /// transferred over stdin into a private staging directory, never shell argv.
     pub fn install_cloudflare(&self, host: &HostProfileName, access: &AdminAccess, source: &Path, interactive: bool) -> Result<()> {

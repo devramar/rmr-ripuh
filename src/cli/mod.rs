@@ -204,6 +204,8 @@ enum EdgeCommand {
         #[command(subcommand)]
         command: EdgeInstallCommand,
     },
+    /// Unplug the selected provider, keeping routes for reinstallation.
+    Uninstall { provider: Option<String> },
     /// Manage public hostnames and their loopback upstreams.
     Route {
         #[command(subcommand)]
@@ -797,8 +799,16 @@ fn run_edge<R: CommandRunner>(
                 installed_label(status.auto_tls_installed)
             );
             println!("Routes:          {}", status.routes);
+            if status.provider == crate::edge::EdgeProviderKind::None && status.routes > 0 {
+                println!("Route delivery:  inactive (saved routes retained)");
+            }
         }
         EdgeCommand::Routes => print_edge_routes(&registry)?,
+        EdgeCommand::Uninstall { provider } => {
+            let provider = provider.as_deref().map(crate::edge::EdgeProviderKind::parse_installed).transpose()?;
+            Installer::production(runner).uninstall_edge_module(provider)?;
+            println!("Edge provider unplugged; saved routes retained.");
+        }
         EdgeCommand::Install { command: EdgeInstallCommand::Cloudflare { credentials } } => {
             Installer::production(runner).install_cloudflare_module(&credentials)?;
         }
