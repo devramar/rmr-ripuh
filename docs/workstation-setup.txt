@@ -1,0 +1,81 @@
+RIPUH — NEW MACHINE SETUP
+=========================
+
+This guide connects a new Ubuntu server to an already installed ripuhdev.
+Append --help at any command level for the available options.
+
+1. Prepare the server
+---------------------
+
+Provision Ubuntu with an administrator account and enable SSH. If OpenSSH
+is not installed, run on the server console:
+
+    sudo apt update
+    sudo apt install openssh-server
+    sudo systemctl enable --now ssh
+
+Find the address with `hostname -I`. The workstation must be able to reach
+SSH, and the administrator must be permitted to use sudo. If a firewall
+is active, allow SSH from the workstation. For password-first bootstrap,
+SSH password or keyboard-interactive login must be enabled for this user.
+Verify the server's host-key fingerprint on its console, for example:
+
+    sudo ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
+
+Have a compatible RIPUH Ubuntu server distribution (.tar.gz) available on
+the workstation. A .sha256 sidecar, if supplied, is checked automatically.
+
+2. Run the guided bootstrap
+---------------------------
+
+On the workstation:
+
+    ripuhdev util bootstrap
+
+Enter a server name, address, port and administrator username. Select
+username/password (default), an existing SSH keypair, or an SSH agent.
+OpenSSH prompts for the password and host-key confirmation itself; RIPUH
+never stores the password. Compare the presented fingerprint to the
+server's fingerprint before accepting.
+
+Choose a new or existing administrator keypair, local server distribution,
+deployment identity, optional edge/TLS modules, package upgrade preference
+and whether to remember administrative credential references. The wizard
+shows a transaction summary and defaults to no at confirmation. It can
+record SSH host trust during preflight; key generation, public-key
+installation and RIPUH installation occur only after confirmation.
+
+Latest/specific release downloads are displayed but unavailable for now.
+Choose the local package option. Password and passphrase prompts can recur
+because bootstrap uses separate OpenSSH connections; an SSH agent can help
+with a passphrase-protected key. The installer also prompts for sudo if
+required. The separate deployment identity remains restricted to SFTP.
+
+If a confirmed attempt fails, keep the generated keys and select existing
+credentials on retry. Remote key authorisation and partial installation are
+not automatically undone. A new profile is saved only after restricted
+SFTP verification succeeds. Password authentication is not disabled globally.
+
+3. Verify the new machine
+-------------------------
+
+    ripuhdev servers list
+    ripuhdev my-server status
+    ripuhdev my-server identity test
+
+If you chose to store credentials, inspect the references with:
+
+    ripuhdev my-server credentials show
+    ripuhdev my-server doctor
+
+Doctor uses administrator SSH and may prompt for sudo.
+
+You can add or remove references later with `credentials store` and
+`credentials forget`. Forgetting never deletes or revokes the SSH key.
+The restricted deployment identity does not use administrator credentials.
+
+For an existing authorised administrator key and automation, see:
+
+    ripuhdev util bootstrap --help
+
+The machine is now ready for RIPUH application registration.

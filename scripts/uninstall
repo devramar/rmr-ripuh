@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Normal removal preserves profiles and keys; purge is explicitly destructive.
+set -Eeuo pipefail
+
+PURGE=0
+for arg in "$@"; do
+    case "$arg" in
+        --purge) PURGE=1 ;;
+        -h|--help)
+            echo "usage: uninstall [--purge]"
+            echo "  --purge  also delete ripuhdev host profiles and private deployment identities"
+            exit 0
+            ;;
+        *) echo "error: unknown argument: $arg" >&2; exit 2 ;;
+    esac
+done
+
+DEST_DIR="${RIPUHDEV_INSTALL_DIR:-${HOME:?HOME is required}/.local/bin}"
+CONFIG_DIR="${RIPUHDEV_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/ripuh}"
+rm -f -- "$DEST_DIR/ripuhdev"
+echo "removed $DEST_DIR/ripuhdev"
+if [[ "$PURGE" == "1" ]]; then
+    rm -rf -- "$CONFIG_DIR"
+    echo "purged ripuhdev configuration and deployment identities: $CONFIG_DIR"
+else
+    echo "preserved ripuhdev configuration: $CONFIG_DIR"
+fi

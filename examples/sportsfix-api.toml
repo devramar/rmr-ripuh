@@ -1,0 +1,8 @@
+schema = 1
+name = "sportsfix-api"
+description = "SportsFix public API"
+install_root = "/opt/ripuh/apps/sportsfix-api"
+entrypoint = "SportsFix.Api"
+service_user = "ripuh-sportsfix-api"
+environment_file = "/etc/ripuh/env/sportsfix-api.env"
+keep_releases = 5

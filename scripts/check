@@ -1,0 +1,179 @@
+#!/usr/bin/env bash
+# Inclusive step selection is a developer convenience, not evidence of skipped gates.
+set -uo pipefail
+
+ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." >/dev/null 2>&1 && pwd)"
+WINDOWS_TARGET="x86_64-pc-windows-msvc"
+SKIP_WINDOWS=false
+MIN_STEP=1
+MAX_STEP=10
+BOUNDS=()
+
+usage() {
+    cat <<'USAGE'
+Usage: scripts/check [min-step [max-step]] [--skip-windows]
+
+Runs the full local RIPUH development gate and stops on the first failure.
+On Linux/macOS, Windows target checking and linking are included by default and
+require cargo-xwin.
+
+Bounds are inclusive (1–10); one number runs from that step onward.
+Skipped steps keep their original numbering. --skip-windows overrides bounds.
+
+Options:
+  --skip-windows   Skip Windows cross-target verification.
+  -h, --help       Show this help.
+USAGE
+}
+
+while (($#)); do
+    case "$1" in
+        --skip-windows)
+            SKIP_WINDOWS=true
+            shift
+            ;;
+        -h|--help)
+            usage
+            exit 0
+            ;;
+        [1-9]|10)
+            BOUNDS+=("$1")
+            shift
+            ;;
+        *)
+            echo "error: unknown argument '$1'" >&2
+            usage >&2
+            exit 2
+            ;;
+    esac
+done
+if ((${#BOUNDS[@]} > 2)); then
+    echo 'error: expected at most two step numbers' >&2
+    exit 2
+fi
+MIN_STEP=${BOUNDS[0]:-1}
+MAX_STEP=${BOUNDS[1]:-10}
+if ((MIN_STEP > MAX_STEP)); then
+    echo 'error: minimum step exceeds maximum step' >&2
+    exit 2
+fi
+
+host_platform() {
+    case "$(uname -s 2>/dev/null || true)" in
+        Linux*) printf 'linux\n' ;;
+        Darwin*) printf 'macos\n' ;;
+        MINGW*|MSYS*|CYGWIN*) printf 'windows\n' ;;
+        *) printf 'unknown\n' ;;
+    esac
+}
+
+check_script_syntax() {
+    local pycache="$ROOT/target/check-pycache"
+    mkdir -p "$pycache"
+
+    local python_files=()
+    while IFS= read -r -d '' file; do
+        python_files+=("$file")
+    done < <(find "$ROOT/scripts" -maxdepth 1 -type f -name '*.py' -print0 | sort -z)
+
+    if ((${#python_files[@]})); then
+        PYTHONPYCACHEPREFIX="$pycache" python3 -m py_compile "${python_files[@]}" || return $?
+    fi
+
+    local shell_files=(
+        "$ROOT/INSTALL"
+        "$ROOT/scripts/install"
+        "$ROOT/scripts/update"
+        "$ROOT/scripts/uninstall"
+        "$ROOT/scripts/build"
+        "$ROOT/scripts/check"
+        "$ROOT/scripts/acceptance_ubuntu.sh"
+    )
+    local file
+    for file in "${shell_files[@]}"; do
+        bash -n "$file" || return $?
+    done
+}
+
+require_xwin() {
+    if command -v cargo-xwin >/dev/null 2>&1; then
+        return 0
+    fi
+    cat >&2 <<'ERROR'
+cargo-xwin is required for the Windows verification steps.
+Install it with:
+  cargo install --locked cargo-xwin
+Or rerun with --skip-windows when intentionally checking only the host platform.
+ERROR
+    return 2
+}
+
+windows_check() {
+    require_xwin || return $?
+    cargo xwin check --target "$WINDOWS_TARGET" --all-targets --all-features
+}
+
+windows_build() {
+    require_xwin || return $?
+    "$ROOT/scripts/build" windows --all-targets --all-features
+}
+
+cd "$ROOT"
+host="$(host_platform)"
+
+steps=(
+    "clean"
+    "git whitespace"
+    "format"
+    "native check"
+    "clippy"
+    "native build"
+    "native tests"
+    "script syntax"
+)
+
+if [[ "$SKIP_WINDOWS" == false && "$host" != "windows" ]]; then
+    steps+=("windows check" "windows build")
+fi
+
+step_index=0
+step_total=${#steps[@]}
+steps_run=0
+
+run_step() {
+    local name="$1"
+    shift
+    step_index=$((step_index + 1))
+    if ((step_index < MIN_STEP || step_index > MAX_STEP)); then
+        return 0
+    fi
+    steps_run=$((steps_run + 1))
+    printf 'step %s [%d/%d]\n' "$name" "$step_index" "$step_total"
+    if "$@"; then
+        return 0
+    else
+        local status=$?
+        printf 'step %s [%d/%d] failed\n' "$name" "$step_index" "$step_total" >&2
+        exit "$status"
+    fi
+}
+
+run_step "clean" cargo clean
+run_step "git whitespace" git --no-pager diff --check
+run_step "format" cargo fmt --all -- --check
+run_step "native check" cargo check --all-targets --all-features
+run_step "clippy" cargo clippy --all-targets --all-features -- -D warnings
+run_step "native build" "$ROOT/scripts/build" current --all-targets --all-features
+run_step "native tests" cargo test --all-targets --all-features
+run_step "script syntax" check_script_syntax
+
+if [[ "$SKIP_WINDOWS" == false && "$host" != "windows" ]]; then
+    run_step "windows check" windows_check
+    run_step "windows build" windows_build
+fi
+
+if ((steps_run == 0)); then
+    printf 'no checks selected\n'
+else
+    printf 'all %d selected checks passed\n' "$steps_run"
+fi
