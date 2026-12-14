@@ -17,3 +17,5 @@ ARCH_REFERENCE:Edge Delivery
 `dev/admin.rs` delegates validated edge requests to the native `edge` CLI; reads are unprivileged, while mutations and provider maintenance use administrator elevation.
 
 The existing-server update path in `manager.rs` reuses distribution inspection and the native installer; see [server update](../../docs/server-update.md).
+
+E1e: the existing update command continues to pass `--skip-system-upgrade`; the server installer now probes installed base prerequisites and avoids apt entirely when they are satisfied. CLI help includes generic examples and constraints for update, bootstrap, edge routes, tunnel import, upload and release selection.

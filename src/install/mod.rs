@@ -59,17 +59,14 @@ impl<'a, R: CommandRunner> Installer<'a, R> {
         self.validate_ubuntu()?;
 
         let packages = AptPackageManager::new(self.runner);
-        packages.update()?;
-        if !options.skip_system_upgrade {
+        let required = ["ca-certificates", "openssh-server", "sudo", "coreutils", "util-linux"];
+        if options.skip_system_upgrade {
+            packages.ensure_installed(&required)?;
+        } else {
+            packages.update()?;
             packages.upgrade()?;
+            packages.install(&required)?;
         }
-        packages.install(&[
-            "ca-certificates",
-            "openssh-server",
-            "sudo",
-            "coreutils",
-            "util-linux",
-        ])?;
 
         self.install_binaries()?;
         let users = UbuntuUserManager::new(self.runner);

@@ -54,7 +54,7 @@ enum RootCommand {
         #[command(subcommand)]
         command: ServersCommand,
     },
-    /// Manage a named server. Example: ripuhdev my-server --help
+    /// Manage a named server. Example: ripuhdev example-remote --help
     #[command(external_subcommand)]
     Server(Vec<OsString>),
 }
@@ -66,6 +66,7 @@ enum RootCommand {
 )]
 enum UtilCommand {
     /// Guide a new Ubuntu server through SSH trust and installation, or use explicit flags.
+    #[command(after_help = "Example: ripuhdev util bootstrap example-remote --host 192.0.2.10 --identity example-deploy --server-package ./ripuh_1.0.0_linux-x64.tar.gz --skip-system-upgrade")]
     Bootstrap(BootstrapArgs),
     /// Generate an administrator Ed25519 SSH keypair.
     CreateCredentials {
@@ -85,19 +86,23 @@ enum UtilCommand {
 
 #[derive(Args, Debug)]
 struct BootstrapArgs {
-    /// Local server profile. Omit to start the interactive wizard.
+    /// Local server profile, e.g. example-remote. Omit to start the interactive wizard.
     profile: Option<String>,
+    /// Remote SSH address: hostname or IP, without a scheme or port.
     #[arg(long, requires = "profile")]
     host: Option<String>,
+    /// SSH port (1–65535).
     #[arg(long, default_value_t = 22)]
     port: u16,
+    /// Local restricted deployment key name, e.g. example-deploy.
     #[arg(long, requires = "profile")]
     identity: Option<String>,
     #[command(flatten)]
     admin: AdminArgs,
-    /// Local server distribution; remote release download is not implemented.
+    /// Local RIPUH server .tar.gz matching the remote architecture; remote downloads are not implemented.
     #[arg(long)]
     server_package: Option<PathBuf>,
+    /// Skip OS upgrades; install only missing base dependencies.
     #[arg(long)]
     skip_system_upgrade: bool,
     /// Install RIPUH's optional edge module.
@@ -119,7 +124,7 @@ struct AdminArgs {
     /// Override the stored administrator SSH username.
     #[arg(long, conflicts_with = "admin_ssh_host")]
     admin_user: Option<String>,
-    /// Existing privileged SSH private key path.
+    /// Local administrator SSH private key path (not the .pub file).
     #[arg(long)]
     admin_identity: Option<PathBuf>,
     /// SSH config alias instead of --admin-user.
@@ -152,16 +157,21 @@ enum ServersCommand {
     List,
     /// Register a local profile without installing anything remotely.
     Add {
+        /// Local profile name, e.g. example-remote.
         profile: String,
+        /// Remote SSH hostname or IP, without scheme or port.
         #[arg(long)]
         host: String,
+        /// SSH port (1–65535).
         #[arg(long, default_value_t = 22)]
         port: u16,
+        /// Local restricted deployment identity name, e.g. example-deploy.
         #[arg(long)]
         identity: String,
     },
     /// Remove a local profile. Remote authorisation is unchanged.
     Remove {
+        /// Local profile name, e.g. example-remote.
         profile: String,
         /// Also remove the local deployment key directory.
         #[arg(long)]
@@ -199,7 +209,9 @@ enum ServerCommand {
     /// Open an interactive administrator SSH shell (no automatic sudo).
     Ssh(AdminArgs),
     /// Update the installed server from a local distribution without reauthorising keys.
+    #[command(after_help = "Example: ripuhdev example-remote update --server-package ./dist/ripuh/latest/linux-x64/ripuh_latest_linux-x64.tar.gz")]
     Update {
+        /// Local RIPUH server .tar.gz distribution matching the remote architecture.
         #[arg(long)]
         server_package: PathBuf,
         #[command(flatten)]
@@ -225,7 +237,7 @@ enum ServerCommand {
         #[command(subcommand)]
         command: EdgeCommand,
     },
-    /// Manage a named application. Example: ripuhdev my-server my-api --help
+    /// Manage a named application. Example: ripuhdev example-remote example-api --help
     #[command(external_subcommand)]
     App(Vec<OsString>),
 }
@@ -233,7 +245,13 @@ enum ServerCommand {
 #[derive(Subcommand, Debug)]
 enum CredentialsCommand {
     /// Store a username and private-key path, not key contents.
-    Store { user: String, path: PathBuf },
+    #[command(after_help = "Example: ripuhdev example-remote credentials store example-admin ~/.ssh/example-admin")]
+    Store {
+        /// Administrator SSH login name.
+        user: String,
+        /// Local SSH private key path (not the .pub file).
+        path: PathBuf,
+    },
     /// Display stored references.
     Show,
     /// Remove references without deleting the referenced key.
@@ -281,12 +299,15 @@ enum ServiceCommand {
     List(AdminArgs),
     /// Register from an existing TOML configuration.
     Add {
+        /// Application name, e.g. example-api.
         app: String,
+        /// Path to a TOML application definition on the machine running this command.
         #[arg(long)]
         from: PathBuf,
         /// Optional initial private environment file (KEY=VALUE).
         #[arg(long)]
         environment_from: Option<PathBuf>,
+        /// Skip interactive confirmation.
         #[arg(long)]
         non_interactive: bool,
         #[command(flatten)]
@@ -294,12 +315,14 @@ enum ServiceCommand {
     },
     /// Create a service with an editor and confirmation.
     Create {
+        /// Application name, e.g. example-api.
         app: String,
         #[command(flatten)]
         admin: AdminArgs,
     },
     /// Remove a registered service.
     Remove {
+        /// Application name, e.g. example-api.
         app: String,
         #[command(flatten)]
         admin: AdminArgs,
@@ -318,7 +341,9 @@ enum EdgeCommand {
         command: EdgeInstallCommand,
     },
     /// Unplug the selected provider, keeping routes for reinstallation.
+    #[command(after_help = "Example: ripuhdev example-remote edge uninstall nginx\nInterrupts public routing; preserves packages, applications, and desired routes.")]
     Uninstall {
+        /// Expected provider: nginx or cloudflare. Omit to unplug the selected provider.
         provider: Option<String>,
         #[command(flatten)]
         admin: AdminArgs,
@@ -342,6 +367,7 @@ enum EdgeCommand {
 #[derive(Subcommand, Debug)]
 enum EdgeInstallCommand {
     /// Install a locally managed Cloudflare Tunnel using its tunnel JSON.
+    #[command(after_help = "Example: ripuhdev example-remote edge install cloudflare --credentials ./example-tunnel.json\nUse tunnel-specific JSON, not cert.pem or a remotely managed tunnel token.")]
     Cloudflare {
         /// Path to a tunnel credentials JSON file on this workstation.
         #[arg(long)]
@@ -350,6 +376,7 @@ enum EdgeInstallCommand {
         admin: AdminArgs,
     },
     /// Install or repair Nginx; optionally enable Certbot.
+    #[command(after_help = "Example: ripuhdev example-remote edge install nginx --tls-email admin@example.com")]
     Nginx {
         /// Enable automatic TLS using this ACME account email.
         #[arg(long, alias = "email")]
@@ -364,22 +391,36 @@ enum EdgeRouteCommand {
     /// List registered routes.
     List(AdminArgs),
     /// Add a hostname and loopback upstream.
+    #[command(after_help = "Example: ripuhdev example-remote edge route add api.example.com --app example-api --upstream http://127.0.0.1:8080 --tls none")]
     Add(EdgeRouteArgs),
     /// Update a route using the existing replacement semantics.
+    #[command(after_help = "Example: ripuhdev example-remote edge route edit api.example.com --app example-api --upstream http://127.0.0.1:8080 --tls none")]
     Edit(EdgeRouteArgs),
     /// Display the stored route definition.
-    Show { host: String, #[command(flatten)] admin: AdminArgs },
+    Show {
+        /// Registered DNS hostname, e.g. api.example.com.
+        host: String,
+        #[command(flatten)] admin: AdminArgs,
+    },
     /// Remove a public route.
-    Remove { host: String, #[command(flatten)] admin: AdminArgs },
+    Remove {
+        /// Registered DNS hostname, e.g. api.example.com.
+        host: String,
+        #[command(flatten)] admin: AdminArgs,
+    },
 }
 
 #[derive(Args, Debug)]
 struct EdgeRouteArgs {
+    /// DNS hostname without scheme, port or wildcard, e.g. api.example.com.
     host: String,
+    /// Name of an existing registered application, e.g. example-api.
     #[arg(long)]
     app: String,
+    /// HTTP loopback URL with explicit port (1–65535), no path/query/fragment. Example: http://127.0.0.1:8080.
     #[arg(long)]
     upstream: String,
+    /// TLS policy: none or auto. Cloudflare manages public TLS for either; Nginx auto requires Certbot.
     #[arg(long, default_value = "none")]
     tls: String,
     #[command(flatten)]
@@ -399,9 +440,17 @@ impl EdgeRouteArgs {
 #[derive(Subcommand, Debug)]
 enum EdgeTlsCommand {
     /// Issue the certificate for an automatic-TLS route.
-    Issue { host: String, #[command(flatten)] admin: AdminArgs },
+    Issue {
+        /// Registered hostname with tls=auto, e.g. api.example.com.
+        host: String,
+        #[command(flatten)] admin: AdminArgs,
+    },
     /// Run the selected provider's certificate renewal operation.
-    Renew { #[arg(long)] dry_run: bool, #[command(flatten)] admin: AdminArgs },
+    Renew {
+        /// Test renewal without applying new certificates.
+        #[arg(long)] dry_run: bool,
+        #[command(flatten)] admin: AdminArgs,
+    },
 }
 
 #[derive(Parser, Debug)]
@@ -434,9 +483,11 @@ enum AppCommand {
     /// Disable startup at boot without stopping the service.
     Disable(AdminArgs),
     /// Upload an ordinary or canonical gzip tar archive using restricted deployment access.
+    #[command(after_help = "Example: ripuhdev example-remote example-api upload ./example-api.tar.gz --version 1.2.3 --runtime linux-x64")]
     Upload(UploadArgs),
     /// Read or follow application logs.
     Logs {
+        /// Stream new log entries until interrupted.
         #[arg(short, long)]
         follow: bool,
         /// Number of recent log lines.
@@ -505,8 +556,11 @@ enum VersionCommand {
     /// Show selected and running releases.
     Current(AdminArgs),
     /// Select a retained release; optionally restart immediately.
+    #[command(after_help = "Example: ripuhdev example-remote example-api version set 1.2.3 --restart-now")]
     Set {
+        /// Existing immutable release ID, e.g. 1.2.3.
         version: String,
+        /// Restart immediately; otherwise keep the current process running until its next start.
         #[arg(long)]
         restart_now: bool,
         #[command(flatten)]
