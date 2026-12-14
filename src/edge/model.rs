@@ -1,7 +1,7 @@
 //! Validated edge-route domain types.
 //!
 //! Public hostnames and loopback-only upstreams are normalised here before they reach the
-//! Nginx renderer, keeping routing policy independent from configuration text generation.
+//! provider renderer, keeping routing policy independent from configuration text generation.
 
 use crate::app::AppName;
 use crate::error::{Result, RipuhError};

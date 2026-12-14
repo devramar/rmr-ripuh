@@ -5,6 +5,8 @@ mod manager;
 mod model;
 mod module_state;
 pub mod nginx;
+mod nginx_provider;
+mod provider;
 mod registry;
 
 pub use install::{
@@ -16,4 +18,6 @@ pub use model::{EdgeHost, EdgeRoute, RawEdgeRoute, TlsMode};
 pub use module_state::{
     is_installed as module_is_installed, load_auto_tls, require as require_module, validate_email,
 };
+pub use nginx_provider::NginxProvider;
+pub use provider::{EdgeProvider, EdgeProviderStatus};
 pub use registry::EdgeRouteRegistry;

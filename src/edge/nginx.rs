@@ -1,7 +1,7 @@
 //! Nginx configuration renderer for validated RIPUH edge routes.
 //!
 //! This module is intentionally pure: it renders desired configuration but never invokes
-//! Nginx. Transactional file installation/testing/reload belongs to the edge manager.
+//! Nginx. Transactional file installation/testing/reload belongs to the Nginx provider.
 
 use super::{EdgeRoute, TlsMode};
 use crate::config::RipuhPaths;

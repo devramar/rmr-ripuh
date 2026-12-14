@@ -2,7 +2,7 @@
 
 ARCH_NODE:Edge Delivery
 
-Optional public HTTP routing to validated loopback upstreams and optional certificate management. Owns generated proxy configuration, not external DNS or the underlying package. Route changes validate and reload transactionally; applications need not be HTTP services.
+Optional public HTTP routing to validated loopback upstreams and optional certificate management. Owns generated proxy configuration, not external DNS or the underlying package. A shared route manager coordinates provider-specific activation and recovery; applications need not be HTTP services.
 
 ARCH_REFERENCE:Application Management
 

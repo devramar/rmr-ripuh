@@ -3,6 +3,7 @@
 //! RIPUH owns only its generated proxy/renewal integration. The underlying apt packages
 //! remain host resources and are deliberately not treated as disposable RIPUH state.
 
+use super::manager::edge_lock;
 use super::module_state::{is_installed, validate_email, write_auto_tls, write_marker};
 use super::nginx;
 use super::registry::EdgeRouteRegistry;
@@ -27,6 +28,11 @@ impl<'a, R: CommandRunner> EdgeModuleInstaller<'a, R> {
     }
 
     pub fn install_nginx(&self) -> Result<()> {
+        let _lock = edge_lock(&self.paths)?;
+        self.install_nginx_locked()
+    }
+
+    fn install_nginx_locked(&self) -> Result<()> {
         let packages = AptPackageManager::new(self.runner);
         packages.update()?;
         packages.install(&["nginx"])?;
@@ -57,8 +63,9 @@ impl<'a, R: CommandRunner> EdgeModuleInstaller<'a, R> {
     }
 
     pub fn install_auto_tls(&self, email: &str) -> Result<()> {
+        let _lock = edge_lock(&self.paths)?;
         if !is_installed(&self.paths, "nginx") {
-            self.install_nginx()?;
+            self.install_nginx_locked()?;
         }
         validate_email(email)?;
 
