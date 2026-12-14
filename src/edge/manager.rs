@@ -11,6 +11,8 @@ use crate::util::lock::FileLock;
 #[derive(Clone, Debug)]
 pub struct EdgeStatus {
     pub provider: EdgeProviderKind,
+    pub provider_installed: bool,
+    pub provider_active: bool,
     pub nginx_installed: bool,
     pub auto_tls_installed: bool,
     pub routes: usize,
@@ -36,12 +38,15 @@ impl<'a, R: CommandRunner> EdgeManager<SelectedProvider<'a, R>> {
 
     pub fn status(&self) -> Result<EdgeStatus> {
         let (status, routes) = self.provider_status()?;
+        let provider = self.provider.kind()?;
         Ok(EdgeStatus {
-            provider: self.provider.kind()?,
-            nginx_installed: status.installed,
+            provider,
+            provider_installed: status.installed,
+            provider_active: status.active,
+            nginx_installed: provider == EdgeProviderKind::Nginx && status.installed,
             auto_tls_installed: status.local_tls_installed,
             routes,
-            nginx_active: status.active,
+            nginx_active: provider == EdgeProviderKind::Nginx && status.active,
         })
     }
 }

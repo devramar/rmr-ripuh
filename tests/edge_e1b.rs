@@ -137,7 +137,7 @@ fn invalid_or_conflicting_selection_never_falls_back_or_installs() {
 #[test]
 fn reserved_provider_names_and_windows_nginx_are_not_implemented() {
     for (platform, provider) in [
-        (HostPlatform::Linux, "cloudflare"),
+        (HostPlatform::Windows, "cloudflare"),
         (HostPlatform::Linux, "caddy"),
         (HostPlatform::Windows, "nginx"),
     ] {

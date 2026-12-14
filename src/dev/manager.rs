@@ -20,16 +20,7 @@ use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
 #[derive(Clone, Copy)]
-enum ConfigAction<'a> {
-    Register {
-        environment: Option<&'a [u8]>,
-    },
-    Edit,
-    Preflight {
-        edit: bool,
-        environment: Option<&'a [u8]>,
-    },
-}
+enum ConfigAction<'a> { Register { environment: Option<&'a [u8]> }, Edit, Preflight { edit: bool, environment: Option<&'a [u8]> } }
 
 #[derive(Clone, Debug, Default)]
 pub struct AdminAccess {
@@ -91,11 +82,7 @@ impl AdminAccess {
     }
 
     fn with_identity(&self, spec: CommandSpec) -> CommandSpec {
-        let spec = if self.direct {
-            super::bootstrap::direct_ssh(spec, false)
-        } else {
-            spec
-        };
+        let spec = if self.direct { super::bootstrap::direct_ssh(spec, false) } else { spec };
         match &self.identity {
             Some(key) => spec.arg("-i").arg(key.as_os_str()).args([
                 "-o",
@@ -238,26 +225,18 @@ impl<'a, R: CommandRunner> RipuhDev<'a, R> {
     }
 
     /// Resolve administrative credentials without requiring a platform probe.
-    fn administrator_credentials(
-        &self,
-        host: &HostProfileName,
-        admin: &AdminAccess,
-    ) -> Result<(HostProfile, AdminAccess)> {
+    fn administrator_credentials(&self, host: &HostProfileName, admin: &AdminAccess) -> Result<(HostProfile, AdminAccess)> {
         let profile = self.registry.load(host)?;
         let admin = admin.resolve(&profile)?;
         if admin.user.as_deref() == Some(profile.deploy_user.as_str()) {
-            return Err(RipuhError::Validation(
-                "administrative operations cannot use the restricted deployment user".to_owned(),
-            ));
+            return Err(RipuhError::Validation("administrative operations cannot use the restricted deployment user".to_owned()));
         }
         if let Some(key) = &admin.identity {
             // Do not implicitly repurpose any RIPUH-owned deployment key.
             let key = key.canonicalize().map_err(|error| io_error(key, error))?;
             if let Ok(keys) = self.paths.keys_dir.canonicalize() {
                 if key.starts_with(keys) {
-                    return Err(RipuhError::Validation(
-                        "administrative operations cannot use a RIPUH deployment key".to_owned(),
-                    ));
+                    return Err(RipuhError::Validation("administrative operations cannot use a RIPUH deployment key".to_owned()));
                 }
             }
         }
@@ -265,16 +244,9 @@ impl<'a, R: CommandRunner> RipuhDev<'a, R> {
     }
 
     /// Typed requests require platform detection; an interactive shell does not.
-    fn administration_target(
-        &self,
-        host: &HostProfileName,
-        access: &AdminAccess,
-    ) -> Result<(HostProfile, AdminAccess)> {
+    fn administration_target(&self, host: &HostProfileName, access: &AdminAccess) -> Result<(HostProfile, AdminAccess)> {
         let (profile, admin) = self.administrator_credentials(host, access)?;
-        let platform = if let Some(platform) = profile
-            .platform
-            .filter(|_| admin.ssh_host.is_none() && admin.port.is_none())
-        {
+        let platform = if let Some(platform) = profile.platform.filter(|_| admin.ssh_host.is_none() && admin.port.is_none()) {
             platform
         } else {
             let spec = self.administration_spec(&profile, &admin, "uname -s", false)?;
@@ -283,8 +255,7 @@ impl<'a, R: CommandRunner> RipuhDev<'a, R> {
             if output.is_success() {
                 HostPlatform::parse_probe(&output.stdout_string())?
             } else {
-                let spec =
-                    self.administration_spec(&profile, &admin, "cmd.exe /d /c ver", false)?;
+                let spec = self.administration_spec(&profile, &admin, "cmd.exe /d /c ver", false)?;
                 let output = admin::check_output(self.runner.run(&spec)?)?;
                 HostPlatform::parse_probe(&output.stdout_string())?
             }
@@ -293,43 +264,24 @@ impl<'a, R: CommandRunner> RipuhDev<'a, R> {
         Ok((profile, admin))
     }
 
-    fn administrator_ssh_spec(
-        &self,
-        profile: &HostProfile,
-        admin: &AdminAccess,
-        tty: bool,
-        shell: bool,
-    ) -> Result<CommandSpec> {
+    fn administrator_ssh_spec(&self, profile: &HostProfile, admin: &AdminAccess, tty: bool, shell: bool) -> Result<CommandSpec> {
         // Do not accept an SSH username embedded in a profile's host field.
         if profile.host.contains('@') || profile.host.starts_with('-') {
-            return Err(RipuhError::Validation(
-                "invalid administrator host endpoint".to_owned(),
-            ));
+            return Err(RipuhError::Validation("invalid administrator host endpoint".to_owned()));
         }
         let mut spec = CommandSpec::new("ssh").env("LC_ALL", "C").args([
             if tty { "-tt" } else { "-T" },
-            "-o",
-            "StrictHostKeyChecking=ask",
-            "-o",
-            "ControlPath=none",
-            "-o",
-            "ControlMaster=no",
-            "-o",
-            "ForwardAgent=no",
-            "-o",
-            "ForwardX11=no",
-            "-o",
-            "Tunnel=no",
-            "-o",
-            "ClearAllForwardings=yes",
-            "-o",
-            "PermitLocalCommand=no",
-            "-o",
-            "ConnectTimeout=10",
-            "-o",
-            "ServerAliveInterval=15",
-            "-o",
-            "ServerAliveCountMax=3",
+            "-o", "StrictHostKeyChecking=ask",
+            "-o", "ControlPath=none",
+            "-o", "ControlMaster=no",
+            "-o", "ForwardAgent=no",
+            "-o", "ForwardX11=no",
+            "-o", "Tunnel=no",
+            "-o", "ClearAllForwardings=yes",
+            "-o", "PermitLocalCommand=no",
+            "-o", "ConnectTimeout=10",
+            "-o", "ServerAliveInterval=15",
+            "-o", "ServerAliveCountMax=3",
         ]);
         if let Some(port) = admin.port_override(profile) {
             spec = spec.arg("-p").arg(port.to_string());
@@ -338,34 +290,18 @@ impl<'a, R: CommandRunner> RipuhDev<'a, R> {
             // Override local SSH config that would suppress a login shell. Older
             // Windows OpenSSH clients do not recognise the newer option names.
             spec = spec.args([
-                "-o",
-                "IgnoreUnknown=SessionType,ForkAfterAuthentication,StdinNull",
-                "-o",
-                "RemoteCommand=none",
-                "-o",
-                "SessionType=default",
-                "-o",
-                "ForkAfterAuthentication=no",
-                "-o",
-                "StdinNull=no",
+                "-o", "IgnoreUnknown=SessionType,ForkAfterAuthentication,StdinNull",
+                "-o", "RemoteCommand=none",
+                "-o", "SessionType=default",
+                "-o", "ForkAfterAuthentication=no",
+                "-o", "StdinNull=no",
             ]);
         }
-        Ok(admin
-            .with_identity(spec)
-            .arg("--")
-            .arg(admin.target(profile)?))
+        Ok(admin.with_identity(spec).arg("--").arg(admin.target(profile)?))
     }
 
-    fn administration_spec(
-        &self,
-        profile: &HostProfile,
-        admin: &AdminAccess,
-        remote: &str,
-        tty: bool,
-    ) -> Result<CommandSpec> {
-        Ok(self
-            .administrator_ssh_spec(profile, admin, tty, false)?
-            .arg(remote))
+    fn administration_spec(&self, profile: &HostProfile, admin: &AdminAccess, remote: &str, tty: bool) -> Result<CommandSpec> {
+        Ok(self.administrator_ssh_spec(profile, admin, tty, false)?.arg(remote))
     }
 
     /// Open the administrator's ordinary login shell, not an elevated shell.
@@ -377,26 +313,14 @@ impl<'a, R: CommandRunner> RipuhDev<'a, R> {
         let output = self.runner.run_passthrough(&spec)?;
         match output.code {
             Some(0) => Ok(()),
-            Some(code) => Err(RipuhError::RemoteAdministration {
-                code,
-                message: format!("SSH session exited with status {code}"),
-            }),
-            None => Err(RipuhError::RemoteAdministration {
-                code: 130,
-                message: "SSH session interrupted".into(),
-            }),
+            Some(code) => Err(RipuhError::RemoteAdministration { code, message: format!("SSH session exited with status {code}") }),
+            None => Err(RipuhError::RemoteAdministration { code: 130, message: "SSH session interrupted".into() }),
         }
     }
 
     /// Stream a typed administrative request directly to the operator. No shell
     /// strings, application files or credentials are accepted from the CLI here.
-    pub fn administer(
-        &self,
-        host: &HostProfileName,
-        access: &AdminAccess,
-        request: &AdminRequest,
-        interactive: bool,
-    ) -> Result<()> {
+    pub fn administer(&self, host: &HostProfileName, access: &AdminAccess, request: &AdminRequest, interactive: bool) -> Result<()> {
         let tty = interactive && request.needs_elevation();
         let command = request.command(tty)?;
         let (profile, admin) = self.administration_target(host, access)?;
@@ -405,18 +329,44 @@ impl<'a, R: CommandRunner> RipuhDev<'a, R> {
         Ok(())
     }
 
+    /// Import a tunnel credential through the administrator channel. The secret is
+    /// transferred over stdin into a private staging directory, never shell argv.
+    pub fn install_cloudflare(&self, host: &HostProfileName, access: &AdminAccess, source: &Path, interactive: bool) -> Result<()> {
+        let bytes = crate::edge::read_tunnel_credentials(source)?;
+        let (profile, admin) = self.administration_target(host, access)?;
+        let directory = format!("/tmp/ripuh-cloudflare.{}", Uuid::new_v4().simple());
+        let file = format!("{directory}/tunnel.json");
+        let mkdir = format!("umask 077; mkdir -m 700 -- {}", admin::quote(&directory));
+        let spec = self.administration_spec(&profile, &admin, &mkdir, false)?;
+        admin::check_output(self.runner.run(&spec)?)?;
+        let result = (|| -> Result<()> {
+            let write = format!("umask 077; set -C; cat > {}", admin::quote(&file));
+            let spec = self.administration_spec(&profile, &admin, &write, false)?.stdin_bytes(bytes);
+            admin::check_output(self.runner.run(&spec)?)?;
+            let args = vec!["edge".into(), "install".into(), "cloudflare".into(), "--credentials".into(), file.clone()];
+            let command = admin::linux_command(&args, true, interactive);
+            let spec = self.administration_spec(&profile, &admin, &command, interactive)?;
+            admin::check_output(self.runner.run_streaming(&spec)?)?;
+            Ok(())
+        })();
+        let cleanup = (|| -> Result<()> {
+            let command = format!("rm -f -- {} && rmdir -- {}", admin::quote(&file), admin::quote(&directory));
+            let spec = self.administration_spec(&profile, &admin, &command, false)?;
+            admin::check_output(self.runner.run(&spec)?)?;
+            Ok(())
+        })();
+        if cleanup.is_err() {
+            eprintln!("warning: private tunnel credential staging cleanup failed; remove {directory} on the host");
+        }
+        result?;
+        cleanup.map_err(|_| RipuhError::Message("Cloudflare installation succeeded but private credential staging cleanup failed".into()))
+    }
+
     /// Machine-readable capture for the upcoming editor/preflight workflows.
     /// Never allocate a PTY or capture a long-running/mutating operation.
-    pub fn capture_administration(
-        &self,
-        host: &HostProfileName,
-        access: &AdminAccess,
-        request: &AdminRequest,
-    ) -> Result<CommandOutput> {
+    pub fn capture_administration(&self, host: &HostProfileName, access: &AdminAccess, request: &AdminRequest) -> Result<CommandOutput> {
         if !request.can_capture() {
-            return Err(RipuhError::Validation(
-                "this administrative operation requires streaming output".to_owned(),
-            ));
+            return Err(RipuhError::Validation("this administrative operation requires streaming output".to_owned()));
         }
         let command = request.command(false)?;
         let (profile, admin) = self.administration_target(host, access)?;
@@ -427,154 +377,59 @@ impl<'a, R: CommandRunner> RipuhDev<'a, R> {
     /// Transfer an operator-selected TOML to a private remote directory,
     /// register through the native server CLI, and clean up. Higher-level
     /// interactive callers use preflight_registration and commit_registration.
-    pub fn register_from_config(
-        &self,
-        host: &HostProfileName,
-        access: &AdminAccess,
-        app: &AppName,
-        source: &Path,
-        interactive: bool,
-    ) -> Result<()> {
+    pub fn register_from_config(&self, host: &HostProfileName, access: &AdminAccess, app: &AppName, source: &Path, interactive: bool) -> Result<()> {
         admin::validate_app_scope(app)?;
         let metadata = fs::metadata(source).map_err(|error| io_error(source, error))?;
         if !metadata.is_file() || metadata.len() > 1024 * 1024 {
-            return Err(RipuhError::Validation(
-                "configuration must be a regular file no larger than 1 MiB".to_owned(),
-            ));
+            return Err(RipuhError::Validation("configuration must be a regular file no larger than 1 MiB".to_owned()));
         }
         // Read a bounded snapshot before connecting, rather than re-opening a
         // potentially changed path during transfer. No local temp copy is made.
         let mut bytes = Vec::new();
-        fs::File::open(source)
-            .map_err(|error| io_error(source, error))?
-            .take(1024 * 1024 + 1)
-            .read_to_end(&mut bytes)
-            .map_err(|error| io_error(source, error))?;
+        fs::File::open(source).map_err(|error| io_error(source, error))?.take(1024 * 1024 + 1).read_to_end(&mut bytes).map_err(|error| io_error(source, error))?;
         if bytes.len() > 1024 * 1024 {
-            return Err(RipuhError::Validation(
-                "configuration exceeds 1 MiB".to_owned(),
-            ));
+            return Err(RipuhError::Validation("configuration exceeds 1 MiB".to_owned()));
         }
-        self.transfer_config(
-            host,
-            access,
-            app,
-            &bytes,
-            ConfigAction::Register { environment: None },
-            interactive,
-        )?;
+        self.transfer_config(host, access, app, &bytes, ConfigAction::Register { environment: None }, interactive)?;
         Ok(())
     }
 
-    pub fn preflight_config(
-        &self,
-        host: &HostProfileName,
-        access: &AdminAccess,
-        app: &AppName,
-        bytes: &[u8],
-        edit: bool,
-    ) -> Result<CommandOutput> {
-        self.transfer_config(
-            host,
-            access,
-            app,
-            bytes,
-            ConfigAction::Preflight {
-                edit,
-                environment: None,
-            },
-            false,
-        )
+    pub fn preflight_config(&self, host: &HostProfileName, access: &AdminAccess, app: &AppName, bytes: &[u8], edit: bool) -> Result<CommandOutput> {
+        self.transfer_config(host, access, app, bytes, ConfigAction::Preflight { edit, environment: None }, false)
     }
 
-    pub fn commit_config(
-        &self,
-        host: &HostProfileName,
-        access: &AdminAccess,
-        app: &AppName,
-        bytes: &[u8],
-        edit: bool,
-        interactive: bool,
-    ) -> Result<()> {
-        let action = if edit {
-            ConfigAction::Edit
-        } else {
-            ConfigAction::Register { environment: None }
-        };
+    pub fn commit_config(&self, host: &HostProfileName, access: &AdminAccess, app: &AppName, bytes: &[u8], edit: bool, interactive: bool) -> Result<()> {
+        let action = if edit { ConfigAction::Edit } else { ConfigAction::Register { environment: None } };
         self.transfer_config(host, access, app, bytes, action, interactive)?;
         Ok(())
     }
 
-    pub fn preflight_registration(
-        &self,
-        host: &HostProfileName,
-        access: &AdminAccess,
-        app: &AppName,
-        bytes: &[u8],
-        environment: Option<&[u8]>,
-    ) -> Result<CommandOutput> {
-        self.transfer_config(
-            host,
-            access,
-            app,
-            bytes,
-            ConfigAction::Preflight {
-                edit: false,
-                environment,
-            },
-            false,
-        )
+    pub fn preflight_registration(&self, host: &HostProfileName, access: &AdminAccess, app: &AppName, bytes: &[u8], environment: Option<&[u8]>) -> Result<CommandOutput> {
+        self.transfer_config(host, access, app, bytes, ConfigAction::Preflight { edit: false, environment }, false)
     }
 
-    pub fn commit_registration(
-        &self,
-        host: &HostProfileName,
-        access: &AdminAccess,
-        app: &AppName,
-        bytes: &[u8],
-        environment: Option<&[u8]>,
-        interactive: bool,
-    ) -> Result<()> {
-        self.transfer_config(
-            host,
-            access,
-            app,
-            bytes,
-            ConfigAction::Register { environment },
-            interactive,
-        )?;
+    pub fn commit_registration(&self, host: &HostProfileName, access: &AdminAccess, app: &AppName, bytes: &[u8], environment: Option<&[u8]>, interactive: bool) -> Result<()> {
+        self.transfer_config(host, access, app, bytes, ConfigAction::Register { environment }, interactive)?;
         Ok(())
     }
 
     // A preflight and a commit are separate requests: the latter must revalidate
     // its private snapshot under the server locks. SSH loss can leave staging behind.
-    fn transfer_config(
-        &self,
-        host: &HostProfileName,
-        access: &AdminAccess,
-        app: &AppName,
-        bytes: &[u8],
-        action: ConfigAction<'_>,
-        interactive: bool,
-    ) -> Result<CommandOutput> {
+    fn transfer_config(&self, host: &HostProfileName, access: &AdminAccess, app: &AppName, bytes: &[u8], action: ConfigAction<'_>, interactive: bool) -> Result<CommandOutput> {
         admin::validate_app_scope(app)?;
         if bytes.len() > 1024 * 1024 {
-            return Err(RipuhError::Validation(
-                "configuration exceeds 1 MiB".to_owned(),
-            ));
+            return Err(RipuhError::Validation("configuration exceeds 1 MiB".to_owned()));
         }
         let (profile, admin) = self.administration_target(host, access)?;
         let directory = format!("/tmp/ripuh-admin.{}", Uuid::new_v4().simple());
         let file = format!("{directory}/app.toml");
         let environment_file = format!("{directory}/app.env");
         let environment = match action {
-            ConfigAction::Register { environment }
-            | ConfigAction::Preflight { environment, .. } => environment,
+            ConfigAction::Register { environment } | ConfigAction::Preflight { environment, .. } => environment,
             ConfigAction::Edit => None,
         };
         if let Some(bytes) = environment {
-            let text = std::str::from_utf8(bytes)
-                .map_err(|_| RipuhError::Validation("environment must be UTF-8".into()))?;
+            let text = std::str::from_utf8(bytes).map_err(|_| RipuhError::Validation("environment must be UTF-8".into()))?;
             crate::app::validate_environment_input(text)?;
         }
         let mkdir = format!("umask 077; mkdir -m 700 -- {}", admin::quote(&directory));
@@ -583,14 +438,8 @@ impl<'a, R: CommandRunner> RipuhDev<'a, R> {
         // Only clean up a directory that this operation successfully created.
         let result = (|| -> Result<CommandOutput> {
             let digest = format!("{:x}", Sha256::digest(bytes));
-            let write = format!(
-                "umask 077; set -C; cat > {path} && printf '%s  %s\\n' {digest} {path} | sha256sum -c --status",
-                path = admin::quote(&file),
-                digest = admin::quote(&digest)
-            );
-            let spec = self
-                .administration_spec(&profile, &admin, &write, false)?
-                .stdin_bytes(bytes.to_vec());
+            let write = format!("umask 077; set -C; cat > {path} && printf '%s  %s\\n' {digest} {path} | sha256sum -c --status", path = admin::quote(&file), digest = admin::quote(&digest));
+            let spec = self.administration_spec(&profile, &admin, &write, false)?.stdin_bytes(bytes.to_vec());
             admin::check_output(self.runner.run(&spec)?)?;
             let (verb, capture, edit) = match action {
                 ConfigAction::Register { .. } => ("add", false, false),
@@ -598,57 +447,31 @@ impl<'a, R: CommandRunner> RipuhDev<'a, R> {
                 ConfigAction::Preflight { edit, .. } => ("preflight", true, edit),
             };
             let mut args = vec![verb.to_owned(), app.to_string(), "--from".to_owned(), file];
-            if edit {
-                args.push("--edit".into());
-            }
+            if edit { args.push("--edit".into()); }
             if let Some(bytes) = environment {
                 let digest = format!("{:x}", Sha256::digest(bytes));
-                let write = format!(
-                    "umask 077; set -C; cat > {path} && printf '%s  %s\\n' {digest} {path} | sha256sum -c --status",
-                    path = admin::quote(&environment_file),
-                    digest = admin::quote(&digest)
-                );
-                let spec = self
-                    .administration_spec(&profile, &admin, &write, false)?
-                    .stdin_bytes(bytes.to_vec());
+                let write = format!("umask 077; set -C; cat > {path} && printf '%s  %s\\n' {digest} {path} | sha256sum -c --status", path = admin::quote(&environment_file), digest = admin::quote(&digest));
+                let spec = self.administration_spec(&profile, &admin, &write, false)?.stdin_bytes(bytes.to_vec());
                 admin::check_output(self.runner.run(&spec)?)?;
                 args.extend(["--environment-from".into(), environment_file.clone()]);
             }
             let command = admin::linux_command(&args, !capture, interactive && !capture);
-            let spec =
-                self.administration_spec(&profile, &admin, &command, interactive && !capture)?;
-            let output = if capture {
-                self.runner.run(&spec)?
-            } else {
-                self.runner.run_streaming(&spec)?
-            };
-            if capture && !output.is_success() {
-                eprintln!("{}", output.stderr_string());
-            }
+            let spec = self.administration_spec(&profile, &admin, &command, interactive && !capture)?;
+            let output = if capture { self.runner.run(&spec)? } else { self.runner.run_streaming(&spec)? };
+            if capture && !output.is_success() { eprintln!("{}", output.stderr_string()); }
             admin::check_output(output)
         })();
         let cleanup = (|| -> Result<()> {
-            let command = format!(
-                "rm -f -- {}/app.toml {}/app.env && rmdir -- {}",
-                admin::quote(&directory),
-                admin::quote(&directory),
-                admin::quote(&directory)
-            );
+            let command = format!("rm -f -- {}/app.toml {}/app.env && rmdir -- {}", admin::quote(&directory), admin::quote(&directory), admin::quote(&directory));
             let spec = self.administration_spec(&profile, &admin, &command, false)?;
             admin::check_output(self.runner.run(&spec)?)?;
             Ok(())
         })();
         if cleanup.is_err() {
-            eprintln!(
-                "warning: remote administrative temporary directory cleanup failed: {directory}; inspect/remove it on the server"
-            );
+            eprintln!("warning: remote administrative temporary directory cleanup failed: {directory}; inspect/remove it on the server");
         }
         let output = result?;
-        cleanup.map_err(|_| {
-            RipuhError::Message(
-                "configuration operation succeeded but remote temporary cleanup failed".to_owned(),
-            )
-        })?;
+        cleanup.map_err(|_| RipuhError::Message("configuration operation succeeded but remote temporary cleanup failed".to_owned()))?;
         Ok(output)
     }
 
@@ -809,12 +632,7 @@ impl<'a, R: CommandRunner> RipuhDev<'a, R> {
     }
 
     /// Install using an in-memory profile. Only publish after restricted access succeeds.
-    pub fn init_prepared(
-        &self,
-        profile: HostProfile,
-        admin: &AdminAccess,
-        mut options: InitOptions<'_>,
-    ) -> Result<()> {
+    pub fn init_prepared(&self, profile: HostProfile, admin: &AdminAccess, mut options: InitOptions<'_>) -> Result<()> {
         profile.validate()?;
         options.modules = options.modules.validated()?;
         let name = HostProfileName::parse(profile.name.clone())?;
@@ -822,9 +640,7 @@ impl<'a, R: CommandRunner> RipuhDev<'a, R> {
         if self.paths.host_file(&name).exists() {
             let existing = self.registry.load(&name)?;
             if existing.host != profile.host || existing.port != profile.port {
-                return Err(RipuhError::Validation(format!(
-                    "existing profile '{name}' points to a different endpoint"
-                )));
+                return Err(RipuhError::Validation(format!("existing profile '{name}' points to a different endpoint")));
             }
         }
         let admin = admin.resolve(&profile)?;
@@ -894,22 +710,13 @@ impl<'a, R: CommandRunner> RipuhDev<'a, R> {
         self.test_profile(&profile, &identity, false)
     }
 
-    fn test_profile(
-        &self,
-        profile: &HostProfile,
-        identity: &DeployIdentityName,
-        direct: bool,
-    ) -> Result<()> {
+    fn test_profile(&self, profile: &HostProfile, identity: &DeployIdentityName, direct: bool) -> Result<()> {
         let host = HostProfileName::parse(profile.name.clone())?;
         let key = self.paths.private_key(&host, identity);
         verify_private_key_permissions(&key)?;
         let target = ssh_target(&profile.deploy_user, &profile.host);
         let spec = CommandSpec::new("sftp");
-        let spec = if direct {
-            super::bootstrap::direct_ssh(spec, false)
-        } else {
-            spec
-        };
+        let spec = if direct { super::bootstrap::direct_ssh(spec, false) } else { spec };
         let spec = spec
             .arg("-q")
             .arg("-P")
@@ -986,9 +793,7 @@ impl<'a, R: CommandRunner> RipuhDev<'a, R> {
             }
         }
 
-        let sidecars = tempfile::Builder::new()
-            .prefix("upload-sidecars-")
-            .tempdir_in(&self.paths.root)?;
+        let sidecars = tempfile::Builder::new().prefix("upload-sidecars-").tempdir_in(&self.paths.root)?;
         secure_dir(sidecars.path())?;
         let temp_checksum = sidecars.path().join("checksum.sha256");
         let temp_ready = sidecars.path().join("ready");
@@ -1001,24 +806,9 @@ impl<'a, R: CommandRunner> RipuhDev<'a, R> {
         fs::write(&temp_ready, b"").map_err(|err| io_error(&temp_ready, err))?;
 
         let target = ssh_target(&profile.deploy_user, &profile.host);
-        self.deploy_scp(
-            profile,
-            &key,
-            &artifact,
-            &format!("{target}:/incoming/payloads/{archive_name}"),
-        )?;
-        self.deploy_scp(
-            profile,
-            &key,
-            &temp_checksum,
-            &format!("{target}:/incoming/payloads/{archive_name}.sha256"),
-        )?;
-        self.deploy_scp(
-            profile,
-            &key,
-            &temp_ready,
-            &format!("{target}:/incoming/ready/{}.ready", parsed.base()),
-        )?;
+        self.deploy_scp(profile, &key, &artifact, &format!("{target}:/incoming/payloads/{archive_name}"))?;
+        self.deploy_scp(profile, &key, &temp_checksum, &format!("{target}:/incoming/payloads/{archive_name}.sha256"))?;
+        self.deploy_scp(profile, &key, &temp_ready, &format!("{target}:/incoming/ready/{}.ready", parsed.base()))?;
         Ok(parsed)
     }
 
@@ -1144,9 +934,7 @@ impl<'a, R: CommandRunner> RipuhDev<'a, R> {
             self.admin_command(profile, admin, &command, true)
         })();
 
-        if let Err(error) =
-            self.admin_command(profile, admin, &format!("rm -rf {remote_tmp}"), false)
-        {
+        if let Err(error) = self.admin_command(profile, admin, &format!("rm -rf {remote_tmp}"), false) {
             eprintln!("warning: remote bootstrap cleanup failed for {remote_tmp}: {error}");
         }
         result
@@ -1210,9 +998,7 @@ impl<'a, R: CommandRunner> RipuhDev<'a, R> {
     }
 }
 
-pub(super) fn reject_ssh_transport_failure(
-    output: &crate::util::command::CommandOutput,
-) -> Result<()> {
+pub(super) fn reject_ssh_transport_failure(output: &crate::util::command::CommandOutput) -> Result<()> {
     if output.code == Some(255) {
         let stderr = output.stderr_string();
         let message = if stderr.contains("Permission denied") {

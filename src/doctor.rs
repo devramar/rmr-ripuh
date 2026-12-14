@@ -604,6 +604,15 @@ fn check_edge_modules<R: CommandRunner>(
         }
         return;
     }
+    if selected == EdgeProviderKind::Cloudflare {
+        match crate::edge::EdgeManager::new(runner, paths.clone()).status() {
+            Ok(status) if !status.provider_installed => checks.push(error("Cloudflare is selected but installation is incomplete")),
+            Ok(status) if !status.provider_active => checks.push(warn("Cloudflare connector is installed but inactive")),
+            Ok(_) => checks.push(ok("Cloudflare connector service is active (public connectivity not tested)")),
+            Err(err) => checks.push(error(format!("Cloudflare connector status: {err}"))),
+        }
+        return;
+    }
     if !module_is_installed(paths, "nginx") {
         checks.push(error("Nginx is selected but the module is not installed"));
         return;

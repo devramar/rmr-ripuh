@@ -327,6 +327,14 @@ enum EdgeCommand {
 
 #[derive(Subcommand, Debug)]
 enum EdgeInstallCommand {
+    /// Install a locally managed Cloudflare Tunnel using its tunnel JSON.
+    Cloudflare {
+        /// Path to a tunnel credentials JSON file on this workstation.
+        #[arg(long)]
+        credentials: PathBuf,
+        #[command(flatten)]
+        admin: AdminArgs,
+    },
     /// Install or repair Nginx; optionally enable Certbot.
     Nginx {
         /// Enable automatic TLS using this ACME account email.
@@ -1029,6 +1037,8 @@ fn run_remote_edge<R: ripuh::util::command::CommandRunner>(
         EdgeCommand::Routes(admin) => (EdgeRequest::RouteList, admin),
         EdgeCommand::Test(admin) => (EdgeRequest::Test, admin),
         EdgeCommand::Reload(admin) => (EdgeRequest::Reload, admin),
+        EdgeCommand::Install { command: EdgeInstallCommand::Cloudflare { credentials, admin } } =>
+            return dev.install_cloudflare(host, &admin.access(), &credentials, admin_terminal()),
         EdgeCommand::Install { command: EdgeInstallCommand::Nginx { tls_email, admin } } =>
             (EdgeRequest::InstallNginx { tls_email }, admin),
         EdgeCommand::Route { command } => match command {

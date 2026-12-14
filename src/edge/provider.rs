@@ -29,7 +29,7 @@ pub trait EdgeProvider {
     fn renew_certificates(&self, dry_run: bool) -> Result<()>;
 }
 
-use super::{EdgeProviderKind, NginxProvider, load_provider_selection};
+use super::{CloudflareProvider, EdgeProviderKind, NginxProvider, load_provider_selection};
 use crate::config::RipuhPaths;
 use crate::error::RipuhError;
 use crate::util::command::CommandRunner;
@@ -55,6 +55,7 @@ impl<'a, R: CommandRunner> SelectedProvider<'a, R> {
     fn backend(&self) -> Result<Box<dyn EdgeProvider + '_>> {
         match self.kind()? {
             EdgeProviderKind::Nginx => Ok(Box::new(NginxProvider::new(self.runner, self.paths.clone()))),
+            EdgeProviderKind::Cloudflare => Ok(Box::new(CloudflareProvider::new(self.runner, self.paths.clone()))),
             EdgeProviderKind::None => Err(RipuhError::Message(
                 "no edge provider selected; install an edge provider first".into()
             )),

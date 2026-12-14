@@ -134,6 +134,15 @@ impl<'a, R: CommandRunner> Installer<'a, R> {
         EdgeModuleInstaller::new(self.runner, self.paths.clone()).install_nginx()
     }
 
+    /// Import a locally managed tunnel through the same root/Ubuntu boundary as Nginx.
+    pub fn install_cloudflare_module(&self, source: &Path) -> Result<()> {
+        crate::edge::EdgeProviderKind::Cloudflare.require_supported(self.paths.platform)?;
+        self.ensure_root()?;
+        self.validate_ubuntu()?;
+        let bytes = crate::edge::read_tunnel_credentials(source)?;
+        crate::edge::install_cloudflare(self.runner, &self.paths, &bytes)
+    }
+
     pub fn install_auto_tls_module(&self, email: &str) -> Result<()> {
         if self.paths.platform == HostPlatform::Windows {
             return Err(RipuhError::UnsupportedPlatform(

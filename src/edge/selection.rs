@@ -32,10 +32,10 @@ impl fmt::Display for EdgeProviderKind {
 }
 
 impl EdgeProviderKind {
-    /// E1b supports no edge or Linux Nginx. Never silently fall back to Nginx.
+    /// Linux supports Nginx and Cloudflare. Never silently fall back to another provider.
     pub fn require_supported(self, platform: HostPlatform) -> Result<()> {
         match (self, platform) {
-            (Self::None, _) | (Self::Nginx, HostPlatform::Linux) => Ok(()),
+            (Self::None, _) | (Self::Nginx | Self::Cloudflare, HostPlatform::Linux) => Ok(()),
             _ => Err(RipuhError::UnsupportedPlatform(format!(
                 "edge provider '{self}' is not implemented on {platform}"
             ))),
@@ -75,6 +75,15 @@ pub fn load_provider_selection(paths: &RipuhPaths) -> Result<EdgeProviderKind> {
             return Err(RipuhError::Validation("invalid legacy Nginx module marker".into()));
         }
     }
+    let cloudflare_path = paths.module_marker("cloudflare");
+    let cloudflare = present(&cloudflare_path)?;
+    if cloudflare {
+        let marker: ModuleMarker = toml::from_str(&fs::read_to_string(&cloudflare_path)
+            .map_err(|err| io_error(&cloudflare_path, err))?)?;
+        if marker.schema != 1 || marker.name != "cloudflare" {
+            return Err(RipuhError::Validation("invalid Cloudflare module marker".into()));
+        }
+    }
     // The auto-TLS file is root-only and contains account settings. Do not read it
     // during unprivileged status; the certificate backend validates its contents.
     let auto_tls = present(&paths.module_marker("auto-tls"))?;
@@ -99,6 +108,9 @@ pub fn load_provider_selection(paths: &RipuhPaths) -> Result<EdgeProviderKind> {
         return Err(RipuhError::Validation(format!(
             "edge provider '{selected}' conflicts with the installed Nginx module; no implicit switch is permitted"
         )));
+    }
+    if cloudflare && selected != EdgeProviderKind::Cloudflare {
+        return Err(RipuhError::Validation("Cloudflare module marker requires an explicit matching provider selection".into()));
     }
     Ok(selected)
 }

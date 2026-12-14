@@ -1,5 +1,6 @@
 //! Optional host routing and TLS integration; not required by core deployment.
 
+mod cloudflare;
 mod install;
 mod manager;
 mod model;
@@ -10,6 +11,7 @@ mod provider;
 mod registry;
 mod selection;
 
+pub use cloudflare::{CLOUDFLARE_SERVICE, CloudflareProvider, cloudflare_unit, install_cloudflare, read_tunnel_credentials};
 pub use install::{
     CERTBOT_SERVICE, CERTBOT_TIMER, EdgeModuleInstaller, certbot_service, certbot_timer,
     renewal_hook,

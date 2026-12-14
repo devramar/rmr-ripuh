@@ -117,7 +117,7 @@ fn native_and_workstation_edge_help_is_offline_and_aligned() {
         &["edge", "route"], &["edge", "route", "list"], &["edge", "route", "add"],
         &["edge", "route", "edit"], &["edge", "route", "show"], &["edge", "route", "remove"],
         &["edge", "test"], &["edge", "reload"], &["edge", "tls"], &["edge", "tls", "issue"],
-        &["edge", "tls", "renew"], &["edge", "install"], &["edge", "install", "nginx"],
+        &["edge", "tls", "renew"], &["edge", "install"], &["edge", "install", "nginx"], &["edge", "install", "cloudflare"],
     ];
     for scope in scopes {
         for workstation in [false, true] {
@@ -132,6 +132,7 @@ fn native_and_workstation_edge_help_is_offline_and_aligned() {
                 if workstation { assert!(help.contains("--admin-identity")); }
             }
             if *scope == ["edge", "install", "nginx"] { assert!(help.contains("--tls-email")); }
+            if *scope == ["edge", "install", "cloudflare"] { assert!(help.contains("--credentials")); }
         }
     }
     assert!(!root.path().join("ripuh").exists());

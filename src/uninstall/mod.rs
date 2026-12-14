@@ -46,7 +46,11 @@ impl<'a, R: CommandRunner> Uninstaller<'a, R> {
         self.ensure_root()?;
         if options.purge {
             // Never destroy provider state that this version cannot safely remove.
-            load_provider_selection(&self.paths)?.require_supported(self.paths.platform)?;
+            let selected = load_provider_selection(&self.paths)?;
+            selected.require_supported(self.paths.platform)?;
+            if selected == crate::edge::EdgeProviderKind::Cloudflare {
+                return Err(RipuhError::Message("Cloudflare purge is not implemented until E1f; preserve connector state".into()));
+            }
             self.purge_managed_workloads()?;
         }
         self.remove_control_plane(options.purge)?;

@@ -222,6 +222,12 @@ enum EdgeCommand {
 
 #[derive(Subcommand, Debug)]
 enum EdgeInstallCommand {
+    /// Install a locally managed Cloudflare Tunnel using its tunnel JSON.
+    Cloudflare {
+        /// Path to a tunnel credentials JSON file on this host.
+        #[arg(long)]
+        credentials: PathBuf,
+    },
     /// Install or repair Nginx; optionally enable Certbot.
     Nginx {
         /// Enable automatic TLS using this ACME account email.
@@ -767,6 +773,13 @@ fn run_edge<R: CommandRunner>(
         EdgeCommand::Status => {
             let status = EdgeManager::new(runner, paths.clone()).status()?;
             println!("Edge provider:   {}", status.provider);
+            if status.provider == crate::edge::EdgeProviderKind::Cloudflare {
+                println!("Cloudflare module: {}", installed_label(status.provider_installed));
+                println!("Connector service: {}", if status.provider_active { "active" } else { "inactive" });
+                println!("Public TLS:        managed by Cloudflare");
+                println!("Routes:            {}", status.routes);
+                return Ok(());
+            }
             println!(
                 "Nginx module:    {}",
                 installed_label(status.nginx_installed)
@@ -786,6 +799,9 @@ fn run_edge<R: CommandRunner>(
             println!("Routes:          {}", status.routes);
         }
         EdgeCommand::Routes => print_edge_routes(&registry)?,
+        EdgeCommand::Install { command: EdgeInstallCommand::Cloudflare { credentials } } => {
+            Installer::production(runner).install_cloudflare_module(&credentials)?;
+        }
         EdgeCommand::Install { command: EdgeInstallCommand::Nginx { tls_email } } => {
             let installer = Installer::production(runner);
             if let Some(email) = tls_email {

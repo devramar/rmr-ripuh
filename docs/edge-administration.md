@@ -25,7 +25,7 @@ ripuhdev my-server edge route remove api.example.com
 
 `status`, `route list`/`routes` and `route show` are read-only and do not request sudo. Install, add/edit/remove, test, reload and TLS operations use the same administrator SSH/sudo preflight as application management. Interactive operations can prompt for SSH/sudo credentials; noninteractive elevation uses `sudo -n` and fails if unavailable. All remote commands stream output and preserve the existing transport/elevation/error status conventions. Each leaf command accepts the usual admin credential override flags. Use `ripuhdev my-server edge --help` or a deeper `--help` without a configured host.
 
-Only Nginx installation is implemented in E1c. No provider switching, Cloudflare credential transfer, provider logs or Windows remote administration is introduced by this increment. Windows remote transport follows W6; provider integration follows W8.
+E1d adds `edge install cloudflare --credentials <local-json>` on both CLIs. The workstation sends the bounded credential through administrator SSH stdin into private temporary staging; native import copies it into protected host state. See [Cloudflare installation](edge-cloudflare.md). No provider switching, Cloudflare route activation, provider logs or Windows remote administration is introduced by E1d. Windows remote transport follows W6; provider integration follows W8.
 
 ## Optional native checkpoint
 
