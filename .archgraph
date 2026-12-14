@@ -1,37 +1,118 @@
 {
   "ignored_paths": [
-    "target/**",
-    ".git/**",
     ".docs/**",
-    "dist/**"
+    ".git/**",
+    "dist/**",
+    "target/**"
   ],
   "layers": {
     "architecture": {
       "display_name": "Architecture",
+      "path_root": ".",
+      "ignored_paths": [],
       "files": [
         "ARCHITECTURE.md",
         "src/**/ARCHITECTURE.md"
-      ]
+      ],
+      "markers": {
+        "ARCH_NODE": [
+          "ARCH_NODE"
+        ],
+        "ARCH_REFERENCE": [
+          "ARCH_REFERENCE"
+        ],
+        "ARCH_SUBREFERENCE": [
+          "ARCH_SUBREFERENCE"
+        ]
+      }
     },
     "implementation": {
       "display_name": "Implementation",
+      "path_root": ".",
+      "ignored_paths": [],
       "files": [
         "IMPLEMENTATION.md",
         "src/**/IMPLEMENTATION.md"
-      ]
+      ],
+      "markers": {
+        "ARCH_NODE": [
+          "ARCH_NODE"
+        ],
+        "ARCH_REFERENCE": [
+          "ARCH_REFERENCE"
+        ],
+        "ARCH_SUBREFERENCE": [
+          "ARCH_SUBREFERENCE"
+        ]
+      }
     },
     "linux": {
       "display_name": "Linux",
       "path_root": "docs/arch_graph/layers/linux",
+      "ignored_paths": [],
       "files": [
         "*.md"
-      ]
+      ],
+      "markers": {
+        "ARCH_NODE": [
+          "ARCH_NODE"
+        ],
+        "ARCH_REFERENCE": [
+          "ARCH_REFERENCE"
+        ],
+        "ARCH_SUBREFERENCE": [
+          "ARCH_SUBREFERENCE"
+        ]
+      }
     },
     "windows": {
       "display_name": "Windows",
       "path_root": "docs/arch_graph/layers/windows",
+      "ignored_paths": [],
       "files": [
         "*.md"
+      ],
+      "markers": {
+        "ARCH_NODE": [
+          "ARCH_NODE"
+        ],
+        "ARCH_REFERENCE": [
+          "ARCH_REFERENCE"
+        ],
+        "ARCH_SUBREFERENCE": [
+          "ARCH_SUBREFERENCE"
+        ]
+      }
+    }
+  },
+  "app_colours": {
+    "colour_overrides": {
+      "references": {},
+      "subreferences": {}
+    }
+  },
+  "default_view": "organic",
+  "view_settings": {
+    "desktop": {
+      "layer_groups": [
+        {
+          "enabled": true,
+          "id": "layer:architecture",
+          "layer_ids": [
+            "architecture"
+          ],
+          "name": "Architecture"
+        },
+        {
+          "enabled": false,
+          "id": "layer:implementation",
+          "layer_ids": [
+            "implementation",
+            "windows",
+            "linux"
+          ],
+          "name": "Implementation + Windows + Linux"
+        }
       ]
     }
   }
