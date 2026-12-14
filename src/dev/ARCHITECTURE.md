@@ -23,3 +23,7 @@ Publishes canonical payload, checksum and ready marker in that order.
 ARCH_REFERENCE:Application Management
 
 Delegates service configuration and lifecycle to server commands.
+
+ARCH_REFERENCE:Edge Delivery
+
+Delegates routing and provider administration to the host using typed administrator requests.

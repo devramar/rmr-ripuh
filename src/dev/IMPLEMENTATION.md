@@ -2,7 +2,7 @@
 
 ARCH_NODE:Developer Workstation
 
-`src/bin/ripuhdev.rs` — hierarchical parser, help, quickstart and interactive workflows. `src/dev/manager.rs` — profile/identity/bootstrap/admin/upload orchestration. `src/dev/model.rs`, `registry.rs`, `paths.rs` — validated profiles and storage; `credentials.rs`, `bootstrap.rs` — key generation and first connection; `admin.rs` — typed request/quoting/error handling; `editor.rs` — private drafts; `artifact.rs` — local archive preparation (also used by native upload). Tests: `tests/workstation_w4_2*.rs`.
+`src/bin/ripuhdev.rs` — hierarchical parser, help, quickstart and interactive workflows. `src/dev/manager.rs` — profile/identity/bootstrap/admin/upload orchestration. `src/dev/model.rs`, `registry.rs`, `paths.rs` — validated profiles and storage; `credentials.rs`, `bootstrap.rs` — key generation and first connection; `admin.rs` — typed application and edge requests, quoting and error handling; `editor.rs` — private drafts; `artifact.rs` — local archive preparation (also used by native upload). Tests: `tests/workstation_w4_2*.rs`.
 
 ARCH_REFERENCE:Application Management
 
@@ -11,3 +11,7 @@ ARCH_REFERENCE:Application Management
 ARCH_REFERENCE:Deployment Engine
 
 `dev/artifact.rs` uses canonical validation in `deployment/artifact.rs`.
+
+ARCH_REFERENCE:Edge Delivery
+
+`dev/admin.rs` delegates validated edge requests to the native `edge` CLI; reads are unprivileged, while mutations and provider maintenance use administrator elevation.

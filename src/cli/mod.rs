@@ -72,7 +72,7 @@ enum Command {
     DeployKeys(DeployKeysArgs),
     /// Inspect or run the automatic artifact updater.
     Updater(UpdaterArgs),
-    /// Manage first-class Nginx edge routes and automatic TLS.
+    /// Manage the selected edge provider, public routes and TLS.
     Edge(EdgeArgs),
     /// Address an application explicitly, including names reserved by the CLI.
     Application {
@@ -195,14 +195,25 @@ struct EdgeArgs {
 
 #[derive(Subcommand, Debug)]
 enum EdgeCommand {
+    /// Show provider and native service state.
     Status,
+    /// List routes (legacy spelling of route list).
     Routes,
+    /// Install an available provider; never switches an existing provider.
+    Install {
+        #[command(subcommand)]
+        command: EdgeInstallCommand,
+    },
+    /// Manage public hostnames and their loopback upstreams.
     Route {
         #[command(subcommand)]
         command: EdgeRouteCommand,
     },
+    /// Validate the active provider configuration.
     Test,
+    /// Reload the active provider configuration.
     Reload,
+    /// Manage local certificates where supported by the selected provider.
     Tls {
         #[command(subcommand)]
         command: EdgeTlsCommand,
@@ -210,10 +221,26 @@ enum EdgeCommand {
 }
 
 #[derive(Subcommand, Debug)]
+enum EdgeInstallCommand {
+    /// Install or repair Nginx; optionally enable Certbot.
+    Nginx {
+        /// Enable automatic TLS using this ACME account email.
+        #[arg(long, alias = "email")]
+        tls_email: Option<String>,
+    },
+}
+
+#[derive(Subcommand, Debug)]
 enum EdgeRouteCommand {
+    /// List registered routes.
+    List,
+    /// Add a hostname and loopback upstream.
     Add(EdgeRouteArgs),
+    /// Update a route using the existing replacement semantics.
     Edit(EdgeRouteArgs),
+    /// Display the stored route definition.
     Show { host: String },
+    /// Remove a public route.
     Remove { host: String },
 }
 
@@ -758,19 +785,18 @@ fn run_edge<R: CommandRunner>(
             );
             println!("Routes:          {}", status.routes);
         }
-        EdgeCommand::Routes => {
-            let routes = registry.list()?;
-            if routes.is_empty() {
-                println!("no edge routes configured");
-            }
-            for route in routes {
-                println!(
-                    "{:<36} {:<20} {:<6} {}",
-                    route.host, route.app, route.tls, route.upstream
-                );
+        EdgeCommand::Routes => print_edge_routes(&registry)?,
+        EdgeCommand::Install { command: EdgeInstallCommand::Nginx { tls_email } } => {
+            let installer = Installer::production(runner);
+            if let Some(email) = tls_email {
+                // The existing auto-TLS installer installs Nginx if needed.
+                installer.install_auto_tls_module(&email)?;
+            } else {
+                installer.install_nginx_module()?;
             }
         }
         EdgeCommand::Route { command } => match command {
+            EdgeRouteCommand::List => print_edge_routes(&registry)?,
             EdgeRouteCommand::Add(args) => put_edge_route(args, false, privileged)?,
             EdgeRouteCommand::Edit(args) => put_edge_route(args, true, privileged)?,
             EdgeRouteCommand::Show { host } => {
@@ -793,6 +819,17 @@ fn run_edge<R: CommandRunner>(
             }
             EdgeTlsCommand::Renew { dry_run } => privileged.edge_tls_renew(dry_run)?,
         },
+    }
+    Ok(())
+}
+
+fn print_edge_routes(registry: &EdgeRouteRegistry) -> Result<()> {
+    let routes = registry.list()?;
+    if routes.is_empty() {
+        println!("no edge routes configured");
+    }
+    for route in routes {
+        println!("{:<36} {:<20} {:<6} {}", route.host, route.app, route.tls, route.upstream);
     }
     Ok(())
 }
