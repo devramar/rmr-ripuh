@@ -8,7 +8,7 @@ use crate::config::RipuhPaths;
 use crate::deploy_keys::DeployKeyRegistry;
 use crate::edge::{
     CERTBOT_SERVICE, CERTBOT_TIMER, EdgeRouteRegistry, certbot_service, certbot_timer,
-    module_is_installed, nginx, renewal_hook,
+    module_is_installed, nginx, renewal_hook, EdgeProviderKind, load_provider_selection,
 };
 use crate::error::Result;
 use crate::hooks::HookRegistry;
@@ -585,6 +585,29 @@ fn check_edge_modules<R: CommandRunner>(
     runner: &R,
     paths: &RipuhPaths,
 ) {
+    let selected = match load_provider_selection(paths).and_then(|kind| {
+        kind.require_supported(paths.platform)?;
+        Ok(kind)
+    }) {
+        Ok(kind) => kind,
+        Err(err) => {
+            checks.push(error(format!("edge provider selection: {err}")));
+            return;
+        }
+    };
+    checks.push(ok(format!("edge provider: {selected}")));
+    if selected == EdgeProviderKind::None {
+        match EdgeRouteRegistry::new(paths.clone()).list() {
+            Ok(routes) if !routes.is_empty() => checks.push(error("edge routes exist without a selected provider")),
+            Err(err) => checks.push(error(format!("edge route registry validation failed: {err}"))),
+            _ => {}
+        }
+        return;
+    }
+    if !module_is_installed(paths, "nginx") {
+        checks.push(error("Nginx is selected but the module is not installed"));
+        return;
+    }
     if module_is_installed(paths, "nginx") {
         if find_on_path("nginx").is_some() {
             checks.push(ok("optional Nginx module command is available"));

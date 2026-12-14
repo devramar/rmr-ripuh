@@ -76,15 +76,12 @@ impl<'a, R: CommandRunner> Installer<'a, R> {
         users.ensure_named_system_user(ssh::DEPLOY_USER, "/usr/sbin/nologin")?;
         users.ensure_named_system_user(systemd::UPDATER_USER, "/usr/sbin/nologin")?;
         self.initialize_filesystem()?;
+        EdgeModuleInstaller::new(self.runner, self.paths.clone()).migrate_selection()?;
         let registry = crate::app::AppRegistry::new(self.paths.clone());
-        let units =
-            crate::app::SystemdUnitStore::new(self.runner, self.paths.systemd_unit_dir.clone());
-        let _registry_lock =
-            crate::util::lock::FileLock::acquire(self.paths.locks_dir.join("linux-apps.lock"))?;
+        let units = crate::app::SystemdUnitStore::new(self.runner, self.paths.systemd_unit_dir.clone());
+        let _registry_lock = crate::util::lock::FileLock::acquire(self.paths.locks_dir.join("linux-apps.lock"))?;
         for app in registry.list()? {
-            let _app_lock = crate::util::lock::FileLock::acquire(
-                self.paths.locks_dir.join(format!("app-{}.lock", app.name)),
-            )?;
+            let _app_lock = crate::util::lock::FileLock::acquire(self.paths.locks_dir.join(format!("app-{}.lock", app.name)))?;
             units.migrate_execution_tracking(&app)?;
         }
         drop(_registry_lock);

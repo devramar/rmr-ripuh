@@ -8,7 +8,7 @@ mod windows;
 
 use crate::app::{AppRegistry, SystemdUnitStore};
 use crate::config::RipuhPaths;
-use crate::edge::{CERTBOT_SERVICE, CERTBOT_TIMER, module_is_installed};
+use crate::edge::{CERTBOT_SERVICE, CERTBOT_TIMER, load_provider_selection, module_is_installed};
 use crate::error::{Result, RipuhError, io_error};
 use crate::platform::HostPlatform;
 use crate::updater::{ssh, systemd};
@@ -45,6 +45,8 @@ impl<'a, R: CommandRunner> Uninstaller<'a, R> {
         }
         self.ensure_root()?;
         if options.purge {
+            // Never destroy provider state that this version cannot safely remove.
+            load_provider_selection(&self.paths)?.require_supported(self.paths.platform)?;
             self.purge_managed_workloads()?;
         }
         self.remove_control_plane(options.purge)?;

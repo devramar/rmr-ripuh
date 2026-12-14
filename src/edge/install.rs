@@ -6,9 +6,10 @@
 use super::manager::edge_lock;
 use super::module_state::{is_installed, validate_email, write_auto_tls, write_marker};
 use super::nginx;
+use super::selection::{EdgeProviderKind, load_provider_selection, persist_selection};
 use super::registry::EdgeRouteRegistry;
 use crate::config::RipuhPaths;
-use crate::error::{Result, io_error};
+use crate::error::{Result, RipuhError, io_error};
 use crate::platform::{AptPackageManager, PackageManager};
 use crate::util::atomic_file::write_atomic;
 use crate::util::command::{CommandRunner, CommandSpec};
@@ -27,12 +28,45 @@ impl<'a, R: CommandRunner> EdgeModuleInstaller<'a, R> {
         Self { runner, paths }
     }
 
+    /// Persist the legacy/default selection without changing routes or native services.
+    pub fn migrate_selection(&self) -> Result<EdgeProviderKind> {
+        let _lock = edge_lock(&self.paths)?;
+        let provider = load_provider_selection(&self.paths)?;
+        provider.require_supported(self.paths.platform)?;
+        if !self.paths.edge_dir.join("provider.toml").exists() {
+            persist_selection(&self.paths, provider)?;
+        }
+        Ok(provider)
+    }
+
+    fn require_nginx_selection(&self) -> Result<EdgeProviderKind> {
+        EdgeProviderKind::Nginx.require_supported(self.paths.platform)?;
+        let selected = load_provider_selection(&self.paths)?;
+        if !matches!(selected, EdgeProviderKind::None | EdgeProviderKind::Nginx) {
+            return Err(RipuhError::Validation(format!(
+                "cannot install Nginx while edge provider '{selected}' is selected; provider switching is not implemented"
+            )));
+        }
+        Ok(selected)
+    }
+
     pub fn install_nginx(&self) -> Result<()> {
         let _lock = edge_lock(&self.paths)?;
         self.install_nginx_locked()
     }
 
     fn install_nginx_locked(&self) -> Result<()> {
+        let selected = self.require_nginx_selection()?;
+        let routes = EdgeRouteRegistry::new(self.paths.clone()).list()?;
+        if selected == EdgeProviderKind::None && !routes.is_empty() {
+            return Err(RipuhError::Validation("unassigned edge routes require operator review before installing a provider".into()));
+        }
+        // Do not expose retained routes using a provider that cannot honour their TLS policy.
+        if routes.iter().any(|route| route.tls == super::TlsMode::Auto)
+            && !is_installed(&self.paths, "auto-tls")
+        {
+            return Err(RipuhError::Validation("existing auto TLS routes require the auto-tls module".into()));
+        }
         let packages = AptPackageManager::new(self.runner);
         packages.update()?;
         packages.install(&["nginx"])?;
@@ -45,7 +79,6 @@ impl<'a, R: CommandRunner> EdgeModuleInstaller<'a, R> {
             fs::create_dir_all(directory).map_err(|error| io_error(directory, error))?;
         }
 
-        let routes = EdgeRouteRegistry::new(self.paths.clone()).list()?;
         self.install_nginx_config(nginx::render(&self.paths, &routes).as_bytes())?;
 
         let enable = CommandSpec::new("systemctl").args(["enable", "--now", "nginx"]);
@@ -58,16 +91,22 @@ impl<'a, R: CommandRunner> EdgeModuleInstaller<'a, R> {
 
         // Write the installed marker only after packages, config validation and service
         // activation all succeed. A marker therefore means the module is usable.
+        // Publish the selection before the marker so an interrupted write cannot leave
+        // a legacy installed marker contradicting an explicit None selection.
+        persist_selection(&self.paths, EdgeProviderKind::Nginx)?;
         write_marker(&self.paths, "nginx")?;
         Ok(())
     }
 
     pub fn install_auto_tls(&self, email: &str) -> Result<()> {
         let _lock = edge_lock(&self.paths)?;
+        validate_email(email)?;
+        self.require_nginx_selection()?;
         if !is_installed(&self.paths, "nginx") {
             self.install_nginx_locked()?;
+        } else if !self.paths.edge_dir.join("provider.toml").exists() {
+            persist_selection(&self.paths, EdgeProviderKind::Nginx)?;
         }
-        validate_email(email)?;
 
         let packages = AptPackageManager::new(self.runner);
         packages.update()?;

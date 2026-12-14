@@ -22,14 +22,15 @@ impl<'a, R: CommandRunner> NginxProvider<'a, R> {
 }
 
 impl<R: CommandRunner> EdgeProvider for NginxProvider<'_, R> {
-    fn status(&self) -> EdgeProviderStatus {
+    fn status(&self) -> Result<EdgeProviderStatus> {
+        let installed = is_installed(&self.paths, "nginx");
         let active = CommandSpec::new("systemctl").args(["is-active", "--quiet", "nginx"]);
-        let active = self.runner.run(&active).map(|output| output.is_success()).unwrap_or(false);
-        EdgeProviderStatus {
-            installed: is_installed(&self.paths, "nginx"),
+        let active = installed && self.runner.run(&active).map(|output| output.is_success()).unwrap_or(false);
+        Ok(EdgeProviderStatus {
+            installed,
             active,
             local_tls_installed: is_installed(&self.paths, "auto-tls"),
-        }
+        })
     }
 
     fn require_available(&self) -> Result<()> {

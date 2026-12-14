@@ -51,8 +51,8 @@ fn unsupported_tls() -> Result<()> {
 }
 
 impl EdgeProvider for FakeProvider<'_> {
-    fn status(&self) -> EdgeProviderStatus {
-        EdgeProviderStatus { installed: true, active: true, local_tls_installed: false }
+    fn status(&self) -> Result<EdgeProviderStatus> {
+        Ok(EdgeProviderStatus { installed: true, active: true, local_tls_installed: false })
     }
     fn require_available(&self) -> Result<()> { Ok(()) }
     fn validate_route(&self, route: &EdgeRoute) -> Result<()> {

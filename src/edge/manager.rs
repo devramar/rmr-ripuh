@@ -1,15 +1,16 @@
 //! Provider-independent route validation, persistence and activation transactions.
 
-use super::{EdgeHost, EdgeProvider, EdgeProviderStatus, EdgeRoute, EdgeRouteRegistry, NginxProvider, RawEdgeRoute, TlsMode};
+use super::{EdgeHost, EdgeProvider, EdgeProviderKind, EdgeProviderStatus, EdgeRoute, EdgeRouteRegistry, SelectedProvider, RawEdgeRoute, TlsMode};
 use crate::app::AppRegistry;
 use crate::config::RipuhPaths;
 use crate::error::{Result, RipuhError};
 use crate::util::command::CommandRunner;
 use crate::util::lock::FileLock;
 
-/// Compatibility view for the existing Nginx-specific status CLI (until provider selection).
+/// Selected provider plus native installation and service state. Legacy fields remain for CLI compatibility.
 #[derive(Clone, Debug)]
 pub struct EdgeStatus {
+    pub provider: EdgeProviderKind,
     pub nginx_installed: bool,
     pub auto_tls_installed: bool,
     pub routes: usize,
@@ -27,15 +28,16 @@ pub struct EdgeManager<P: EdgeProvider> {
     routes: EdgeRouteRegistry,
 }
 
-impl<'a, R: CommandRunner> EdgeManager<NginxProvider<'a, R>> {
-    /// E1a preserves the existing Nginx selection and public CLI contract.
+impl<'a, R: CommandRunner> EdgeManager<SelectedProvider<'a, R>> {
+    /// Production operations dispatch through the persisted host selection.
     pub fn new(runner: &'a R, paths: RipuhPaths) -> Self {
-        Self::with_provider(NginxProvider::new(runner, paths.clone()), paths)
+        Self::with_provider(SelectedProvider::new(runner, paths.clone()), paths)
     }
 
     pub fn status(&self) -> Result<EdgeStatus> {
         let (status, routes) = self.provider_status()?;
         Ok(EdgeStatus {
+            provider: self.provider.kind()?,
             nginx_installed: status.installed,
             auto_tls_installed: status.local_tls_installed,
             routes,
@@ -51,7 +53,7 @@ impl<P: EdgeProvider> EdgeManager<P> {
     }
 
     pub fn provider_status(&self) -> Result<(EdgeProviderStatus, usize)> {
-        Ok((self.provider.status(), self.routes.list()?.len()))
+        Ok((self.provider.status()?, self.routes.list()?.len()))
     }
 
     pub fn list(&self) -> Result<Vec<EdgeRoute>> {

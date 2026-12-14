@@ -8,6 +8,7 @@ pub mod nginx;
 mod nginx_provider;
 mod provider;
 mod registry;
+mod selection;
 
 pub use install::{
     CERTBOT_SERVICE, CERTBOT_TIMER, EdgeModuleInstaller, certbot_service, certbot_timer,
@@ -19,5 +20,6 @@ pub use module_state::{
     is_installed as module_is_installed, load_auto_tls, require as require_module, validate_email,
 };
 pub use nginx_provider::NginxProvider;
-pub use provider::{EdgeProvider, EdgeProviderStatus};
+pub use provider::{EdgeProvider, EdgeProviderStatus, SelectedProvider};
+pub use selection::{EdgeProviderKind, load_provider_selection};
 pub use registry::EdgeRouteRegistry;

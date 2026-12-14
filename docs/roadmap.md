@@ -23,7 +23,9 @@ ripuh install auto-tls --email <address>
 
 - W0–W4.1: native Windows foundation, SCM lifecycle, local broker, immutable releases and unified runtime are implemented; native acceptance remains outstanding.
 - W4.2a–h: Linux workstation workflow and native CLI validated by the developer, including fresh VM bootstrap, live API deployment, release selection, execution history and SSH sessions. W4.2i reconciles documentation and acceptance requirements; final candidate gates remain open.
-- W5–W10: Windows automatic ingress, restricted SFTP/typed administration, hooks/logs, Caddy/TLS, distribution parity and LTSC acceptance. Trusted Windows execution recording remains outstanding.
+- E1: provider-independent edge routing. E1a (Nginx provider extraction) passed local automated validation; E1b introduces persistent provider selection and legacy migration. Remote edge commands, cloudflared installation/routing and native acceptance follow. See [provider selection](edge-provider-selection.md).
+- W4.3: trusted Windows execution recording and native runtime completion after E1.
+- W5–W10: Windows automatic ingress, restricted SFTP/typed administration, hooks/logs, Cloudflare Tunnel and Caddy providers, distribution parity and cross-platform acceptance.
 
 See [milestone evidence](../MILESTONE_STATUS.md), [Windows support](windows-support.md) and [review findings](w42i-review.md). 1.0 remains unreleased.
 
