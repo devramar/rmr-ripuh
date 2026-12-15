@@ -322,6 +322,20 @@ impl<'a, R: CommandRunner> RipuhDev<'a, R> {
         }
     }
 
+    /// Run the host's native environment editor in an unprivileged SSH terminal.
+    /// Secret contents remain in a private draft on the host, not in workstation
+    /// captures or shell arguments. The native command elevates only file operations.
+    pub fn edit_environment(&self, host: &HostProfileName, access: &AdminAccess, app: &AppName, restart_now: bool) -> Result<()> {
+        admin::validate_app_scope(app)?;
+        let (profile, admin) = self.administration_target(host, access)?;
+        let mut args = vec![app.to_string(), "env".into(), "edit".into()];
+        if restart_now { args.push("--restart-now".into()); }
+        let command = admin::linux_command(&args, false, false);
+        let spec = self.administration_spec(&profile, &admin, &command, true)?;
+        admin::check_output(self.runner.run_streaming(&spec)?)?;
+        Ok(())
+    }
+
     /// Stream a typed administrative request directly to the operator. No shell
     /// strings, application files or credentials are accepted from the CLI here.
     pub fn administer(&self, host: &HostProfileName, access: &AdminAccess, request: &AdminRequest, interactive: bool) -> Result<()> {

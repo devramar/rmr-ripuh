@@ -21,3 +21,5 @@ The existing-server update path in `manager.rs` reuses distribution inspection a
 E1e: the existing update command continues to pass `--skip-system-upgrade`; the server installer now probes installed base prerequisites and avoids apt entirely when they are satisfied. CLI help includes generic examples and constraints for update, bootstrap, edge routes, tunnel import, upload and release selection.
 
 E1f: `RemoteModules` accepts local tunnel JSON; the wizard selects none, Nginx or Cloudflare. Bootstrap validates the credential before key generation/remote mutations, stages via administrator SSH stdin with private permissions, passes only the staged path to INSTALL, and cleans staging before publishing the profile.
+
+ENV: `edit_environment` opens the native `env edit` command in a single administrator SSH PTY without elevating the editor or capturing the environment on the workstation. See [service management](../../docs/service-management.md#editing-an-existing-environment).

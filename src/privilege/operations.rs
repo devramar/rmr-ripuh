@@ -190,6 +190,67 @@ impl<'a, R: CommandRunner> PrivilegedOperations<'a, R> {
         Ok(())
     }
 
+    /// Return a private snapshot of the registered application's environment.
+    pub fn read_environment(&self, name: &AppName) -> Result<crate::app::EnvironmentSnapshot> {
+        let _lock = crate::util::lock::FileLock::acquire(self.paths.locks_dir.join(format!("app-{name}.lock")))?;
+        self.environment_snapshot(name).map(|(_, snapshot)| snapshot)
+    }
+
+    /// Compare and replace under the application lock. A stale editor must never
+    /// silently overwrite a newer edit. The destination is derived from the registry.
+    pub fn replace_environment(&self, name: &AppName, request: &crate::app::EnvironmentReplacement) -> Result<()> {
+        crate::app::validate_environment_input(&request.text)?;
+        let _lock = crate::util::lock::FileLock::acquire(self.paths.locks_dir.join(format!("app-{name}.lock")))?;
+        let (path, current) = self.environment_snapshot(name)?;
+        if current.revision != request.revision {
+            return Err(RipuhError::Validation("environment changed since editing began; reopen the editor before retrying".into()));
+        }
+        if current.text != request.text {
+            write_atomic(&path, request.text.as_bytes(), 0o600)?;
+        }
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    fn environment_snapshot(&self, name: &AppName) -> Result<(std::path::PathBuf, crate::app::EnvironmentSnapshot)> {
+        use sha2::{Digest, Sha256};
+        use std::os::unix::fs::MetadataExt;
+        if self.paths.platform != crate::platform::HostPlatform::Linux {
+            return Err(RipuhError::UnsupportedPlatform("Windows environment editing awaits W6 parity".into()));
+        }
+        let config = AppRegistry::new(self.paths.clone()).load(name)?;
+        let path = config.environment_file;
+        crate::deployment::activation::check_ordinary(&path)?;
+        let owner = unsafe { libc::geteuid() };
+        // Require trusted parents. Production also verifies /etc and /; isolated
+        // tests start at their injected configuration root, not the shared /tmp.
+        let production = self.paths.config_root == Path::new("/etc/ripuh");
+        for parent in path.ancestors().skip(1) {
+            let meta = fs::symlink_metadata(parent).map_err(|e| io_error(parent, e))?;
+            if !meta.is_dir() || meta.uid() != owner || meta.mode() & 0o022 != 0 {
+                return Err(RipuhError::Validation("unsafe environment directory ownership or permissions".into()));
+            }
+            if !production && parent == self.paths.config_root.as_path() { break; }
+        }
+        let meta = fs::symlink_metadata(&path).map_err(|e| io_error(&path, e))?;
+        if !meta.is_file() || meta.uid() != owner || meta.gid() != unsafe { libc::getegid() }
+            || !matches!(meta.mode() & 0o7777, 0o600 | 0o640) || meta.nlink() != 1 {
+            return Err(RipuhError::Validation("environment must be an administrator-owned regular file (mode 0600 or 0640, no hard links)".into()));
+        }
+        let text = crate::util::secure_file::read_text_nofollow_limited(&path, 1024 * 1024)?;
+        let mut digest = Sha256::new();
+        digest.update(path.to_string_lossy().as_bytes());
+        digest.update([0]);
+        digest.update(text.as_bytes());
+        let revision = format!("{:x}", digest.finalize());
+        Ok((path, crate::app::EnvironmentSnapshot { revision, text }))
+    }
+
+    #[cfg(not(unix))]
+    fn environment_snapshot(&self, _name: &AppName) -> Result<(std::path::PathBuf, crate::app::EnvironmentSnapshot)> {
+        Err(RipuhError::UnsupportedPlatform("Windows environment editing awaits W6 parity".into()))
+    }
+
     pub fn remove_app(&self, name: &AppName) -> Result<()> {
         let _edge_lock = crate::edge::edge_lock(&self.paths)?;
         let references: Vec<_> = crate::edge::EdgeRouteRegistry::new(self.paths.clone()).list()?.into_iter()

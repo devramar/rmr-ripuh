@@ -512,6 +512,11 @@ enum AppCommand {
         #[command(subcommand)]
         command: ConfigCommand,
     },
+    /// Edit the private runtime environment through administrator SSH.
+    Env {
+        #[command(subcommand)]
+        command: EnvCommand,
+    },
     /// Inspect and select immutable releases.
     Version {
         #[command(subcommand)]
@@ -549,6 +554,19 @@ enum ConfigCommand {
     Show(AdminArgs),
     /// Edit through a local editor and confirm the change.
     Edit(AdminArgs),
+}
+
+#[derive(Subcommand, Debug)]
+enum EnvCommand {
+    /// Edit KEY=VALUE entries in the server's editor over an interactive SSH session.
+    #[command(after_help = "Example: ripuhdev example-remote example-api env edit --restart-now")]
+    Edit {
+        /// Restart the service after saving a changed environment (may start a stopped service).
+        #[arg(long)]
+        restart_now: bool,
+        #[command(flatten)]
+        admin: AdminArgs,
+    },
 }
 
 #[derive(Subcommand, Debug)]
@@ -1226,6 +1244,10 @@ fn run_app(host: &HostProfileName, app: &AppName, command: AppCommand) -> ripuh:
                 let current = dev.capture_administration(host, &access, &AdminRequest::Application { app: app.clone(), operation: ApplicationRequest::Config })?;
                 edit_service(dev, host, &access, app, &current.stdout, true)
             })
+        }
+        AppCommand::Env { command: EnvCommand::Edit { restart_now, admin } } => {
+            if !admin_terminal() { return Err(ripuh::RipuhError::Validation("env edit requires an interactive terminal".into())); }
+            with_dev(|dev| dev.edit_environment(host, &admin.access(), app, restart_now))
         }
         AppCommand::Version { command } => match command {
             VersionCommand::List(admin) => remote_application(host, app, admin, ApplicationRequest::VersionList),

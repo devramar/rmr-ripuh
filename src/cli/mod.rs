@@ -407,6 +407,11 @@ enum AppCommand {
         #[command(subcommand)]
         command: Option<NativeConfigCommand>,
     },
+    /// Edit the private runtime environment of an existing service.
+    Env {
+        #[command(subcommand)]
+        command: NativeEnvCommand,
+    },
     /// Validate the registered application configuration.
     Validate,
     /// Report native service state.
@@ -449,6 +454,17 @@ enum NativeConfigCommand {
     Show,
     /// Edit configuration in a local editor and confirm.
     Edit,
+}
+
+#[derive(Subcommand, Debug)]
+enum NativeEnvCommand {
+    /// Edit KEY=VALUE entries with the host editor and confirm before saving.
+    #[command(after_help = "Example: ripuh example-api env edit --restart-now")]
+    Edit {
+        /// Restart the service after saving a changed environment (may start a stopped service).
+        #[arg(long)]
+        restart_now: bool,
+    },
 }
 
 #[derive(Args, Debug)]
@@ -673,6 +689,41 @@ fn edit_native_config(registry: &AppRegistry, name: &AppName, edit: bool) -> Res
             PrivilegedClient::production(&runner, paths).configure_app(&config)?;
             println!("updated {name}; restart explicitly to apply runtime changes");
         } else { register_native(paths, &config, environment)?; }
+        return Ok(());
+    }
+}
+
+fn edit_native_environment<R: CommandRunner>(name: &AppName, privileged: &PrivilegedClient<R>, restart_now: bool) -> Result<()> {
+    if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
+        return Err(RipuhError::Validation("env edit requires an interactive terminal".into()));
+    }
+    let snapshot = privileged.read_environment(name.as_str())?;
+    let draft = crate::dev::ConfigDraft::create_environment_from(snapshot.text.as_bytes())?;
+    loop {
+        draft.open_editor()?;
+        let text = match read_environment_file(draft.path()) {
+            Ok(text) => text,
+            Err(error) => {
+                eprintln!("Environment validation failed: {error}");
+                if prompt_native("Reopen environment editor?", true)? { continue; }
+                return Ok(());
+            }
+        };
+        if text == snapshot.text {
+            println!("Environment unchanged; service not restarted.");
+            return Ok(());
+        }
+        println!("Update private environment for {name} (values hidden).");
+        if restart_now { println!("The service will restart after saving (including if currently stopped)."); }
+        else { println!("Changes take effect on the next service start or restart."); }
+        if !prompt_native("Confirm:", false)? { println!("Environment edit cancelled."); return Ok(()); }
+        privileged.replace_environment(name.as_str(), &crate::app::EnvironmentReplacement { revision: snapshot.revision, text })?;
+        drop(draft);
+        println!("Environment saved for {name}.");
+        if restart_now {
+            privileged.service_action("restart", name.as_str()).map_err(|error| RipuhError::Message(format!("Environment saved, but service restart failed: {error}")))?;
+            println!("Restarted {name}; application correctness not checked.");
+        }
         return Ok(());
     }
 }
@@ -975,6 +1026,7 @@ fn run_app_command<S: crate::platform::ServiceManager, R: CommandRunner>(
     match command {
         AppCommand::Config { command: None | Some(NativeConfigCommand::Show) } => print!("{}", registry.raw_text(&name)?),
         AppCommand::Config { command: Some(NativeConfigCommand::Edit) } => edit_native_config(registry, &name, true)?,
+        AppCommand::Env { command: NativeEnvCommand::Edit { restart_now } } => edit_native_environment(&name, privileged, restart_now)?,
         AppCommand::Upload(args) => {
             registry.load(&name)?;
             let artifact = prepare_native_upload(&name, args)?;
@@ -1369,6 +1421,7 @@ fn run_windows(command: Command) -> Result<()> {
             match command {
                 AppCommand::Config { command: None | Some(NativeConfigCommand::Show) } => print!("{}", registry.raw_text(&name)?),
                 AppCommand::Config { command: Some(NativeConfigCommand::Edit) } => return Err(unsupported("W6 remote administration parity")),
+                AppCommand::Env { .. } => return Err(unsupported("W6 environment administration parity")),
                 AppCommand::Upload(args) => {
                     registry.load(&name)?;
                     let artifact = prepare_native_upload(&name, args)?;
