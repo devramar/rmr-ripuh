@@ -266,6 +266,52 @@ impl<R: CommandRunner> EdgeProvider for CloudflareProvider<'_, R> {
     fn renew_certificates(&self, _dry_run: bool) -> Result<()> { Err(no_certificates()) }
 }
 
+/// Read-only diagnostic: compare generated state and check credential metadata.
+/// Non-root callers need not (and must not) gain access to the tunnel secret.
+#[cfg(unix)]
+pub(crate) fn diagnose_cloudflare(paths: &RipuhPaths) -> Result<bool> {
+    use std::os::unix::fs::MetadataExt;
+    let owner = if paths.config_root == Path::new("/etc/ripuh") { 0 } else { unsafe { libc::geteuid() } };
+    let dir = directory(paths);
+    let meta = fs::symlink_metadata(&dir).map_err(|e| io_error(&dir, e))?;
+    if !meta.is_dir() || meta.uid() != owner || meta.mode() & 0o022 != 0 {
+        return Err(RipuhError::Validation("unsafe Cloudflare state directory".into()));
+    }
+    for (path, mode) in [(credentials_path(paths), 0o600), (config_path(paths), 0o644), (unit_path(paths), 0o644)] {
+        let meta = fs::symlink_metadata(&path).map_err(|e| io_error(&path, e))?;
+        if !meta.is_file() || meta.uid() != owner || meta.mode() & 0o7777 != mode {
+            return Err(RipuhError::Validation(format!("unsafe Cloudflare file ownership or mode: {}", path.display())));
+        }
+    }
+    let unit = fs::read_to_string(unit_path(paths)).map_err(|e| io_error(unit_path(paths), e))?;
+    if unit != cloudflare_unit(paths) {
+        return Err(RipuhError::Validation("Cloudflare unit differs from RIPUH configuration".into()));
+    }
+    let config = fs::read_to_string(config_path(paths)).map_err(|e| io_error(config_path(paths), e))?;
+    let tunnel = config.lines().nth(1).and_then(|line| line.strip_prefix("tunnel: "))
+        .and_then(|value| Uuid::parse_str(value).ok()).filter(|id| !id.is_nil())
+        .ok_or_else(|| RipuhError::Validation("invalid generated Cloudflare tunnel identifier".into()))?;
+    let routes = EdgeRouteRegistry::new(paths.clone()).list()?;
+    validate_retained_routes(paths, &routes)?;
+    if config != render_config(tunnel, &routes)? {
+        return Err(RipuhError::Validation("Cloudflare ingress differs from saved routes".into()));
+    }
+    if unsafe { libc::geteuid() } == owner {
+        let bytes = read_tunnel_credentials(&credentials_path(paths))?;
+        if parse_credentials(&bytes)?.tunnel_id != tunnel {
+            return Err(RipuhError::Validation("Cloudflare credential does not match generated tunnel identifier".into()));
+        }
+        Ok(true)
+    } else {
+        Ok(false)
+    }
+}
+
+#[cfg(not(unix))]
+pub(crate) fn diagnose_cloudflare(_paths: &RipuhPaths) -> Result<bool> {
+    Err(RipuhError::UnsupportedPlatform("Cloudflare diagnostics require Linux".into()))
+}
+
 /// Remove only the exact RIPUH unit and its known files. Do not touch account DNS,
 /// independently managed connectors, or the apt package.
 pub(crate) fn unplug_cloudflare<R: CommandRunner>(runner: &R, paths: &RipuhPaths) -> Result<()> {

@@ -29,3 +29,7 @@ pub use selection::{EdgeProviderKind, load_provider_selection};
 pub use registry::EdgeRouteRegistry;
 
 pub(crate) use selection::routes_detached;
+pub(crate) use manager::edge_lock;
+
+pub(crate) use cloudflare::diagnose_cloudflare;
+pub(crate) use selection::validate_retained_routes;

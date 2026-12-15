@@ -132,7 +132,10 @@ struct InstallArgs {
     /// Suppress optional installation prompts.
     #[arg(long)]
     non_interactive: bool,
-    /// Install the optional edge module during base bootstrap.
+    /// Locally managed tunnel JSON on this host; conflicts with Nginx/Certbot. Not cert.pem or a token.
+    #[arg(long, conflicts_with_all = ["nginx", "auto_tls", "email", "module"])]
+    cloudflare_credentials: Option<PathBuf>,
+    /// Install the optional Nginx edge module during base bootstrap.
     #[arg(long = "edge", alias = "nginx")]
     nginx: bool,
     /// Install automatic TLS during base bootstrap (implies edge).
@@ -741,6 +744,7 @@ fn run_install<R: CommandRunner>(args: InstallArgs, runner: &R) -> Result<()> {
             nginx: args.nginx || args.auto_tls,
             auto_tls: args.auto_tls,
             tls_email: args.email,
+            cloudflare_credentials: args.cloudflare_credentials,
         }),
         Some("edge") | Some("nginx") => installer.install_nginx_module(),
         Some("auto-tls") => {

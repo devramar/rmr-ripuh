@@ -220,7 +220,7 @@ fn purge_refuses_unimplemented_provider_before_removing_state() {
     use ripuh::uninstall::{UninstallOptions, Uninstaller};
     let temp = tempdir().unwrap();
     let paths = RipuhPaths::isolated(temp.path());
-    select(&paths, "schema = 1\nprovider = \"cloudflare\"\n");
+    select(&paths, "schema = 1\nprovider = \"caddy\"\n");
     let runner = RecordingCommandRunner::with_outputs([CommandOutput::success(b"0\n".to_vec())]);
     assert!(Uninstaller::new(&runner, paths.clone()).uninstall(UninstallOptions { purge: true }).is_err());
     assert!(paths.edge_dir.join("provider.toml").is_file());

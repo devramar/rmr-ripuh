@@ -8,7 +8,7 @@ mod windows;
 
 use crate::app::{AppRegistry, SystemdUnitStore};
 use crate::config::RipuhPaths;
-use crate::edge::{CERTBOT_SERVICE, CERTBOT_TIMER, load_provider_selection, module_is_installed};
+use crate::edge::{load_provider_selection, uninstall_provider};
 use crate::error::{Result, RipuhError, io_error};
 use crate::platform::HostPlatform;
 use crate::updater::{ssh, systemd};
@@ -48,9 +48,14 @@ impl<'a, R: CommandRunner> Uninstaller<'a, R> {
             // Never destroy provider state that this version cannot safely remove.
             let selected = load_provider_selection(&self.paths)?;
             selected.require_supported(self.paths.platform)?;
-            if selected == crate::edge::EdgeProviderKind::Cloudflare {
-                return Err(RipuhError::Message("Cloudflare purge is not implemented until E1f; preserve connector state".into()));
+            if selected != crate::edge::EdgeProviderKind::Cloudflare {
+                match fs::symlink_metadata(self.paths.edge_dir.join("cloudflare")) {
+                    Ok(_) => return Err(RipuhError::Validation("unassigned Cloudflare state; review before purge".into())),
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {},
+                    Err(e) => return Err(io_error(self.paths.edge_dir.join("cloudflare"), e)),
+                }
             }
+            uninstall_provider(self.runner, &self.paths, Some(selected))?;
             self.purge_managed_workloads()?;
         }
         self.remove_control_plane(options.purge)?;
@@ -127,29 +132,6 @@ impl<'a, R: CommandRunner> Uninstaller<'a, R> {
             let _ = self.runner.run(&del);
         }
 
-        if module_is_installed(&self.paths, "auto-tls") {
-            let disable = CommandSpec::new("systemctl").args(["disable", "--now", CERTBOT_TIMER]);
-            let _ = self.runner.run(&disable);
-            remove_if_exists(&self.paths.systemd_unit_dir.join(CERTBOT_SERVICE))?;
-            remove_if_exists(&self.paths.systemd_unit_dir.join(CERTBOT_TIMER))?;
-            remove_if_exists(&self.paths.certbot_deploy_hook)?;
-            let restore_distro =
-                CommandSpec::new("systemctl").args(["enable", "--now", "certbot.timer"]);
-            let _ = self.runner.run(&restore_distro);
-        }
-        if module_is_installed(&self.paths, "nginx") {
-            remove_if_exists(&self.paths.nginx_config_file)?;
-            let test = CommandSpec::new("nginx").arg("-t");
-            if self
-                .runner
-                .run(&test)
-                .map(|o| o.is_success())
-                .unwrap_or(false)
-            {
-                let reload = CommandSpec::new("systemctl").args(["reload", "nginx"]);
-                let _ = self.runner.run(&reload);
-            }
-        }
         let reload = CommandSpec::new("systemctl").arg("daemon-reload");
         let _ = self.runner.run(&reload);
         Ok(())

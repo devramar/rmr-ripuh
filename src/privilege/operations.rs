@@ -7,7 +7,7 @@ use crate::app::{AppName, AppRegistry, RawAppConfig, SystemdUnitStore};
 use crate::config::RipuhPaths;
 use crate::deploy_keys::{DeployIdentityName, DeployKeyRegistry};
 use crate::deployment::artifact::MAX_ARCHIVE_BYTES;
-use crate::deployment::{ArtifactName, AssumeHealthy, DeploymentEngine, ReleaseId};
+use crate::deployment::{ArtifactName, DeploymentEngine, AssumeHealthy, ReleaseId};
 use crate::edge::{EdgeHost, EdgeManager, EdgeRoute, RawEdgeRoute};
 use crate::error::{Result, RipuhError, io_error};
 use crate::hooks::{HookContext, HookDispatcher, HookId, HookRegistry};
@@ -77,50 +77,27 @@ impl<'a, R: CommandRunner> PrivilegedOperations<'a, R> {
         self.install_app_with_environment(raw, None)
     }
 
-    pub fn install_app_with_environment(
-        &self,
-        raw: RawAppConfig,
-        environment: Option<&str>,
-    ) -> Result<()> {
-        if let Some(text) = environment {
-            crate::app::validate_environment_input(text)?;
-        }
+    pub fn install_app_with_environment(&self, raw: RawAppConfig, environment: Option<&str>) -> Result<()> {
+        if let Some(text) = environment { crate::app::validate_environment_input(text)?; }
         let registry = AppRegistry::new(self.paths.clone());
-        let _registry_lock =
-            crate::util::lock::FileLock::acquire(self.paths.locks_dir.join("linux-apps.lock"))?;
+        let _registry_lock = crate::util::lock::FileLock::acquire(self.paths.locks_dir.join("linux-apps.lock"))?;
         let config = registry.validate_new(raw.clone())?;
-        let _app_lock = crate::util::lock::FileLock::acquire(
-            self.paths
-                .locks_dir
-                .join(format!("app-{}.lock", config.name)),
-        )?;
+        let _app_lock = crate::util::lock::FileLock::acquire(self.paths.locks_dir.join(format!("app-{}.lock", config.name)))?;
         let home = self.paths.linux_homes_root().join(config.name.as_str());
         let releases = config.install_root.join("releases");
         let units = SystemdUnitStore::new(self.runner, self.paths.systemd_unit_dir.clone());
         let unit_path = units.path_for(&config.name);
-        for path in [
-            &home,
-            &config.install_root,
-            &releases,
-            &config.environment_file,
-            &unit_path,
-            &registry.config_path(&config.name),
-        ] {
+        for path in [&home, &config.install_root, &releases, &config.environment_file, &unit_path, &registry.config_path(&config.name)] {
             crate::deployment::activation::check_ordinary(path)?;
         }
         if unit_path.exists() && !units.matches(&config)? {
-            return Err(RipuhError::Validation(
-                "existing systemd unit does not match the requested service".into(),
-            ));
+            return Err(RipuhError::Validation("existing systemd unit does not match the requested service".into()));
         }
         if environment.is_some() && config.environment_file.exists() {
-            return Err(RipuhError::Validation(
-                "environment file already exists; refusing to overwrite retained data".into(),
-            ));
+            return Err(RipuhError::Validation("environment file already exists; refusing to overwrite retained data".into()));
         }
         if config.environment_file.exists() {
-            let text = fs::read_to_string(&config.environment_file)
-                .map_err(|e| io_error(&config.environment_file, e))?;
+            let text = fs::read_to_string(&config.environment_file).map_err(|e| io_error(&config.environment_file, e))?;
             crate::app::validate_environment_input(&text)?;
         }
         let unit_existed = unit_path.exists();
@@ -132,22 +109,14 @@ impl<'a, R: CommandRunner> PrivilegedOperations<'a, R> {
         let mut enable_attempted = false;
         let services = SystemdServiceManager::new(self.runner);
         let result = (|| -> Result<()> {
-            UbuntuUserManager::new(self.runner).ensure_recorded(
-                &config.service_user,
-                &home,
-                &mut account_created,
-            )?;
+            UbuntuUserManager::new(self.runner).ensure_recorded(&config.service_user, &home, &mut account_created)?;
             create_tracked_dirs(&releases, &mut dirs_created, 0o755)?;
             create_tracked_dirs(&self.paths.env_dir, &mut dirs_created, 0o750)?;
             if !config.environment_file.exists() {
                 if let Some(parent) = config.environment_file.parent() {
                     create_tracked_dirs(parent, &mut dirs_created, 0o750)?;
                 }
-                write_atomic(
-                    &config.environment_file,
-                    environment.unwrap_or_default().as_bytes(),
-                    0o640,
-                )?;
+                write_atomic(&config.environment_file, environment.unwrap_or_default().as_bytes(), 0o640)?;
                 env_created = true;
             }
             units.install(&config)?;
@@ -160,87 +129,53 @@ impl<'a, R: CommandRunner> PrivilegedOperations<'a, R> {
         if let Err(error) = result {
             let mut failures = Vec::new();
             if enable_attempted && !unit_existed {
-                if let Err(e) = services.disable(&config) {
-                    failures.push(format!("disable service: {e}"));
-                }
+                if let Err(e) = services.disable(&config) { failures.push(format!("disable service: {e}")); }
             }
             if registered {
-                if let Err(e) = registry.remove_registration(&config.name) {
-                    failures.push(format!("remove registration: {e}"));
-                }
+                if let Err(e) = registry.remove_registration(&config.name) { failures.push(format!("remove registration: {e}")); }
             }
             if !unit_existed && unit_path.exists() {
-                if let Err(e) = units.remove(&config) {
-                    failures.push(format!("remove unit: {e}"));
-                }
+                if let Err(e) = units.remove(&config) { failures.push(format!("remove unit: {e}")); }
             }
             if env_created {
                 // Only remove the environment file if it still contains the exact bytes we created.
                 match fs::read(&config.environment_file) {
                     Ok(bytes) if bytes.as_slice() == environment.unwrap_or_default().as_bytes() => {
-                        if let Err(e) = fs::remove_file(&config.environment_file) {
-                            failures.push(format!("remove environment file: {e}"));
-                        }
+                        if let Err(e) = fs::remove_file(&config.environment_file) { failures.push(format!("remove environment file: {e}")); }
                     }
                     Ok(_) => failures.push("new environment file changed; retained".into()),
-                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {},
                     Err(e) => failures.push(format!("inspect environment file: {e}")),
                 }
             }
             for dir in dirs_created.iter().rev() {
-                if let Err(e) = fs::remove_dir(dir) {
-                    failures.push(format!("remove empty directory {}: {e}", dir.display()));
-                }
+                if let Err(e) = fs::remove_dir(dir) { failures.push(format!("remove empty directory {}: {e}", dir.display())); }
             }
             if !home_existed && home.exists() {
-                if let Err(e) = fs::remove_dir(&home) {
-                    failures.push(format!("remove empty home: {e}"));
-                }
+                if let Err(e) = fs::remove_dir(&home) { failures.push(format!("remove empty home: {e}")); }
             }
-            if account_created
-                && !home.exists()
-                && !unit_path.exists()
-                && !registry.config_path(&config.name).exists()
-            {
+            if account_created && !home.exists() && !unit_path.exists() && !registry.config_path(&config.name).exists() {
                 let spec = CommandSpec::new("userdel").args(["--", config.service_user.as_str()]);
-                if let Err(e) = self
-                    .runner
-                    .run(&spec)
-                    .and_then(|out| out.ensure_success(&spec))
-                {
-                    failures.push(format!("remove new service account: {e}"));
-                }
+                if let Err(e) = self.runner.run(&spec).and_then(|out| out.ensure_success(&spec)) { failures.push(format!("remove new service account: {e}")); }
             } else if account_created {
-                failures.push(
-                    "new service account retained because associated resources remain".into(),
-                );
+                failures.push("new service account retained because associated resources remain".into());
             }
-            return if failures.is_empty() {
-                Err(error)
-            } else {
-                Err(RipuhError::Message(format!(
-                    "registration failed: {error}; cleanup incomplete: {}",
-                    failures.join("; ")
-                )))
+            return if failures.is_empty() { Err(error) } else {
+                Err(RipuhError::Message(format!("registration failed: {error}; cleanup incomplete: {}", failures.join("; "))))
             };
         }
         Ok(())
     }
 
     pub fn configure_app(&self, raw: RawAppConfig) -> Result<()> {
-        let _registry_lock =
-            crate::util::lock::FileLock::acquire(self.paths.locks_dir.join("linux-apps.lock"))?;
+        let _registry_lock = crate::util::lock::FileLock::acquire(self.paths.locks_dir.join("linux-apps.lock"))?;
         let name = AppName::parse(raw.name.clone())?;
-        let _app_lock = crate::util::lock::FileLock::acquire(
-            self.paths.locks_dir.join(format!("app-{name}.lock")),
-        )?;
+        let _app_lock = crate::util::lock::FileLock::acquire(self.paths.locks_dir.join(format!("app-{name}.lock")))?;
         let registry = AppRegistry::new(self.paths.clone());
         let previous = registry.load(&name)?;
         let config = registry.validate_edit(raw)?;
         // Existing releases and private data are never moved or rewritten by an edit.
-        if previous.entrypoint != config.entrypoint
-            && crate::deployment::ReleaseStore::current_release(&config)?.is_some()
-        {
+        if previous.entrypoint != config.entrypoint && crate::deployment::ReleaseStore::current_release(&config)?.is_some() {
             crate::app::runtime::resolve(&config)?;
         }
         let units = SystemdUnitStore::new(self.runner, self.paths.systemd_unit_dir.clone());
@@ -249,20 +184,21 @@ impl<'a, R: CommandRunner> PrivilegedOperations<'a, R> {
         if let Err(error) = write_atomic(&registry.config_path(&name), text.as_bytes(), 0o644) {
             return match units.replace(&config, &previous) {
                 Ok(()) => Err(error),
-                Err(cleanup) => Err(RipuhError::Message(format!(
-                    "configuration update failed: {error}; unit restoration failed: {cleanup}"
-                ))),
+                Err(cleanup) => Err(RipuhError::Message(format!("configuration update failed: {error}; unit restoration failed: {cleanup}"))),
             };
         }
         Ok(())
     }
 
     pub fn remove_app(&self, name: &AppName) -> Result<()> {
-        let _registry_lock =
-            crate::util::lock::FileLock::acquire(self.paths.locks_dir.join("linux-apps.lock"))?;
-        let _app_lock = crate::util::lock::FileLock::acquire(
-            self.paths.locks_dir.join(format!("app-{name}.lock")),
-        )?;
+        let _edge_lock = crate::edge::edge_lock(&self.paths)?;
+        let references: Vec<_> = crate::edge::EdgeRouteRegistry::new(self.paths.clone()).list()?.into_iter()
+            .filter(|route| &route.app == name).map(|route| route.host.to_string()).collect();
+        if !references.is_empty() {
+            return Err(RipuhError::Validation(format!("remove edge routes referencing '{name}' first: {}", references.join(", "))));
+        }
+        let _registry_lock = crate::util::lock::FileLock::acquire(self.paths.locks_dir.join("linux-apps.lock"))?;
+        let _app_lock = crate::util::lock::FileLock::acquire(self.paths.locks_dir.join(format!("app-{name}.lock")))?;
         let registry = AppRegistry::new(self.paths.clone());
         let config = registry.load(name)?;
         let services = SystemdServiceManager::new(self.runner);
@@ -273,23 +209,15 @@ impl<'a, R: CommandRunner> PrivilegedOperations<'a, R> {
     }
 
     pub fn service_action(&self, name: &AppName, action: &str) -> Result<()> {
-        let lock = crate::util::lock::FileLock::acquire(
-            self.paths.locks_dir.join(format!("app-{name}.lock")),
-        )?;
+        let lock = crate::util::lock::FileLock::acquire(self.paths.locks_dir.join(format!("app-{name}.lock")))?;
         let registry = AppRegistry::new(self.paths.clone());
         let config = registry.load(name)?;
         let services = SystemdServiceManager::new(self.runner);
         let recovery = if matches!(action, "stop" | "restart") {
             let selected = crate::deployment::ReleaseStore::current_release(&config)?;
-            let recovery = crate::deployment::selection::SelectionPins::recovery_target(
-                &config,
-                &services,
-                selected.as_ref(),
-            )?;
+            let recovery = crate::deployment::selection::SelectionPins::recovery_target(&config, &services, selected.as_ref())?;
             recovery.filter(|id| Some(id) != selected.as_ref())
-        } else {
-            None
-        };
+        } else { None };
         let result = match action {
             "start" => services.start(&config),
             "stop" => services.stop(&config),
@@ -416,34 +344,18 @@ impl<'a, R: CommandRunner> PrivilegedOperations<'a, R> {
             .rollback(name, release)
     }
 
-    pub fn set_version(
-        &self,
-        name: &AppName,
-        release: &ReleaseId,
-        restart_now: bool,
-    ) -> Result<()> {
+    pub fn set_version(&self, name: &AppName, release: &ReleaseId, restart_now: bool) -> Result<()> {
         let services = SystemdServiceManager::new(self.runner);
         let health = AssumeHealthy;
         let hooks = HookDispatcher::new(self.runner, self.paths.clone(), self.hook_depth);
-        DeploymentEngine::new(self.paths.clone(), &services, &health, &hooks).set_version(
-            name,
-            release,
-            restart_now,
-        )
+        DeploymentEngine::new(self.paths.clone(), &services, &health, &hooks).set_version(name, release, restart_now)
     }
 
     pub fn report_versions(&self, name: &AppName, list: bool) -> Result<()> {
-        let _lock = crate::util::lock::FileLock::acquire(
-            self.paths.locks_dir.join(format!("app-{name}.lock")),
-        )?;
+        let _lock = crate::util::lock::FileLock::acquire(self.paths.locks_dir.join(format!("app-{name}.lock")))?;
         let app = AppRegistry::new(self.paths.clone()).load(name)?;
         let state = crate::deployment::AppStateStore::new(self.paths.clone()).load(name)?;
-        crate::deployment::selection::print_versions(
-            &app,
-            &SystemdServiceManager::new(self.runner),
-            state.previous_release.as_deref(),
-            list,
-        )
+        crate::deployment::selection::print_versions(&app, &SystemdServiceManager::new(self.runner), state.previous_release.as_deref(), list)
     }
 
     pub fn prune(&self, name: &AppName) -> Result<Vec<ReleaseId>> {
@@ -516,25 +428,16 @@ impl<'a, R: CommandRunner> PrivilegedOperations<'a, R> {
     }
 }
 
-fn create_tracked_dirs(
-    path: &Path,
-    created: &mut Vec<std::path::PathBuf>,
-    mode: u32,
-) -> Result<()> {
+fn create_tracked_dirs(path: &Path, created: &mut Vec<std::path::PathBuf>, mode: u32) -> Result<()> {
     crate::deployment::activation::check_ordinary(path)?;
-    if path.is_dir() {
-        return Ok(());
-    }
-    if let Some(parent) = path.parent() {
-        create_tracked_dirs(parent, created, mode)?;
-    }
+    if path.is_dir() { return Ok(()); }
+    if let Some(parent) = path.parent() { create_tracked_dirs(parent, created, mode)?; }
     fs::create_dir(path).map_err(|e| io_error(path, e))?;
     created.push(path.to_path_buf());
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(path, fs::Permissions::from_mode(mode))
-            .map_err(|e| io_error(path, e))?;
+        fs::set_permissions(path, fs::Permissions::from_mode(mode)).map_err(|e| io_error(path, e))?;
     }
     Ok(())
 }

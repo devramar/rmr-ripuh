@@ -7,3 +7,5 @@ ARCH_NODE:Distribution Lifecycle
 ARCH_REFERENCE:Host Bootstrap
 
 Package scripts include the native installer entrypoints.
+
+E1f: Linux full purge delegates provider removal to the shared ownership-checked unplug; plain uninstall retains the provider and desired routes. External certificates, apt packages, DNS and account tunnels remain outside RIPUH ownership.

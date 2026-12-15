@@ -105,7 +105,13 @@ struct BootstrapArgs {
     /// Skip OS upgrades; install only missing base dependencies.
     #[arg(long)]
     skip_system_upgrade: bool,
-    /// Install RIPUH's optional edge module.
+    /// Install a locally managed Cloudflare tunnel from a local JSON file (not cert.pem or a token).
+    #[arg(long, conflicts_with_all = ["nginx", "auto_tls", "tls_email", "no_edge"])]
+    cloudflare_credentials: Option<PathBuf>,
+    /// Skip provider prompts; preserve any existing provider on reinstall.
+    #[arg(long, conflicts_with_all = ["nginx", "auto_tls", "tls_email"])]
+    no_edge: bool,
+    /// Install RIPUH's optional Nginx edge module.
     #[arg(long = "edge", alias = "nginx")]
     nginx: bool,
     /// Install automatic TLS management. Implies --edge.
@@ -779,7 +785,7 @@ fn run_bootstrap(
         if args.non_interactive || args.admin.admin_user.is_some() || args.admin.admin_identity.is_some()
             || args.admin.admin_ssh_host.is_some() || args.admin.admin_port.is_some()
             || args.admin.no_stored_credentials || args.server_package.is_some()
-            || args.nginx || args.auto_tls || args.tls_email.is_some()
+            || args.nginx || args.auto_tls || args.tls_email.is_some() || args.cloudflare_credentials.is_some() || args.no_edge
             || args.skip_system_upgrade || args.port != 22 {
             return Err(ripuh::RipuhError::Validation("explicit bootstrap flags require a profile name; run util bootstrap without arguments for the wizard".to_owned()));
         }
@@ -797,7 +803,8 @@ fn run_bootstrap(
         args.nginx,
         args.auto_tls,
         args.tls_email,
-        args.non_interactive,
+        args.cloudflare_credentials,
+        args.non_interactive || args.no_edge,
     )?;
     println!("initialising {profile} for deployment identity {identity}");
     dev.init(
@@ -907,12 +914,13 @@ fn run_interactive_bootstrap(dev: &RipuhDev<'_, ProcessCommandRunner>) -> ripuh:
     let package = PathBuf::from(prompt_line("Package path")?);
     let package = package.canonicalize().map_err(|error| ripuh::error::io_error(package, error))?;
     let version = inspect_bootstrap_package(&package, &runtime)?;
-    let modules = resolve_modules(false, false, None, false)?;
+    let modules = resolve_modules(false, false, None, None, false)?;
     let skip_system_upgrade = !prompt_yes_no("Upgrade system packages?", false)?;
     let store = prompt_yes_no("Store administrator credential references?", true)?;
     println!("\nServer bootstrap transaction:");
-    println!("  Server:        {name}\n  Address:       {}:{}\n  Administrator: {user}\n  Runtime:       {runtime}\n  Distribution:  RIPUH {version} ({})\n  Admin key:     {}\n  Deploy key:    {identity}\n  Edge:          {}\n  Auto TLS:      {}\n  Upgrade:       {}\n  Store refs:    {}", profile.host, profile.port, package.display(), private.display(), modules.nginx, modules.auto_tls, !skip_system_upgrade, store);
+    println!("  Server:        {name}\n  Address:       {}:{}\n  Administrator: {user}\n  Runtime:       {runtime}\n  Distribution:  RIPUH {version} ({})\n  Admin key:     {}\n  Deploy key:    {identity}\n  Edge:          {}\n  Auto TLS:      {}\n  Upgrade:       {}\n  Store refs:    {}", profile.host, profile.port, package.display(), private.display(), if modules.cloudflare_credentials.is_some() { "cloudflare" } else if modules.nginx { "nginx" } else { "none (preserve existing)" }, modules.auto_tls, !skip_system_upgrade, store);
     if let Some(email) = &modules.tls_email { println!("  ACME email:    {email}"); }
+    if modules.cloudflare_credentials.is_some() { println!("  Tunnel:        local JSON credential (private import)"); }
     if !already_authorised { println!("  Authorise administrator public key: yes"); }
     println!("Host trust may already have been recorded by OpenSSH; no installation or key authorisation has occurred.");
     if !prompt_yes_no("Confirm:\n", false)? {
@@ -1315,6 +1323,7 @@ fn resolve_modules(
     mut nginx: bool,
     mut auto_tls: bool,
     mut email: Option<String>,
+    mut cloudflare_credentials: Option<PathBuf>,
     non_interactive: bool,
 ) -> ripuh::Result<RemoteModules> {
     if auto_tls {
@@ -1322,8 +1331,18 @@ fn resolve_modules(
     }
 
     let interactive = io::stdin().is_terminal() && io::stdout().is_terminal() && !non_interactive;
-    if interactive && !nginx && !auto_tls {
-        nginx = prompt_yes_no("Install RIPUH-managed edge routing?", false)?;
+    if interactive && !nginx && !auto_tls && cloudflare_credentials.is_none() {
+        match choose("Edge provider (none/nginx/cloudflare)", "none", &["none", "nginx", "cloudflare"])?.as_str() {
+            "nginx" => nginx = true,
+            "cloudflare" => cloudflare_credentials = Some(PathBuf::from(prompt_line("Local tunnel JSON path (not cert.pem or a token; no shell expansion)")?)),
+            _ => {}
+        }
+    }
+    if let Some(path) = &cloudflare_credentials {
+        ripuh::edge::read_tunnel_credentials(path)?;
+        if nginx || auto_tls || email.is_some() {
+            return Err(ripuh::RipuhError::Validation("Cloudflare credentials conflict with Nginx/Certbot options".into()));
+        }
     }
     if interactive && nginx && !auto_tls {
         auto_tls = prompt_yes_no("Install RIPUH automatic TLS management (Certbot)?", false)?;
@@ -1346,6 +1365,7 @@ fn resolve_modules(
         nginx,
         auto_tls,
         tls_email: email,
+        cloudflare_credentials,
     })
 }
 

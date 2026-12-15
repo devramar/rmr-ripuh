@@ -596,6 +596,10 @@ fn check_edge_modules<R: CommandRunner>(
         }
     };
     checks.push(ok(format!("edge provider: {selected}")));
+    match EdgeRouteRegistry::new(paths.clone()).list().and_then(|routes| crate::edge::validate_retained_routes(paths, &routes)) {
+        Ok(()) => checks.push(ok("saved edge routes reference registered applications")),
+        Err(err) => checks.push(error(format!("saved edge routes: {err}"))),
+    }
     if selected == EdgeProviderKind::None {
         match EdgeRouteRegistry::new(paths.clone()).list() {
             Ok(routes) if !routes.is_empty() => match crate::edge::routes_detached(paths) {
@@ -614,6 +618,19 @@ fn check_edge_modules<R: CommandRunner>(
             Ok(status) if !status.provider_active => checks.push(warn("Cloudflare connector is installed but inactive")),
             Ok(_) => checks.push(ok("Cloudflare connector service is active (public connectivity not tested)")),
             Err(err) => checks.push(error(format!("Cloudflare connector status: {err}"))),
+        }
+        if module_is_installed(paths, "cloudflare") {
+            match crate::edge::diagnose_cloudflare(paths) {
+                Ok(true) => checks.push(ok("Cloudflare unit, ingress and private credential match saved configuration")),
+                Ok(false) => checks.push(ok("Cloudflare unit, ingress and credential permissions validated (secret contents require root)")),
+                Err(err) => checks.push(error(format!("Cloudflare managed configuration: {err}"))),
+            }
+            let version = CommandSpec::new("/usr/bin/cloudflared").arg("--version");
+            if runner.run(&version).is_ok_and(|output| output.is_success()) {
+                checks.push(ok("Cloudflare connector executable is available"));
+            } else {
+                checks.push(error("Cloudflare connector executable is unavailable"));
+            }
         }
         return;
     }

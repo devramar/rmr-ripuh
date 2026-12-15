@@ -43,7 +43,7 @@ impl<'a, R: CommandRunner> WindowsInstaller<'a, R> {
                     .to_owned(),
             ));
         }
-        if options.nginx || options.auto_tls || options.tls_email.is_some() {
+        if options.nginx || options.auto_tls || options.tls_email.is_some() || options.cloudflare_credentials.is_some() {
             return Err(RipuhError::UnsupportedPlatform(
                 "Windows edge/auto-tls installation is scheduled for W8".to_owned(),
             ));

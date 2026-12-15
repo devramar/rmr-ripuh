@@ -11,3 +11,5 @@ Routes to explicitly registered applications without changing their runtime.
 ARCH_REFERENCE:Host Bootstrap
 
 Uses separately installed optional modules.
+
+Saved routes constrain application removal even while unplugged. Bootstrap selects optional providers; full purge removes only owned native integration before deleting managed state.

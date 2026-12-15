@@ -7,3 +7,5 @@ ARCH_NODE:Edge Delivery
 ARCH_REFERENCE:Host Bootstrap
 
 Optional routing depends on host module provisioning.
+
+Read-only diagnostics compare the generated ingress and unit to desired state and inspect credential metadata. Application unregister holds the edge lock and refuses references in active or dormant routes. Full purge uses the same ownership-checked unplug.
