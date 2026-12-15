@@ -71,10 +71,12 @@ impl<P: EdgeProvider> EdgeManager<P> {
 
     pub fn put(&self, raw: RawEdgeRoute, replace: bool) -> Result<EdgeRoute> {
         let _lock = edge_lock(&self.paths)?;
-        self.provider.require_available()?;
+        let detached = super::selection::routes_detached(&self.paths)?
+            && super::load_provider_selection(&self.paths)? == EdgeProviderKind::None;
+        if !detached { self.provider.require_available()?; }
         let route = EdgeRoute::validate(raw)?;
         AppRegistry::new(self.paths.clone()).load(&route.app)?;
-        self.provider.validate_route(&route)?;
+        if !detached { self.provider.validate_route(&route)?; }
 
         let previous = if self.routes.exists(&route.host) {
             Some(self.routes.load(&route.host)?)
@@ -89,6 +91,7 @@ impl<P: EdgeProvider> EdgeManager<P> {
         }
 
         self.routes.save(&route)?;
+        if detached { return Ok(route); }
         let activation = (|| -> Result<()> {
             self.apply_locked()?;
             if self.provider.needs_certificate(&route) {
@@ -99,16 +102,11 @@ impl<P: EdgeProvider> EdgeManager<P> {
         })();
 
         if let Err(error) = activation {
-            match previous {
-                Some(old) => {
-                    let _ = self.routes.save(&old);
-                }
-                None => {
-                    let _ = self.routes.remove(&route.host);
-                }
-            }
-            let _ = self.apply_locked();
-            return Err(error);
+            let registry = match previous {
+                Some(old) => self.routes.save(&old),
+                None => self.routes.remove(&route.host),
+            };
+            return Err(self.recover_activation(error, registry));
         }
 
         Ok(route)
@@ -116,13 +114,14 @@ impl<P: EdgeProvider> EdgeManager<P> {
 
     pub fn remove(&self, host: &EdgeHost) -> Result<()> {
         let _lock = edge_lock(&self.paths)?;
+        let detached = super::selection::routes_detached(&self.paths)?
+            && super::load_provider_selection(&self.paths)? == EdgeProviderKind::None;
+        if detached { return self.routes.remove(host); }
         self.provider.require_available()?;
         let previous = self.routes.load(host)?;
         self.routes.remove(host)?;
         if let Err(error) = self.apply_locked() {
-            let _ = self.routes.save(&previous);
-            let _ = self.apply_locked();
-            return Err(error);
+            return Err(self.recover_activation(error, self.routes.save(&previous)));
         }
         Ok(())
     }
@@ -166,6 +165,18 @@ impl<P: EdgeProvider> EdgeManager<P> {
     pub fn apply(&self) -> Result<()> {
         let _lock = edge_lock(&self.paths)?;
         self.apply_locked()
+    }
+
+    /// Do not reapply a registry that failed to restore. Report incomplete recovery
+    /// explicitly so the operator knows that desired and native state may differ.
+    fn recover_activation(&self, original: RipuhError, registry: Result<()>) -> RipuhError {
+        match registry {
+            Err(recovery) => RipuhError::Message(format!("edge activation failed: {original}; route registry restoration failed: {recovery}")),
+            Ok(()) => match self.apply_locked() {
+                Ok(()) => original,
+                Err(recovery) => RipuhError::Message(format!("edge activation failed: {original}; provider restoration failed: {recovery}")),
+            },
+        }
     }
 
     /// Caller holds the edge lock across the complete registry transaction and recovery.

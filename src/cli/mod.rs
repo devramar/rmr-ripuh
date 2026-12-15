@@ -76,6 +76,7 @@ enum Command {
     Edge(EdgeArgs),
     /// Address an application explicitly, including names reserved by the CLI.
     Application {
+        /// Existing application name, e.g. example-api.
         app: String,
         #[command(subcommand)]
         command: AppCommand,
@@ -91,9 +92,12 @@ enum NativeServiceCommand {
     List,
     /// Register a service from an existing TOML configuration.
     Add {
+        /// Registered application name, e.g. example-api (new name for create/add).
         app: String,
+        /// Path to a TOML application definition on the machine running this command.
         #[arg(long)]
         from: PathBuf,
+        /// Initial private environment file (KEY=VALUE).
         #[arg(long)]
         environment_from: Option<PathBuf>,
         /// Skip confirmation for automation.
@@ -101,24 +105,37 @@ enum NativeServiceCommand {
         non_interactive: bool,
     },
     /// Create a service with a local editor and confirmation.
-    Create { app: String },
+    Create {
+        /// New application name, e.g. example-api.
+        app: String,
+    },
     /// Stop and unregister a service, retaining releases and persistent data.
-    Remove { app: String },
+    Remove {
+        /// Existing application name, e.g. example-api.
+        app: String,
+    },
 }
 
 #[derive(Args, Debug)]
 struct InstallArgs {
-    /// Optional module-only install: edge or auto-tls.
+    /// Optional module-only install: edge (nginx), nginx, or auto-tls. Omit for base installation.
     module: Option<String>,
+    /// Path to an OpenSSH public key (.pub) to authorize restricted artifact uploads.
     #[arg(long)]
     deploy_authorized_key: Option<PathBuf>,
+    /// Name for the imported deployment identity, e.g. example-deploy.
     #[arg(long)]
     deploy_identity: Option<String>,
+    /// Skip OS upgrades; install only missing base dependencies.
     #[arg(long)]
     skip_system_upgrade: bool,
+    /// Suppress optional installation prompts.
     #[arg(long)]
     non_interactive: bool,
-    /// Install the optional edge module during base bootstrap.
+    /// Locally managed tunnel JSON on this host; conflicts with Nginx/Certbot. Not cert.pem or a token.
+    #[arg(long, conflicts_with_all = ["nginx", "auto_tls", "email", "module"])]
+    cloudflare_credentials: Option<PathBuf>,
+    /// Install the optional Nginx edge module during base bootstrap.
     #[arg(long = "edge", alias = "nginx")]
     nginx: bool,
     /// Install automatic TLS during base bootstrap (implies edge).
@@ -138,6 +155,7 @@ struct UninstallArgs {
 
 #[derive(Args, Debug)]
 struct AddArgs {
+    /// Registered application name, e.g. example-api (new name for create/add).
     app: String,
     /// Load the application definition from TOML. The name must match <app>.
     #[arg(long)]
@@ -148,21 +166,28 @@ struct AddArgs {
     /// Relative executable path beneath the active release.
     #[arg(long)]
     entrypoint: Option<PathBuf>,
+    /// Human-readable service description.
     #[arg(long)]
     description: Option<String>,
+    /// Absolute installation directory for releases and persistent application data.
     #[arg(long)]
     install_root: Option<PathBuf>,
+    /// Absolute path to the private runtime environment file.
     #[arg(long)]
     environment_file: Option<PathBuf>,
+    /// Number of immutable releases to retain.
     #[arg(long)]
     keep_releases: Option<u32>,
 }
 
 #[derive(Args, Debug)]
 struct ConfigFileArgs {
+    /// Application name matching the configuration, e.g. example-api.
     app: String,
+    /// Local TOML application definition.
     #[arg(long)]
     from: PathBuf,
+    /// Optional local environment file (KEY=VALUE).
     #[arg(long)]
     environment_from: Option<PathBuf>,
     /// Validate against an existing application instead of a new registration.
@@ -172,6 +197,7 @@ struct ConfigFileArgs {
 
 #[derive(Args, Debug)]
 struct RemoveArgs {
+    /// Existing application name, e.g. example-api.
     app: String,
 }
 
@@ -204,6 +230,12 @@ enum EdgeCommand {
         #[command(subcommand)]
         command: EdgeInstallCommand,
     },
+    /// Unplug the selected provider, keeping routes for reinstallation.
+    #[command(after_help = "Example: sudo ripuh edge uninstall nginx\nInterrupts public routing; preserves packages, applications, and desired routes.")]
+    Uninstall {
+        /// Expected provider: nginx or cloudflare. Omit to unplug the selected provider.
+        provider: Option<String>,
+    },
     /// Manage public hostnames and their loopback upstreams.
     Route {
         #[command(subcommand)]
@@ -223,12 +255,14 @@ enum EdgeCommand {
 #[derive(Subcommand, Debug)]
 enum EdgeInstallCommand {
     /// Install a locally managed Cloudflare Tunnel using its tunnel JSON.
+    #[command(after_help = "Example: sudo ripuh edge install cloudflare --credentials ./example-tunnel.json\nUse tunnel-specific JSON, not cert.pem or a remotely managed tunnel token.")]
     Cloudflare {
         /// Path to a tunnel credentials JSON file on this host.
         #[arg(long)]
         credentials: PathBuf,
     },
     /// Install or repair Nginx; optionally enable Certbot.
+    #[command(after_help = "Example: sudo ripuh edge install nginx --tls-email admin@example.com")]
     Nginx {
         /// Enable automatic TLS using this ACME account email.
         #[arg(long, alias = "email")]
@@ -241,32 +275,48 @@ enum EdgeRouteCommand {
     /// List registered routes.
     List,
     /// Add a hostname and loopback upstream.
+    #[command(after_help = "Example: ripuh edge route add api.example.com --app example-api --upstream http://127.0.0.1:8080 --tls none")]
     Add(EdgeRouteArgs),
     /// Update a route using the existing replacement semantics.
+    #[command(after_help = "Example: ripuh edge route edit api.example.com --app example-api --upstream http://127.0.0.1:8080 --tls none")]
     Edit(EdgeRouteArgs),
     /// Display the stored route definition.
-    Show { host: String },
+    Show {
+        /// Registered DNS hostname, e.g. api.example.com.
+        host: String,
+    },
     /// Remove a public route.
-    Remove { host: String },
+    Remove {
+        /// Registered DNS hostname, e.g. api.example.com.
+        host: String,
+    },
 }
 
 #[derive(Args, Debug)]
 struct EdgeRouteArgs {
+    /// DNS hostname without scheme, port or wildcard, e.g. api.example.com.
     host: String,
+    /// Name of an existing registered application, e.g. example-api.
     #[arg(long)]
     app: String,
+    /// HTTP loopback URL with explicit port (1–65535), no path/query/fragment. Example: http://127.0.0.1:8080.
     #[arg(long)]
     upstream: String,
+    /// TLS policy: none or auto. Cloudflare manages public TLS for either; Nginx auto requires Certbot.
     #[arg(long, default_value = "none")]
     tls: String,
 }
 
 #[derive(Subcommand, Debug)]
 enum EdgeTlsCommand {
+    /// Issue a local certificate for an automatic-TLS route (Nginx/Certbot only).
     Issue {
+        /// Registered DNS hostname with tls=auto, e.g. api.example.com.
         host: String,
     },
+    /// Renew local certificates (Nginx/Certbot only).
     Renew {
+        /// Test renewal without applying new certificates.
         #[arg(long)]
         dry_run: bool,
     },
@@ -280,12 +330,18 @@ struct DeployKeysArgs {
 
 #[derive(Subcommand, Debug)]
 enum DeployKeysCommand {
+    /// List registered deployment identities.
     List,
+    /// Import a restricted upload public key.
     Add {
+        /// Deployment identity name, e.g. example-deploy.
         identity: String,
+        /// OpenSSH public key file (.pub), never the private key.
         public_key: PathBuf,
     },
+    /// Revoke a registered deployment key.
     Remove {
+        /// Deployment identity name, e.g. example-deploy.
         identity: String,
     },
 }
@@ -300,29 +356,39 @@ struct HooksArgs {
 enum HooksCommand {
     List,
     Show {
+        /// Registered hook UUID (from hooks list).
         id: String,
     },
     Add {
+        /// Trusted executable hook script to copy into RIPUH storage.
         script: PathBuf,
+        /// Lifecycle event, e.g. deploy.succeeded or service.started.
         #[arg(long)]
         event: String,
+        /// Limit the hook to this application; omit for all applications.
         #[arg(long)]
         app: Option<String>,
+        /// Hook ordering priority (lower numbers execute first).
         #[arg(long, default_value_t = 0)]
         order: i32,
+        /// Maximum hook execution time in seconds.
         #[arg(long, default_value_t = 30)]
         timeout: u32,
     },
     Remove {
+        /// Registered hook UUID (from hooks list).
         id: String,
     },
     Enable {
+        /// Registered hook UUID (from hooks list).
         id: String,
     },
     Disable {
+        /// Registered hook UUID (from hooks list).
         id: String,
     },
     Test {
+        /// Registered hook UUID (from hooks list).
         id: String,
     },
 }
@@ -358,6 +424,7 @@ enum AppCommand {
     /// Disable startup at boot without stopping the service.
     Disable,
     /// Prepare and deploy a local gzip tar archive (or stdin), synchronously.
+    #[command(after_help = "Example: ripuh example-api upload ./example-api.tar.gz --version 1.2.3 --runtime linux-x64")]
     Upload(NativeUploadArgs),
     /// Deploy an already canonical .tar.gz artifact with its checksum.
     Deploy(DeployArgs),
@@ -409,8 +476,11 @@ enum VersionCommand {
     /// Show selected and running releases.
     Current,
     /// Select a release; optionally restart immediately.
+    #[command(after_help = "Example: ripuh example-api version set 1.2.3 --restart-now")]
     Set {
+        /// Existing immutable release ID, e.g. 1.2.3.
         release: String,
+        /// Restart immediately; otherwise keep the current process running until its next start.
         #[arg(long)]
         restart_now: bool,
     },
@@ -418,6 +488,7 @@ enum VersionCommand {
 
 #[derive(Args, Debug)]
 struct DeployArgs {
+    /// Local canonical RIPUH artifact (.tar.gz).
     artifact: PathBuf,
     /// Optional checksum file; defaults to <artifact>.sha256.
     #[arg(long)]
@@ -426,15 +497,19 @@ struct DeployArgs {
 
 #[derive(Args, Debug)]
 struct RollbackArgs {
+    /// Retained release ID; omit for the previous release.
     release: Option<String>,
 }
 
 #[derive(Args, Debug)]
 struct LogArgs {
+    /// Stream new log entries until interrupted.
     #[arg(long, short = 'f')]
     follow: bool,
+    /// Journal timestamp or relative time, e.g. "10 minutes ago".
     #[arg(long)]
     since: Option<String>,
+    /// Number of recent log lines.
     #[arg(long, short = 'n')]
     lines: Option<u32>,
 }
@@ -669,6 +744,7 @@ fn run_install<R: CommandRunner>(args: InstallArgs, runner: &R) -> Result<()> {
             nginx: args.nginx || args.auto_tls,
             auto_tls: args.auto_tls,
             tls_email: args.email,
+            cloudflare_credentials: args.cloudflare_credentials,
         }),
         Some("edge") | Some("nginx") => installer.install_nginx_module(),
         Some("auto-tls") => {
@@ -797,8 +873,16 @@ fn run_edge<R: CommandRunner>(
                 installed_label(status.auto_tls_installed)
             );
             println!("Routes:          {}", status.routes);
+            if status.provider == crate::edge::EdgeProviderKind::None && status.routes > 0 {
+                println!("Route delivery:  inactive (saved routes retained)");
+            }
         }
         EdgeCommand::Routes => print_edge_routes(&registry)?,
+        EdgeCommand::Uninstall { provider } => {
+            let provider = provider.as_deref().map(crate::edge::EdgeProviderKind::parse_installed).transpose()?;
+            Installer::production(runner).uninstall_edge_module(provider)?;
+            println!("Edge provider unplugged; saved routes retained.");
+        }
         EdgeCommand::Install { command: EdgeInstallCommand::Cloudflare { credentials } } => {
             Installer::production(runner).install_cloudflare_module(&credentials)?;
         }

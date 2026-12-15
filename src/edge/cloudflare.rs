@@ -1,9 +1,8 @@
-//! Locally managed Cloudflare connector. E1d installs an empty, deny-by-default
-//! tunnel; route generation and transactional activation follow in E1e.
+//! Locally managed Cloudflare connector, credential isolation and generated ingress.
 
 use super::manager::edge_lock;
 use super::module_state::{is_installed, require, write_marker};
-use super::selection::persist_selection;
+use super::selection::{finish_attach, persist_selection, routes_detached, validate_retained_routes};
 use super::{EdgeProvider, EdgeProviderKind, EdgeProviderStatus, EdgeRoute, EdgeRouteRegistry, load_provider_selection};
 use crate::config::RipuhPaths;
 use crate::error::{Result, RipuhError, io_error};
@@ -83,8 +82,16 @@ pub fn cloudflare_unit(paths: &RipuhPaths) -> String {
     format!("[Unit]\nDescription=RIPUH Cloudflare Tunnel\nAfter=network-online.target\nWants=network-online.target\n\n[Service]\nType=notify\nDynamicUser=yes\nUser=ripuh-cloudflared\nLoadCredential=tunnel.json:{}\nExecStart={CLOUDFLARED} tunnel --config {} --no-autoupdate run\nRestart=on-failure\nRestartSec=5s\nTimeoutStartSec=60s\nNoNewPrivileges=yes\nPrivateTmp=yes\nProtectSystem=strict\nProtectHome=yes\nUMask=0077\n\n[Install]\nWantedBy=multi-user.target\n", credentials_path(paths).display(), config_path(paths).display())
 }
 
-fn empty_config(tunnel: Uuid) -> String {
-    format!("# RIPUH-managed; do not edit.\ntunnel: {tunnel}\ncredentials-file: /run/credentials/{CLOUDFLARE_SERVICE}/tunnel.json\ningress:\n  - service: http_status:404\n")
+fn render_config(tunnel: Uuid, routes: &[EdgeRoute]) -> Result<String> {
+    let mut config = format!("# RIPUH-managed; do not edit.\ntunnel: {tunnel}\ncredentials-file: /run/credentials/{CLOUDFLARE_SERVICE}/tunnel.json\ningress:\n");
+    for route in routes {
+        // Normalisation restricts these fields to literal DNS names and HTTP loopback
+        // origins. Quoting also prevents YAML scalar reinterpretation.
+        let route = EdgeRoute::validate(route.to_raw())?;
+        config.push_str(&format!("  - hostname: '{}'\n    service: '{}'\n", route.host, route.upstream));
+    }
+    config.push_str("  - service: http_status:404\n");
+    Ok(config)
 }
 
 fn existing_bytes(path: &Path) -> Result<Option<Vec<u8>>> {
@@ -138,14 +145,16 @@ pub fn install_cloudflare<R: CommandRunner>(runner: &R, paths: &RipuhPaths, byte
     let _lock = edge_lock(paths)?;
     let selected = load_provider_selection(paths)?;
     if !matches!(selected, EdgeProviderKind::None | EdgeProviderKind::Cloudflare) {
-        return Err(RipuhError::Validation("another edge provider is selected; switching is not implemented".into()));
+        return Err(RipuhError::Validation("another edge provider is selected; unplug it first".into()));
     }
-    if !EdgeRouteRegistry::new(paths.clone()).list()?.is_empty() {
-        return Err(RipuhError::Validation("Cloudflare route activation is not implemented until E1e; review retained routes first".into()));
+    let routes = EdgeRouteRegistry::new(paths.clone()).list()?;
+    if selected == EdgeProviderKind::None && !routes.is_empty() && !routes_detached(paths)? {
+        return Err(RipuhError::Validation("unassigned routes require operator review before installing Cloudflare".into()));
     }
+    validate_retained_routes(paths, &routes)?;
     let dir = directory(paths);
     let unit = cloudflare_unit(paths);
-    let config = empty_config(credentials.tunnel_id);
+    let config = render_config(credentials.tunnel_id, &routes)?;
     // Never adopt existing state or overwrite an independently created unit.
     if selected == EdgeProviderKind::None && (fs::symlink_metadata(&dir).is_ok() || fs::symlink_metadata(unit_path(paths)).is_ok()) {
         return Err(RipuhError::Validation("unowned Cloudflare state or service unit exists; review it before installation".into()));
@@ -190,7 +199,8 @@ pub fn install_cloudflare<R: CommandRunner>(runner: &R, paths: &RipuhPaths, byte
     let activation = (|| -> Result<()> {
         checked(runner, CommandSpec::new("systemctl").args(["enable", "--now", CLOUDFLARE_SERVICE]))?;
         checked(runner, CommandSpec::new("systemctl").args(["is-active", "--quiet", CLOUDFLARE_SERVICE]))?;
-        write_marker(paths, "cloudflare")
+        write_marker(paths, "cloudflare")?;
+        finish_attach(paths)
     })();
     if activation.is_err() && !was_installed {
         let _ = runner.run(&CommandSpec::new("systemctl").args(["disable", "--now", CLOUDFLARE_SERVICE]));
@@ -201,12 +211,13 @@ pub fn install_cloudflare<R: CommandRunner>(runner: &R, paths: &RipuhPaths, byte
 pub struct CloudflareProvider<'a, R: CommandRunner> { runner: &'a R, paths: RipuhPaths }
 impl<'a, R: CommandRunner> CloudflareProvider<'a, R> {
     pub fn new(runner: &'a R, paths: RipuhPaths) -> Self { Self { runner, paths } }
+    fn restart_connector(&self) -> Result<()> {
+        checked(self.runner, CommandSpec::new("systemctl").args(["restart", CLOUDFLARE_SERVICE]))?;
+        checked(self.runner, CommandSpec::new("systemctl").args(["is-active", "--quiet", CLOUDFLARE_SERVICE]))
+    }
 }
 fn no_certificates() -> RipuhError {
     RipuhError::Validation("Cloudflare manages public TLS; local certificate operations are not supported".into())
-}
-fn no_routes_yet() -> RipuhError {
-    RipuhError::Message("Cloudflare route activation is scheduled for E1e".into())
 }
 impl<R: CommandRunner> EdgeProvider for CloudflareProvider<'_, R> {
     fn status(&self) -> Result<EdgeProviderStatus> {
@@ -215,12 +226,133 @@ impl<R: CommandRunner> EdgeProvider for CloudflareProvider<'_, R> {
         Ok(EdgeProviderStatus { installed, active, local_tls_installed: false })
     }
     fn require_available(&self) -> Result<()> { require(&self.paths, "cloudflare") }
-    fn validate_route(&self, _route: &EdgeRoute) -> Result<()> { Err(no_routes_yet()) }
-    fn apply(&self, _routes: &[EdgeRoute]) -> Result<()> { Err(no_routes_yet()) }
+    fn validate_route(&self, route: &EdgeRoute) -> Result<()> {
+        EdgeRoute::validate(route.to_raw())?;
+        Ok(()) // Both route TLS modes use Cloudflare-managed public TLS.
+    }
+    fn apply(&self, routes: &[EdgeRoute]) -> Result<()> {
+        self.require_available()?;
+        validate_retained_routes(&self.paths, routes)?;
+        let secret = existing_bytes(&credentials_path(&self.paths))?.ok_or_else(invalid_credentials)?;
+        let credentials = parse_credentials(&secret)?;
+        let desired = render_config(credentials.tunnel_id, routes)?;
+        let path = config_path(&self.paths);
+        let previous = existing_bytes(&path)?.ok_or_else(|| RipuhError::Validation("missing Cloudflare configuration".into()))?;
+        if !previous.starts_with(b"# RIPUH-managed; do not edit.\n") {
+            return Err(RipuhError::Validation("refusing to overwrite foreign Cloudflare configuration".into()));
+        }
+        let candidate = directory(&self.paths).join(format!(".candidate-{}.yml", Uuid::new_v4()));
+        write_atomic(&candidate, desired.as_bytes(), 0o600)?;
+        let validation = checked(self.runner, CommandSpec::new(CLOUDFLARED).args(["tunnel", "--config"]).arg(&candidate).args(["ingress", "validate"]));
+        let cleanup = fs::remove_file(&candidate).map_err(|e| io_error(&candidate, e));
+        validation?;
+        cleanup?;
+        if previous.as_slice() == desired.as_bytes() { return Ok(()); }
+        write_atomic(&path, desired.as_bytes(), 0o644)?;
+        if let Err(error) = self.restart_connector() {
+            let recovery = write_atomic(&path, &previous, 0o644).and_then(|_| self.restart_connector());
+            if let Err(recovery) = recovery {
+                return Err(RipuhError::Message(format!("Cloudflare activation failed: {error}; restoration failed: {recovery}")));
+            }
+            return Err(error);
+        }
+        Ok(())
+    }
     fn test(&self) -> Result<()> { self.require_available()?; validate_config(self.runner, &self.paths) }
-    fn reload(&self) -> Result<()> { self.test()?; checked(self.runner, CommandSpec::new("systemctl").args(["restart", CLOUDFLARE_SERVICE])) }
+    fn reload(&self) -> Result<()> { self.test()?; self.restart_connector() }
     fn require_certificate_management(&self) -> Result<()> { Err(no_certificates()) }
     fn needs_certificate(&self, _route: &EdgeRoute) -> bool { false }
     fn issue_certificate(&self, _route: &EdgeRoute) -> Result<()> { Err(no_certificates()) }
     fn renew_certificates(&self, _dry_run: bool) -> Result<()> { Err(no_certificates()) }
+}
+
+/// Read-only diagnostic: compare generated state and check credential metadata.
+/// Non-root callers need not (and must not) gain access to the tunnel secret.
+#[cfg(unix)]
+pub(crate) fn diagnose_cloudflare(paths: &RipuhPaths) -> Result<bool> {
+    use std::os::unix::fs::MetadataExt;
+    let owner = if paths.config_root == Path::new("/etc/ripuh") { 0 } else { unsafe { libc::geteuid() } };
+    let dir = directory(paths);
+    let meta = fs::symlink_metadata(&dir).map_err(|e| io_error(&dir, e))?;
+    if !meta.is_dir() || meta.uid() != owner || meta.mode() & 0o022 != 0 {
+        return Err(RipuhError::Validation("unsafe Cloudflare state directory".into()));
+    }
+    for (path, mode) in [(credentials_path(paths), 0o600), (config_path(paths), 0o644), (unit_path(paths), 0o644)] {
+        let meta = fs::symlink_metadata(&path).map_err(|e| io_error(&path, e))?;
+        if !meta.is_file() || meta.uid() != owner || meta.mode() & 0o7777 != mode {
+            return Err(RipuhError::Validation(format!("unsafe Cloudflare file ownership or mode: {}", path.display())));
+        }
+    }
+    let unit = fs::read_to_string(unit_path(paths)).map_err(|e| io_error(unit_path(paths), e))?;
+    if unit != cloudflare_unit(paths) {
+        return Err(RipuhError::Validation("Cloudflare unit differs from RIPUH configuration".into()));
+    }
+    let config = fs::read_to_string(config_path(paths)).map_err(|e| io_error(config_path(paths), e))?;
+    let tunnel = config.lines().nth(1).and_then(|line| line.strip_prefix("tunnel: "))
+        .and_then(|value| Uuid::parse_str(value).ok()).filter(|id| !id.is_nil())
+        .ok_or_else(|| RipuhError::Validation("invalid generated Cloudflare tunnel identifier".into()))?;
+    let routes = EdgeRouteRegistry::new(paths.clone()).list()?;
+    validate_retained_routes(paths, &routes)?;
+    if config != render_config(tunnel, &routes)? {
+        return Err(RipuhError::Validation("Cloudflare ingress differs from saved routes".into()));
+    }
+    if unsafe { libc::geteuid() } == owner {
+        let bytes = read_tunnel_credentials(&credentials_path(paths))?;
+        if parse_credentials(&bytes)?.tunnel_id != tunnel {
+            return Err(RipuhError::Validation("Cloudflare credential does not match generated tunnel identifier".into()));
+        }
+        Ok(true)
+    } else {
+        Ok(false)
+    }
+}
+
+#[cfg(not(unix))]
+pub(crate) fn diagnose_cloudflare(_paths: &RipuhPaths) -> Result<bool> {
+    Err(RipuhError::UnsupportedPlatform("Cloudflare diagnostics require Linux".into()))
+}
+
+/// Remove only the exact RIPUH unit and its known files. Do not touch account DNS,
+/// independently managed connectors, or the apt package.
+pub(crate) fn unplug_cloudflare<R: CommandRunner>(runner: &R, paths: &RipuhPaths) -> Result<()> {
+    let dir = directory(paths);
+    let unit = unit_path(paths);
+    let stored_unit = existing_bytes(&unit)?;
+    if stored_unit.as_ref().is_some_and(|bytes| bytes.as_slice() != cloudflare_unit(paths).as_bytes()) {
+        return Err(RipuhError::Validation("refusing to remove a foreign Cloudflare unit".into()));
+    }
+    if let Ok(meta) = fs::symlink_metadata(&dir) {
+        if !meta.is_dir() { return Err(RipuhError::Validation("Cloudflare state directory is not a real directory".into())); }
+        check_owned(&meta)?;
+        for entry in fs::read_dir(&dir).map_err(|e| io_error(&dir, e))? {
+            let entry = entry.map_err(|e| io_error(&dir, e))?;
+            if !matches!(entry.file_name().to_str(), Some("config.yml" | "credentials.json")) {
+                return Err(RipuhError::Validation("unexpected file in Cloudflare state; review before uninstall".into()));
+            }
+            let _ = existing_bytes(&entry.path())?;
+        }
+    }
+    if existing_bytes(&config_path(paths))?.is_some_and(|bytes| !bytes.starts_with(b"# RIPUH-managed; do not edit.\n")) {
+        return Err(RipuhError::Validation("refusing to remove a foreign Cloudflare config".into()));
+    }
+    if stored_unit.is_some() {
+        checked(runner, CommandSpec::new("systemctl").args(["disable", "--now", CLOUDFLARE_SERVICE]))?;
+        super::detach::remove_file(&unit)?;
+    } else {
+        // An interrupted uninstall may already have removed its unit; never stop an
+        // unowned unit from another systemd search path.
+        let spec = CommandSpec::new("systemctl").args(["is-active", "--quiet", CLOUDFLARE_SERVICE]);
+        let output = runner.run(&spec)?;
+        if !matches!(output.code, Some(3 | 4)) {
+            return Err(RipuhError::Validation("cannot establish that the missing RIPUH connector unit is inactive".into()));
+        }
+    }
+    checked(runner, CommandSpec::new("systemctl").arg("daemon-reload"))?;
+    super::detach::remove_file(&config_path(paths))?;
+    super::detach::remove_file(&credentials_path(paths))?;
+    match fs::remove_dir(&dir) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(io_error(&dir, e)),
+    }
 }

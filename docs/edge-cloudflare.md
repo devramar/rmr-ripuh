@@ -1,13 +1,13 @@
 # Cloudflare connector installation (E1d)
 
-Cloudflare Tunnel is an optional Linux provider. E1d installs a **locally managed** connector with no application routes. E1e implements route generation and activation; E1f adds bootstrap selection, more diagnostics and owned removal. No application probes, inbound HTTP listeners, Certbot, account certificate, API token or automatic DNS changes are needed by RIPUH for the connector.
+Cloudflare Tunnel is an optional Linux provider. E1d and its unplug extension install a **locally managed** connector, restore explicitly saved routes, and support generated ingress updates. E1e consolidates routing and operator guidance; E1f implements bootstrap selection, diagnostics and full RIPUH purge integration. No application probes, inbound HTTP listeners, Certbot, account certificate, API token or automatic DNS changes are needed by RIPUH for the connector.
 
 ## Prerequisites
 
-- A supported Ubuntu RIPUH host with systemd supporting `DynamicUser` and `LoadCredential` (Ubuntu 22.04+ is suitable). Use a clean provider=None host or VM snapshot; no provider switching is implemented. Do not edit provider.toml to switch.
+- A supported Ubuntu RIPUH host with systemd supporting `DynamicUser` and `LoadCredential` (Ubuntu 22.04+ is suitable). Use a provider=None host or explicitly unplug its current edge provider using `edge uninstall`. Do not edit provider.toml to switch.
 - The operator configures the official signed apt source from [Cloudflare packages](https://pkg.cloudflare.com/). RIPUH runs apt update/install and checks `/usr/bin/cloudflared --version`; it does not install an unreviewed apt signing key or source. The configured apt trust policy determines package provenance.
 - Create a dedicated locally managed tunnel using the [Cloudflare CLI guide](https://developers.cloudflare.com/tunnel/features/locally-managed-tunnels/create-local-tunnel/). Keep account-level credentials on the workstation. Supply only the tunnel-specific UUID JSON, not `cert.pem` or a remotely managed tunnel token. Do not share a tunnel with another connector for this smoke test.
-- Permit Cloudflare's documented [tunnel outbound connectivity](https://developers.cloudflare.com/tunnel/features/locally-managed-tunnels/create-local-tunnel/). No public DNS record is required to test the empty connector.
+- Permit Cloudflare's documented [tunnel outbound connectivity](https://developers.cloudflare.com/tunnel/features/locally-managed-tunnels/create-local-tunnel/). No public DNS record is required to test the connector itself. Public routes need a proxied DNS CNAME pointing to `<tunnel-uuid>.cfargotunnel.com` in the appropriate Cloudflare zone.
 
 ## Install
 
@@ -28,7 +28,7 @@ sudo ripuh edge test
 sudo ripuh edge reload
 ```
 
-The server reserves the selection only after signed apt installation and executable verification. The installation marker is published only after the owned systemd service starts and is active. A failed activation leaves a pending provider selection and protected files; retry using the same credential. It refuses different credentials or foreign state; rotation and switching are not supported. Packages are not rolled back. Ordinary upgrades preserve provider state. Cloudflare purge is blocked until the owned removal implementation in E1f.
+The server reserves the selection only after signed apt installation and executable verification. The installation marker is published only after the owned systemd service starts and is active. A failed activation leaves a pending provider selection and protected files; retry using the same credential. It refuses different credentials or foreign state; in-place rotation is not supported; unplug and reinstall with the new credential to switch. Packages are not rolled back. Ordinary upgrades preserve provider state. Full purge uses the same ownership-checked provider unplug before deleting managed host state. Plain uninstall preserves the connector and routes.
 
 ## Security and configuration
 
@@ -39,4 +39,18 @@ The server reserves the selection only after signed apt installation and executa
 
 ## Native checkpoint (E1d)
 
-After updating both binaries, install on a separate provider=None VM. Confirm `ripuh edge status` reports Cloudflare installed and active; `systemctl status ripuh-cloudflared.service` and `sudo journalctl -u ripuh-cloudflared.service -n 50 --no-pager` should show the connector's actual connection status. Confirm it is connected in the Cloudflare dashboard. Native service status alone does not establish public HTTPS reachability. Use `sudo stat -c '%U %G %a %n' /etc/ripuh/edge/cloudflare/credentials.json` to confirm root/0600, and verify an application/deploy identity cannot read it without printing its contents. Confirm `edge test` passes, `edge reload` restarts the service and `edge tls renew --dry-run` is rejected. Reinstallation using the same credentials should succeed without creating another unit. No route add or public DNS test yet. Avoid attaching secrets to validation logs.
+After updating both binaries, unplug the previous provider or use a provider=None VM. Confirm `ripuh edge status` reports Cloudflare installed and active; `systemctl status ripuh-cloudflared.service` and `sudo journalctl -u ripuh-cloudflared.service -n 50 --no-pager` should show the connector's actual connection status. Confirm it is connected in the Cloudflare dashboard. Native service status alone does not establish public HTTPS reachability. Use `sudo stat -c '%U %G %a %n' /etc/ripuh/edge/cloudflare/credentials.json` to confirm root/0600, and verify an application/deploy identity cannot read it without printing its contents. Confirm `edge test` passes, `edge reload` restarts the service and `edge tls renew --dry-run` is rejected. Reinstallation using the same credentials should succeed without creating another unit. Existing saved routes can now be restored and new routes added. Test public routing only after creating the appropriate DNS record and confirming Cloudflare TLS coverage. Both route TLS modes use Cloudflare-managed public TLS; HTTP loopback origins remain unchanged. Route edits validate candidate YAML before publication, restart the connector, and restore the previous config on failure where possible. A single connector restart can briefly interrupt traffic. Avoid attaching secrets to validation logs. `edge uninstall cloudflare` removes the connector, local credential and generated configuration but retains route definitions, DNS, the package and remote tunnel.
+
+## Bootstrap directly with Cloudflare (E1f)
+
+Configure the signed Cloudflare apt source on the target first and create a locally managed tunnel on the workstation. The interactive `ripuhdev util bootstrap` wizard offers `none`, `nginx` or `cloudflare`; Cloudflare asks for a local tunnel JSON. Explicit bootstrap example:
+
+```sh
+ripuhdev util bootstrap example-remote --host 192.0.2.10 --identity example-deploy --admin-user admin --server-package ./ripuh_1.0.0_linux-x64.tar.gz --cloudflare-credentials ./example-tunnel.json --skip-system-upgrade --non-interactive
+```
+
+Native packaged installation: `sudo ./INSTALL --cloudflare-credentials ./example-tunnel.json --skip-system-upgrade`. Do not combine with `--edge`/`--nginx`, `--auto-tls` or ACME email. `--no-edge` on workstation bootstrap skips provider prompts; it does not unplug existing infrastructure. Omitting provider options on native installation preserves any selected provider. The workstation stages the credential via SSH stdin inside a private directory and cleans it up on both success and failure. Profile publication follows successful install and deployment access verification.
+
+`ripuh doctor` checks saved application references, the connector executable, unit, generated ingress and credential ownership/mode. Root additionally validates the private JSON and matching tunnel ID; non-root diagnostics do not read it. No public DNS, TLS, origin HTTP or account API checks are performed. Remove saved routes before unregistering a referenced application, including while detached.
+
+**Destructive:** `sudo ripuh uninstall --purge` removes RIPUH-managed apps/releases, configuration and local credentials, not the Cloudflare account tunnel, DNS or apt package. It refuses foreign connector files; it is not a cross-resource atomic transaction. Back up data and test only on a disposable host or snapshot.

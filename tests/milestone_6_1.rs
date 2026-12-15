@@ -257,6 +257,7 @@ fn init_can_bootstrap_optional_edge_modules() {
         nginx: true,
         auto_tls: true,
         tls_email: Some("dev@example.test".to_owned()),
+        ..Default::default()
     };
     dev.init(
         &host,
@@ -292,4 +293,49 @@ fn install_fake_identity(paths: &DevPaths, host: &HostProfileName, identity: &De
         use std::os::unix::fs::PermissionsExt;
         fs::set_permissions(&private, fs::Permissions::from_mode(0o600)).unwrap();
     }
+}
+
+#[test]
+fn cloudflare_bootstrap_uses_private_stdin_and_cleans_up_after_failure() {
+    use ripuh::util::command::CommandInput;
+    let temp = tempdir().unwrap();
+    let paths = DevPaths::isolated(temp.path().join("config"));
+    let host = HostProfileName::parse("example-remote").unwrap();
+    let id = DeployIdentityName::parse("example-deploy").unwrap();
+    install_fake_identity(&paths, &host, &id);
+    let package = temp.path().join("server.tar.gz");
+    fs::write(&package, b"synthetic package").unwrap();
+    let credential = temp.path().join("example-tunnel.json");
+    let secret = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+    fs::write(&credential, format!(r#"{{"AccountTag":"0123456789abcdef0123456789abcdef","TunnelID":"bc73ee8a-5f70-4ac7-9466-51201a93a915","TunnelSecret":"{secret}"}}"#)).unwrap();
+    let admin = AdminAccess { user: Some("admin".into()), ..Default::default() };
+    let options = InitOptions { server_package: Some(&package), skip_system_upgrade: true,
+        modules: RemoteModules { cloudflare_credentials: Some(credential.clone()), ..Default::default() } };
+    let runner = RecordingCommandRunner::with_outputs([
+        CommandOutput::success(Vec::new()), CommandOutput::success(Vec::new()),
+        CommandOutput::success(Vec::new()), CommandOutput::success(Vec::new()),
+        CommandOutput::failure(42, Vec::new()), CommandOutput::success(Vec::new()),
+    ]);
+    let dev = RipuhDev::new(&runner, paths.clone());
+    assert!(dev.init(&host, "192.0.2.10".into(), 22, &id, &admin, options.clone()).is_err());
+    assert!(!paths.host_file(&host).exists());
+    let calls = runner.calls();
+    assert_eq!(calls.len(), 6);
+    assert!(matches!(calls[3].stdin_ref(), Some(CommandInput::Bytes(bytes)) if bytes == &ripuh::edge::read_tunnel_credentials(&credential).unwrap()));
+    assert!(calls[3].display().contains("umask 077; set -C; cat >"));
+    assert!(calls[4].display().contains("--cloudflare-credentials ../tunnel.json"));
+    assert!(calls[5].display().contains("rm -rf /tmp/ripuh-bootstrap."));
+    assert!(calls.iter().all(|call| !call.display().contains(secret)));
+    let runner = RecordingCommandRunner::default();
+    let dev = RipuhDev::new(&runner, paths.clone());
+    dev.init(&host, "192.0.2.10".into(), 22, &id, &admin, options.clone()).unwrap();
+    assert!(paths.host_file(&host).is_file());
+    assert!(!fs::read_to_string(paths.host_file(&host)).unwrap().contains(secret));
+    let mut conflict = options.clone();
+    conflict.modules.nginx = true;
+    let count = runner.calls().len();
+    assert!(dev.init(&host, "192.0.2.10".into(), 22, &id, &admin, conflict).is_err());
+    fs::write(&credential, b"invalid").unwrap();
+    assert!(dev.init(&host, "192.0.2.10".into(), 22, &id, &admin, options).is_err());
+    assert_eq!(runner.calls().len(), count);
 }

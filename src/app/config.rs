@@ -38,29 +38,11 @@ impl AppName {
     /// registry entries unreadable. Explicit native application addressing can
     /// still operate on a pre-existing application with a reserved name.
     pub fn validate_cli_scope(&self) -> Result<()> {
-        if matches!(
-            self.as_str(),
-            "version"
-                | "install"
-                | "uninstall"
-                | "doctor"
-                | "list"
-                | "add"
-                | "remove"
-                | "template"
-                | "preflight"
-                | "configure"
-                | "hooks"
-                | "deploy-keys"
-                | "updater"
-                | "edge"
-                | "help"
-                | "service"
-                | "application"
-                | "ssh"
-                | "status"
-                | "credentials"
-                | "identity"
+        if matches!(self.as_str(),
+            "version" | "install" | "uninstall" | "doctor" | "list" | "add" |
+            "remove" | "template" | "preflight" | "configure" | "hooks" |
+            "deploy-keys" | "updater" | "edge" | "help" | "service" |
+            "application" | "ssh" | "update" | "status" | "credentials" | "identity"
         ) {
             return Err(RipuhError::Validation(format!(
                 "'{self}' is a reserved server CLI command name"
@@ -185,30 +167,11 @@ pub struct RegistrationWithEnvironment {
 // from the service environment. Apps needing those options can set them in their
 // own unprivileged entrypoint. The environment file remains administrator-owned.
 pub(crate) const CALLBACK_UNSET_ENV: &[&str] = &[
-    "LD_PRELOAD",
-    "LD_LIBRARY_PATH",
-    "LD_AUDIT",
-    "LD_DEBUG",
-    "LD_DEBUG_OUTPUT",
-    "LD_PROFILE",
-    "LD_PROFILE_OUTPUT",
-    "LD_ORIGIN_PATH",
-    "LD_TRACE_LOADED_OBJECTS",
-    "LD_SHOW_AUXV",
-    "LD_BIND_NOT",
-    "LD_BIND_NOW",
-    "LD_DYNAMIC_WEAK",
-    "LD_HWCAP_MASK",
-    "LD_USE_LOAD_BIAS",
-    "LD_VERBOSE",
-    "LD_WARN",
-    "LD_ASSUME_KERNEL",
-    "LD_PREFER_MAP_32BIT_EXEC",
-    "GLIBC_TUNABLES",
-    "GCONV_PATH",
-    "LOCPATH",
-    "NLSPATH",
-    "MALLOC_TRACE",
+    "LD_PRELOAD", "LD_LIBRARY_PATH", "LD_AUDIT", "LD_DEBUG", "LD_DEBUG_OUTPUT",
+    "LD_PROFILE", "LD_PROFILE_OUTPUT", "LD_ORIGIN_PATH", "LD_TRACE_LOADED_OBJECTS",
+    "LD_SHOW_AUXV", "LD_BIND_NOT", "LD_BIND_NOW", "LD_DYNAMIC_WEAK", "LD_HWCAP_MASK",
+    "LD_USE_LOAD_BIAS", "LD_VERBOSE", "LD_WARN", "LD_ASSUME_KERNEL", "LD_PREFER_MAP_32BIT_EXEC",
+    "GLIBC_TUNABLES", "GCONV_PATH", "LOCPATH", "NLSPATH", "MALLOC_TRACE",
 ];
 
 /// Validate the portable single-line subset of native environment file syntax.
@@ -221,46 +184,15 @@ pub fn validate_environment_input(text: &str) -> Result<()> {
     for (index, line) in text.lines().enumerate() {
         let line = line.trim();
         if line.chars().any(|ch| ch.is_control() && ch != '\t') || line.ends_with('\\') {
-            return Err(RipuhError::Validation(format!(
-                "invalid control character or continuation in environment line {}",
-                index + 1
-            )));
+            return Err(RipuhError::Validation(format!("invalid control character or continuation in environment line {}", index + 1)));
         }
-        if line.is_empty() || line.starts_with('#') || line.starts_with(';') {
-            continue;
+        if line.is_empty() || line.starts_with('#') || line.starts_with(';') { continue; }
+        let (key, _) = line.split_once('=').ok_or_else(|| RipuhError::Validation(format!("expected KEY=VALUE in environment line {}", index + 1)))?;
+        if key.is_empty() || !key.bytes().next().is_some_and(|ch| ch.is_ascii_alphabetic() || ch == b'_') || !key.bytes().all(|ch| ch.is_ascii_alphanumeric() || ch == b'_') || !keys.insert(key) {
+            return Err(RipuhError::Validation(format!("invalid or duplicate environment key at line {}", index + 1)));
         }
-        let (key, _) = line.split_once('=').ok_or_else(|| {
-            RipuhError::Validation(format!(
-                "expected KEY=VALUE in environment line {}",
-                index + 1
-            ))
-        })?;
-        if key.is_empty()
-            || !key
-                .bytes()
-                .next()
-                .is_some_and(|ch| ch.is_ascii_alphabetic() || ch == b'_')
-            || !key
-                .bytes()
-                .all(|ch| ch.is_ascii_alphanumeric() || ch == b'_')
-            || !keys.insert(key)
-        {
-            return Err(RipuhError::Validation(format!(
-                "invalid or duplicate environment key at line {}",
-                index + 1
-            )));
-        }
-        if key.starts_with("LD_")
-            || CALLBACK_UNSET_ENV.contains(&key)
-            || matches!(
-                key,
-                "INVOCATION_ID" | "SERVICE_RESULT" | "EXIT_CODE" | "EXIT_STATUS"
-            )
-        {
-            return Err(RipuhError::Validation(format!(
-                "reserved execution environment key at line {}; set app-specific loader options in the unprivileged entrypoint",
-                index + 1
-            )));
+        if key.starts_with("LD_") || CALLBACK_UNSET_ENV.contains(&key) || matches!(key, "INVOCATION_ID" | "SERVICE_RESULT" | "EXIT_CODE" | "EXIT_STATUS") {
+            return Err(RipuhError::Validation(format!("reserved execution environment key at line {}; set app-specific loader options in the unprivileged entrypoint", index + 1)));
         }
     }
     Ok(())

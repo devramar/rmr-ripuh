@@ -205,28 +205,8 @@ fn purge_removes_ripuh_edge_state_but_not_certbot_ca_storage_or_packages() {
     ] {
         fs::create_dir_all(directory).unwrap();
     }
-    fs::write(
-        paths.module_marker("nginx"),
-        "schema = 1\nname = \"nginx\"\n",
-    )
-    .unwrap();
-    fs::write(
-        paths.module_marker("auto-tls"),
-        "schema = 1\nemail = \"dev@example.test\"\n",
-    )
-    .unwrap();
-    fs::write(paths.nginx_config_file.clone(), b"nginx").unwrap();
-    fs::write(paths.certbot_deploy_hook.clone(), b"hook").unwrap();
-    fs::write(
-        paths.systemd_unit_dir.join("ripuh-certbot-renew.service"),
-        b"unit",
-    )
-    .unwrap();
-    fs::write(
-        paths.systemd_unit_dir.join("ripuh-certbot-renew.timer"),
-        b"unit",
-    )
-    .unwrap();
+    let installer_runner = RecordingCommandRunner::default();
+    EdgeModuleInstaller::new(&installer_runner, paths.clone()).install_auto_tls("dev@example.test").unwrap();
     fs::write(paths.certbot_root.join("account-state"), b"certbot-owned").unwrap();
 
     let runner = RecordingCommandRunner::with_outputs([CommandOutput::success(b"0\n".to_vec())]);

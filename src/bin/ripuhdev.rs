@@ -24,6 +24,7 @@ const SERVER_RESERVED: &[&str] = &[
     "status",
     "doctor",
     "ssh",
+    "update",
     "credentials",
     "identity",
     "service",
@@ -53,7 +54,7 @@ enum RootCommand {
         #[command(subcommand)]
         command: ServersCommand,
     },
-    /// Manage a named server. Example: ripuhdev my-server --help
+    /// Manage a named server. Example: ripuhdev example-remote --help
     #[command(external_subcommand)]
     Server(Vec<OsString>),
 }
@@ -65,6 +66,7 @@ enum RootCommand {
 )]
 enum UtilCommand {
     /// Guide a new Ubuntu server through SSH trust and installation, or use explicit flags.
+    #[command(after_help = "Example: ripuhdev util bootstrap example-remote --host 192.0.2.10 --identity example-deploy --server-package ./ripuh_1.0.0_linux-x64.tar.gz --skip-system-upgrade")]
     Bootstrap(BootstrapArgs),
     /// Generate an administrator Ed25519 SSH keypair.
     CreateCredentials {
@@ -84,22 +86,32 @@ enum UtilCommand {
 
 #[derive(Args, Debug)]
 struct BootstrapArgs {
-    /// Local server profile. Omit to start the interactive wizard.
+    /// Local server profile, e.g. example-remote. Omit to start the interactive wizard.
     profile: Option<String>,
+    /// Remote SSH address: hostname or IP, without a scheme or port.
     #[arg(long, requires = "profile")]
     host: Option<String>,
+    /// SSH port (1–65535).
     #[arg(long, default_value_t = 22)]
     port: u16,
+    /// Local restricted deployment key name, e.g. example-deploy.
     #[arg(long, requires = "profile")]
     identity: Option<String>,
     #[command(flatten)]
     admin: AdminArgs,
-    /// Local server distribution; remote release download is not implemented.
+    /// Local RIPUH server .tar.gz matching the remote architecture; remote downloads are not implemented.
     #[arg(long)]
     server_package: Option<PathBuf>,
+    /// Skip OS upgrades; install only missing base dependencies.
     #[arg(long)]
     skip_system_upgrade: bool,
-    /// Install RIPUH's optional edge module.
+    /// Install a locally managed Cloudflare tunnel from a local JSON file (not cert.pem or a token).
+    #[arg(long, conflicts_with_all = ["nginx", "auto_tls", "tls_email", "no_edge"])]
+    cloudflare_credentials: Option<PathBuf>,
+    /// Skip provider prompts; preserve any existing provider on reinstall.
+    #[arg(long, conflicts_with_all = ["nginx", "auto_tls", "tls_email"])]
+    no_edge: bool,
+    /// Install RIPUH's optional Nginx edge module.
     #[arg(long = "edge", alias = "nginx")]
     nginx: bool,
     /// Install automatic TLS management. Implies --edge.
@@ -118,7 +130,7 @@ struct AdminArgs {
     /// Override the stored administrator SSH username.
     #[arg(long, conflicts_with = "admin_ssh_host")]
     admin_user: Option<String>,
-    /// Existing privileged SSH private key path.
+    /// Local administrator SSH private key path (not the .pub file).
     #[arg(long)]
     admin_identity: Option<PathBuf>,
     /// SSH config alias instead of --admin-user.
@@ -151,16 +163,21 @@ enum ServersCommand {
     List,
     /// Register a local profile without installing anything remotely.
     Add {
+        /// Local profile name, e.g. example-remote.
         profile: String,
+        /// Remote SSH hostname or IP, without scheme or port.
         #[arg(long)]
         host: String,
+        /// SSH port (1–65535).
         #[arg(long, default_value_t = 22)]
         port: u16,
+        /// Local restricted deployment identity name, e.g. example-deploy.
         #[arg(long)]
         identity: String,
     },
     /// Remove a local profile. Remote authorisation is unchanged.
     Remove {
+        /// Local profile name, e.g. example-remote.
         profile: String,
         /// Also remove the local deployment key directory.
         #[arg(long)]
@@ -197,6 +214,15 @@ enum ServerCommand {
     Doctor(AdminArgs),
     /// Open an interactive administrator SSH shell (no automatic sudo).
     Ssh(AdminArgs),
+    /// Update the installed server from a local distribution without reauthorising keys.
+    #[command(after_help = "Example: ripuhdev example-remote update --server-package ./dist/ripuh/latest/linux-x64/ripuh_latest_linux-x64.tar.gz")]
+    Update {
+        /// Local RIPUH server .tar.gz distribution matching the remote architecture.
+        #[arg(long)]
+        server_package: PathBuf,
+        #[command(flatten)]
+        admin: AdminArgs,
+    },
     /// Manage local admin credential references.
     Credentials {
         #[command(subcommand)]
@@ -217,7 +243,7 @@ enum ServerCommand {
         #[command(subcommand)]
         command: EdgeCommand,
     },
-    /// Manage a named application. Example: ripuhdev my-server my-api --help
+    /// Manage a named application. Example: ripuhdev example-remote example-api --help
     #[command(external_subcommand)]
     App(Vec<OsString>),
 }
@@ -225,7 +251,13 @@ enum ServerCommand {
 #[derive(Subcommand, Debug)]
 enum CredentialsCommand {
     /// Store a username and private-key path, not key contents.
-    Store { user: String, path: PathBuf },
+    #[command(after_help = "Example: ripuhdev example-remote credentials store example-admin ~/.ssh/example-admin")]
+    Store {
+        /// Administrator SSH login name.
+        user: String,
+        /// Local SSH private key path (not the .pub file).
+        path: PathBuf,
+    },
     /// Display stored references.
     Show,
     /// Remove references without deleting the referenced key.
@@ -273,12 +305,15 @@ enum ServiceCommand {
     List(AdminArgs),
     /// Register from an existing TOML configuration.
     Add {
+        /// Application name, e.g. example-api.
         app: String,
+        /// Path to a TOML application definition on the machine running this command.
         #[arg(long)]
         from: PathBuf,
         /// Optional initial private environment file (KEY=VALUE).
         #[arg(long)]
         environment_from: Option<PathBuf>,
+        /// Skip interactive confirmation.
         #[arg(long)]
         non_interactive: bool,
         #[command(flatten)]
@@ -286,12 +321,14 @@ enum ServiceCommand {
     },
     /// Create a service with an editor and confirmation.
     Create {
+        /// Application name, e.g. example-api.
         app: String,
         #[command(flatten)]
         admin: AdminArgs,
     },
     /// Remove a registered service.
     Remove {
+        /// Application name, e.g. example-api.
         app: String,
         #[command(flatten)]
         admin: AdminArgs,
@@ -308,6 +345,14 @@ enum EdgeCommand {
     Install {
         #[command(subcommand)]
         command: EdgeInstallCommand,
+    },
+    /// Unplug the selected provider, keeping routes for reinstallation.
+    #[command(after_help = "Example: ripuhdev example-remote edge uninstall nginx\nInterrupts public routing; preserves packages, applications, and desired routes.")]
+    Uninstall {
+        /// Expected provider: nginx or cloudflare. Omit to unplug the selected provider.
+        provider: Option<String>,
+        #[command(flatten)]
+        admin: AdminArgs,
     },
     /// Manage public hostnames and their loopback upstreams.
     Route {
@@ -328,6 +373,7 @@ enum EdgeCommand {
 #[derive(Subcommand, Debug)]
 enum EdgeInstallCommand {
     /// Install a locally managed Cloudflare Tunnel using its tunnel JSON.
+    #[command(after_help = "Example: ripuhdev example-remote edge install cloudflare --credentials ./example-tunnel.json\nUse tunnel-specific JSON, not cert.pem or a remotely managed tunnel token.")]
     Cloudflare {
         /// Path to a tunnel credentials JSON file on this workstation.
         #[arg(long)]
@@ -336,6 +382,7 @@ enum EdgeInstallCommand {
         admin: AdminArgs,
     },
     /// Install or repair Nginx; optionally enable Certbot.
+    #[command(after_help = "Example: ripuhdev example-remote edge install nginx --tls-email admin@example.com")]
     Nginx {
         /// Enable automatic TLS using this ACME account email.
         #[arg(long, alias = "email")]
@@ -350,22 +397,36 @@ enum EdgeRouteCommand {
     /// List registered routes.
     List(AdminArgs),
     /// Add a hostname and loopback upstream.
+    #[command(after_help = "Example: ripuhdev example-remote edge route add api.example.com --app example-api --upstream http://127.0.0.1:8080 --tls none")]
     Add(EdgeRouteArgs),
     /// Update a route using the existing replacement semantics.
+    #[command(after_help = "Example: ripuhdev example-remote edge route edit api.example.com --app example-api --upstream http://127.0.0.1:8080 --tls none")]
     Edit(EdgeRouteArgs),
     /// Display the stored route definition.
-    Show { host: String, #[command(flatten)] admin: AdminArgs },
+    Show {
+        /// Registered DNS hostname, e.g. api.example.com.
+        host: String,
+        #[command(flatten)] admin: AdminArgs,
+    },
     /// Remove a public route.
-    Remove { host: String, #[command(flatten)] admin: AdminArgs },
+    Remove {
+        /// Registered DNS hostname, e.g. api.example.com.
+        host: String,
+        #[command(flatten)] admin: AdminArgs,
+    },
 }
 
 #[derive(Args, Debug)]
 struct EdgeRouteArgs {
+    /// DNS hostname without scheme, port or wildcard, e.g. api.example.com.
     host: String,
+    /// Name of an existing registered application, e.g. example-api.
     #[arg(long)]
     app: String,
+    /// HTTP loopback URL with explicit port (1–65535), no path/query/fragment. Example: http://127.0.0.1:8080.
     #[arg(long)]
     upstream: String,
+    /// TLS policy: none or auto. Cloudflare manages public TLS for either; Nginx auto requires Certbot.
     #[arg(long, default_value = "none")]
     tls: String,
     #[command(flatten)]
@@ -385,9 +446,17 @@ impl EdgeRouteArgs {
 #[derive(Subcommand, Debug)]
 enum EdgeTlsCommand {
     /// Issue the certificate for an automatic-TLS route.
-    Issue { host: String, #[command(flatten)] admin: AdminArgs },
+    Issue {
+        /// Registered hostname with tls=auto, e.g. api.example.com.
+        host: String,
+        #[command(flatten)] admin: AdminArgs,
+    },
     /// Run the selected provider's certificate renewal operation.
-    Renew { #[arg(long)] dry_run: bool, #[command(flatten)] admin: AdminArgs },
+    Renew {
+        /// Test renewal without applying new certificates.
+        #[arg(long)] dry_run: bool,
+        #[command(flatten)] admin: AdminArgs,
+    },
 }
 
 #[derive(Parser, Debug)]
@@ -420,9 +489,11 @@ enum AppCommand {
     /// Disable startup at boot without stopping the service.
     Disable(AdminArgs),
     /// Upload an ordinary or canonical gzip tar archive using restricted deployment access.
+    #[command(after_help = "Example: ripuhdev example-remote example-api upload ./example-api.tar.gz --version 1.2.3 --runtime linux-x64")]
     Upload(UploadArgs),
     /// Read or follow application logs.
     Logs {
+        /// Stream new log entries until interrupted.
         #[arg(short, long)]
         follow: bool,
         /// Number of recent log lines.
@@ -491,8 +562,11 @@ enum VersionCommand {
     /// Show selected and running releases.
     Current(AdminArgs),
     /// Select a retained release; optionally restart immediately.
+    #[command(after_help = "Example: ripuhdev example-remote example-api version set 1.2.3 --restart-now")]
     Set {
+        /// Existing immutable release ID, e.g. 1.2.3.
         version: String,
+        /// Restart immediately; otherwise keep the current process running until its next start.
         #[arg(long)]
         restart_now: bool,
         #[command(flatten)]
@@ -711,7 +785,7 @@ fn run_bootstrap(
         if args.non_interactive || args.admin.admin_user.is_some() || args.admin.admin_identity.is_some()
             || args.admin.admin_ssh_host.is_some() || args.admin.admin_port.is_some()
             || args.admin.no_stored_credentials || args.server_package.is_some()
-            || args.nginx || args.auto_tls || args.tls_email.is_some()
+            || args.nginx || args.auto_tls || args.tls_email.is_some() || args.cloudflare_credentials.is_some() || args.no_edge
             || args.skip_system_upgrade || args.port != 22 {
             return Err(ripuh::RipuhError::Validation("explicit bootstrap flags require a profile name; run util bootstrap without arguments for the wizard".to_owned()));
         }
@@ -729,7 +803,8 @@ fn run_bootstrap(
         args.nginx,
         args.auto_tls,
         args.tls_email,
-        args.non_interactive,
+        args.cloudflare_credentials,
+        args.non_interactive || args.no_edge,
     )?;
     println!("initialising {profile} for deployment identity {identity}");
     dev.init(
@@ -839,12 +914,13 @@ fn run_interactive_bootstrap(dev: &RipuhDev<'_, ProcessCommandRunner>) -> ripuh:
     let package = PathBuf::from(prompt_line("Package path")?);
     let package = package.canonicalize().map_err(|error| ripuh::error::io_error(package, error))?;
     let version = inspect_bootstrap_package(&package, &runtime)?;
-    let modules = resolve_modules(false, false, None, false)?;
+    let modules = resolve_modules(false, false, None, None, false)?;
     let skip_system_upgrade = !prompt_yes_no("Upgrade system packages?", false)?;
     let store = prompt_yes_no("Store administrator credential references?", true)?;
     println!("\nServer bootstrap transaction:");
-    println!("  Server:        {name}\n  Address:       {}:{}\n  Administrator: {user}\n  Runtime:       {runtime}\n  Distribution:  RIPUH {version} ({})\n  Admin key:     {}\n  Deploy key:    {identity}\n  Edge:          {}\n  Auto TLS:      {}\n  Upgrade:       {}\n  Store refs:    {}", profile.host, profile.port, package.display(), private.display(), modules.nginx, modules.auto_tls, !skip_system_upgrade, store);
+    println!("  Server:        {name}\n  Address:       {}:{}\n  Administrator: {user}\n  Runtime:       {runtime}\n  Distribution:  RIPUH {version} ({})\n  Admin key:     {}\n  Deploy key:    {identity}\n  Edge:          {}\n  Auto TLS:      {}\n  Upgrade:       {}\n  Store refs:    {}", profile.host, profile.port, package.display(), private.display(), if modules.cloudflare_credentials.is_some() { "cloudflare" } else if modules.nginx { "nginx" } else { "none (preserve existing)" }, modules.auto_tls, !skip_system_upgrade, store);
     if let Some(email) = &modules.tls_email { println!("  ACME email:    {email}"); }
+    if modules.cloudflare_credentials.is_some() { println!("  Tunnel:        local JSON credential (private import)"); }
     if !already_authorised { println!("  Authorise administrator public key: yes"); }
     println!("Host trust may already have been recorded by OpenSSH; no installation or key authorisation has occurred.");
     if !prompt_yes_no("Confirm:\n", false)? {
@@ -990,6 +1066,7 @@ fn run_server<R: ripuh::util::command::CommandRunner>(
             }
             dev.admin_shell(host, &admin.access())?;
         }
+        ServerCommand::Update { server_package, admin } => dev.update_server(host, &admin.access(), &server_package, admin_terminal())?,
         ServerCommand::Doctor(admin) => dev.administer(host, &admin.access(), &AdminRequest::Doctor, admin_terminal())?,
         ServerCommand::Edge { command } => run_remote_edge(dev, host, command)?,
         ServerCommand::Service { command } => {
@@ -1037,6 +1114,10 @@ fn run_remote_edge<R: ripuh::util::command::CommandRunner>(
         EdgeCommand::Routes(admin) => (EdgeRequest::RouteList, admin),
         EdgeCommand::Test(admin) => (EdgeRequest::Test, admin),
         EdgeCommand::Reload(admin) => (EdgeRequest::Reload, admin),
+        EdgeCommand::Uninstall { provider, admin } => {
+            let provider = provider.as_deref().map(ripuh::edge::EdgeProviderKind::parse_installed).transpose()?;
+            (EdgeRequest::Uninstall { provider }, admin)
+        }
         EdgeCommand::Install { command: EdgeInstallCommand::Cloudflare { credentials, admin } } =>
             return dev.install_cloudflare(host, &admin.access(), &credentials, admin_terminal()),
         EdgeCommand::Install { command: EdgeInstallCommand::Nginx { tls_email, admin } } =>
@@ -1242,6 +1323,7 @@ fn resolve_modules(
     mut nginx: bool,
     mut auto_tls: bool,
     mut email: Option<String>,
+    mut cloudflare_credentials: Option<PathBuf>,
     non_interactive: bool,
 ) -> ripuh::Result<RemoteModules> {
     if auto_tls {
@@ -1249,8 +1331,18 @@ fn resolve_modules(
     }
 
     let interactive = io::stdin().is_terminal() && io::stdout().is_terminal() && !non_interactive;
-    if interactive && !nginx && !auto_tls {
-        nginx = prompt_yes_no("Install RIPUH-managed edge routing?", false)?;
+    if interactive && !nginx && !auto_tls && cloudflare_credentials.is_none() {
+        match choose("Edge provider (none/nginx/cloudflare)", "none", &["none", "nginx", "cloudflare"])?.as_str() {
+            "nginx" => nginx = true,
+            "cloudflare" => cloudflare_credentials = Some(PathBuf::from(prompt_line("Local tunnel JSON path (not cert.pem or a token; no shell expansion)")?)),
+            _ => {}
+        }
+    }
+    if let Some(path) = &cloudflare_credentials {
+        ripuh::edge::read_tunnel_credentials(path)?;
+        if nginx || auto_tls || email.is_some() {
+            return Err(ripuh::RipuhError::Validation("Cloudflare credentials conflict with Nginx/Certbot options".into()));
+        }
     }
     if interactive && nginx && !auto_tls {
         auto_tls = prompt_yes_no("Install RIPUH automatic TLS management (Certbot)?", false)?;
@@ -1273,6 +1365,7 @@ fn resolve_modules(
         nginx,
         auto_tls,
         tls_email: email,
+        cloudflare_credentials,
     })
 }
 

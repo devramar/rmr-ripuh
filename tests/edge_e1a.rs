@@ -43,7 +43,7 @@ fn route(port: u16) -> RawEdgeRoute {
 
 struct FakeProvider<'a> {
     applied: &'a RefCell<Vec<Vec<EdgeRoute>>>,
-    fail_next: &'a Cell<bool>,
+    fail_next: &'a Cell<u32>,
 }
 
 fn unsupported_tls() -> Result<()> {
@@ -60,7 +60,8 @@ impl EdgeProvider for FakeProvider<'_> {
     }
     fn apply(&self, routes: &[EdgeRoute]) -> Result<()> {
         self.applied.borrow_mut().push(routes.to_vec());
-        if self.fail_next.replace(false) {
+        if self.fail_next.get() > 0 {
+            self.fail_next.set(self.fail_next.get() - 1);
             return Err(RipuhError::Message("activation failed".into()));
         }
         Ok(())
@@ -79,7 +80,7 @@ fn shared_manager_validates_and_rolls_back_without_nginx() {
     let paths = RipuhPaths::isolated(temp.path());
     register_app(&paths);
     let applied = RefCell::new(Vec::new());
-    let fail_next = Cell::new(false);
+    let fail_next = Cell::new(0);
     let manager = EdgeManager::with_provider(FakeProvider { applied: &applied, fail_next: &fail_next }, paths.clone());
     let mut bad = route(8080);
     bad.upstream = "http://192.0.2.1:8080".into();
@@ -95,13 +96,13 @@ fn shared_manager_validates_and_rolls_back_without_nginx() {
 
     let first = manager.put(route(8080), false).unwrap();
     assert!(manager.put(route(8081), false).is_err());
-    fail_next.set(true);
+    fail_next.set(1);
     assert!(manager.put(route(8081), true).is_err());
     assert_eq!(manager.show(&first.host).unwrap(), first);
     assert_eq!(applied.borrow().len(), 3);
     assert_eq!(applied.borrow().last().unwrap(), &vec![first.clone()]);
 
-    fail_next.set(true);
+    fail_next.set(1);
     assert!(manager.remove(&first.host).is_err());
     assert_eq!(manager.show(&first.host).unwrap(), first);
     assert_eq!(applied.borrow().len(), 5);
@@ -179,4 +180,23 @@ fn nginx_missing_certificate_rolls_back_and_dry_run_does_not_reload() {
     manager.renew(true).unwrap();
     assert_eq!(runner.calls().len(), before + 1);
     assert_eq!(runner.calls().last().unwrap().display(), "certbot renew --dry-run");
+}
+
+#[test]
+fn shared_manager_reports_double_failure_during_route_recovery() {
+    let temp = tempdir().unwrap();
+    let paths = RipuhPaths::isolated(temp.path());
+    register_app(&paths);
+    let applied = RefCell::new(Vec::new());
+    let fail_next = Cell::new(0);
+    let manager = EdgeManager::with_provider(FakeProvider { applied: &applied, fail_next: &fail_next }, paths);
+    let old = manager.put(route(8080), false).unwrap();
+    fail_next.set(2);
+    let error = manager.put(route(8081), true).unwrap_err().to_string();
+    assert!(error.contains("provider restoration failed"));
+    assert_eq!(manager.show(&old.host).unwrap(), old);
+    fail_next.set(2);
+    let error = manager.remove(&old.host).unwrap_err().to_string();
+    assert!(error.contains("provider restoration failed"));
+    assert_eq!(manager.show(&old.host).unwrap(), old);
 }

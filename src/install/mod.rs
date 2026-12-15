@@ -27,6 +27,7 @@ pub struct InstallOptions {
     pub nginx: bool,
     pub auto_tls: bool,
     pub tls_email: Option<String>,
+    pub cloudflare_credentials: Option<PathBuf>,
 }
 
 pub struct Installer<'a, R: CommandRunner> {
@@ -58,18 +59,26 @@ impl<'a, R: CommandRunner> Installer<'a, R> {
         self.ensure_root()?;
         self.validate_ubuntu()?;
 
-        let packages = AptPackageManager::new(self.runner);
-        packages.update()?;
-        if !options.skip_system_upgrade {
-            packages.upgrade()?;
+        if options.cloudflare_credentials.is_some() && (options.nginx || options.auto_tls || options.tls_email.is_some()) {
+            return Err(RipuhError::Validation("Cloudflare credentials conflict with Nginx/Certbot options".into()));
         }
-        packages.install(&[
-            "ca-certificates",
-            "openssh-server",
-            "sudo",
-            "coreutils",
-            "util-linux",
-        ])?;
+        let tunnel = options.cloudflare_credentials.as_deref().map(crate::edge::read_tunnel_credentials).transpose()?;
+        if tunnel.is_some() || options.nginx || options.auto_tls {
+            let selected = crate::edge::load_provider_selection(&self.paths)?;
+            let requested = if tunnel.is_some() { crate::edge::EdgeProviderKind::Cloudflare } else { crate::edge::EdgeProviderKind::Nginx };
+            if selected != crate::edge::EdgeProviderKind::None && selected != requested {
+                return Err(RipuhError::Validation("another edge provider is selected; unplug it first".into()));
+            }
+        }
+        let packages = AptPackageManager::new(self.runner);
+        let required = ["ca-certificates", "openssh-server", "sudo", "coreutils", "util-linux"];
+        if options.skip_system_upgrade {
+            packages.ensure_installed(&required)?;
+        } else {
+            packages.update()?;
+            packages.upgrade()?;
+            packages.install(&required)?;
+        }
 
         self.install_binaries()?;
         let users = UbuntuUserManager::new(self.runner);
@@ -102,7 +111,7 @@ impl<'a, R: CommandRunner> Installer<'a, R> {
         self.install_sudoers()?;
         self.install_updater_units()?;
 
-        if options.nginx || options.auto_tls {
+        if options.nginx && !options.auto_tls {
             EdgeModuleInstaller::new(self.runner, self.paths.clone()).install_nginx()?;
         }
         if options.auto_tls {
@@ -114,6 +123,9 @@ impl<'a, R: CommandRunner> Installer<'a, R> {
             EdgeModuleInstaller::new(self.runner, self.paths.clone()).install_auto_tls(email)?;
         }
 
+        if let Some(bytes) = tunnel {
+            crate::edge::install_cloudflare(self.runner, &self.paths, &bytes)?;
+        }
         self.print_doctor_report()?;
         if Path::new("/var/run/reboot-required").exists() {
             println!(
@@ -152,6 +164,13 @@ impl<'a, R: CommandRunner> Installer<'a, R> {
         self.ensure_root()?;
         self.validate_ubuntu()?;
         EdgeModuleInstaller::new(self.runner, self.paths.clone()).install_auto_tls(email)
+    }
+
+    /// Unplug only the selected provider; desired routes remain on disk.
+    pub fn uninstall_edge_module(&self, provider: Option<crate::edge::EdgeProviderKind>) -> Result<()> {
+        self.ensure_root()?;
+        self.validate_ubuntu()?;
+        crate::edge::uninstall_provider(self.runner, &self.paths, provider)
     }
 
     fn ensure_root(&self) -> Result<()> {

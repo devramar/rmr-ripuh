@@ -36,6 +36,7 @@ pub enum EdgeRequest {
     TlsIssue { host: EdgeHost },
     TlsRenew { dry_run: bool },
     InstallNginx { tls_email: Option<String> },
+    Uninstall { provider: Option<crate::edge::EdgeProviderKind> },
 }
 
 impl EdgeRequest {
@@ -70,6 +71,11 @@ impl EdgeRequest {
             Self::TlsRenew { dry_run } => {
                 let mut tail = vec!["tls".into(), "renew".into()];
                 if *dry_run { tail.push("--dry-run".into()); }
+                tail
+            }
+            Self::Uninstall { provider } => {
+                let mut tail = vec!["uninstall".into()];
+                if let Some(provider) = provider { tail.push(provider.to_string()); }
                 tail
             }
             Self::InstallNginx { tls_email } => {

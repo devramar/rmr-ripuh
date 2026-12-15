@@ -112,11 +112,15 @@ pub struct RemoteModules {
     pub nginx: bool,
     pub auto_tls: bool,
     pub tls_email: Option<String>,
+    pub cloudflare_credentials: Option<PathBuf>,
 }
 
 impl RemoteModules {
     fn validated(&self) -> Result<Self> {
         let mut value = self.clone();
+        if value.cloudflare_credentials.is_some() && (value.nginx || value.auto_tls || value.tls_email.is_some()) {
+            return Err(RipuhError::Validation("Cloudflare credentials conflict with Nginx/Certbot options".into()));
+        }
         if value.auto_tls {
             value.nginx = true;
             let email = value.tls_email.as_deref().ok_or_else(|| {
@@ -327,6 +331,46 @@ impl<'a, R: CommandRunner> RipuhDev<'a, R> {
         let spec = self.administration_spec(&profile, &admin, &command, tty)?;
         admin::check_output(self.runner.run_streaming(&spec)?)?;
         Ok(())
+    }
+
+    /// Upgrade an existing Ubuntu installation using the same distribution installer.
+    /// Do not regenerate/import keys, modify the saved profile or upgrade the OS.
+    pub fn update_server(&self, host: &HostProfileName, access: &AdminAccess, package: &Path, interactive: bool) -> Result<()> {
+        let package = self.resolve_server_package(Some(package))?;
+        let (profile, admin) = self.administrator_credentials(host, access)?;
+        if profile.platform == Some(HostPlatform::Windows) && admin.ssh_host.is_none() && admin.port.is_none() {
+            admin::require_linux(HostPlatform::Windows)?;
+        }
+        // Verify the actual endpoint and architecture even when a cached runtime exists.
+        let probe = self.administration_spec(&profile, &admin,
+            "set -e; test -x /usr/local/bin/ripuh; uname -sm; . /etc/os-release; printf '%s\\n' \"$ID\"", false)?;
+        let output = admin::check_output(self.runner.run(&probe)?)?.stdout_string();
+        let runtime = match output.lines().collect::<Vec<_>>().as_slice() {
+            ["Linux x86_64", "ubuntu"] => "linux-x64",
+            ["Linux aarch64", "ubuntu"] => "linux-arm64",
+            _ => return Err(RipuhError::UnsupportedPlatform("update requires an existing RIPUH installation on Ubuntu x64/arm64".into())),
+        };
+        let version = super::bootstrap::inspect_bootstrap_package(&package, runtime)?;
+        let digest = sha256_file(&package)?;
+        let directory = format!("/tmp/ripuh-update.{}", Uuid::new_v4().simple());
+        let mkdir = format!("umask 077; mkdir -m 700 -- {}", admin::quote(&directory));
+        let spec = self.administration_spec(&profile, &admin, &mkdir, false)?;
+        admin::check_output(self.runner.run(&spec)?)?;
+        println!("Updating {host} to RIPUH {version} ({runtime})");
+        let result = (|| -> Result<()> {
+            self.admin_scp(&profile, &admin, &package, &format!("{directory}/server.tar.gz"))?;
+            let sudo = if interactive { "sudo" } else { "sudo -n" };
+            let command = format!("set -e; cd {}; printf '%s  server.tar.gz\\n' '{}' | sha256sum -c -; mkdir package; tar -xzf server.tar.gz -C package --strip-components=1; cd package; {sudo} -v || exit 77; exec {sudo} -- ./INSTALL --skip-system-upgrade --non-interactive", admin::quote(&directory), digest);
+            let spec = self.administration_spec(&profile, &admin, &command, interactive)?;
+            admin::check_output(self.runner.run_streaming(&spec)?)?;
+            Ok(())
+        })();
+        let cleanup = format!("rm -rf -- {}", admin::quote(&directory));
+        let spec = self.administration_spec(&profile, &admin, &cleanup, false)?;
+        let cleaned = self.runner.run(&spec).and_then(admin::check_output);
+        if cleaned.is_err() { eprintln!("warning: remote update cleanup failed; remove {directory} on the server"); }
+        result?;
+        cleaned.map(|_| ())
     }
 
     /// Import a tunnel credential through the administrator channel. The secret is
@@ -635,6 +679,7 @@ impl<'a, R: CommandRunner> RipuhDev<'a, R> {
     pub fn init_prepared(&self, profile: HostProfile, admin: &AdminAccess, mut options: InitOptions<'_>) -> Result<()> {
         profile.validate()?;
         options.modules = options.modules.validated()?;
+        let tunnel = options.modules.cloudflare_credentials.as_deref().map(crate::edge::read_tunnel_credentials).transpose()?;
         let name = HostProfileName::parse(profile.name.clone())?;
         let identity = profile.default_identity()?;
         if self.paths.host_file(&name).exists() {
@@ -646,7 +691,7 @@ impl<'a, R: CommandRunner> RipuhDev<'a, R> {
         let admin = admin.resolve(&profile)?;
         let package = self.resolve_server_package(options.server_package)?;
         self.ensure_identity(&name, &identity)?;
-        self.bootstrap_remote(&name, &profile, &identity, &admin, &package, &options)?;
+        self.bootstrap_remote(&name, &profile, &identity, &admin, (&package, tunnel), &options)?;
         self.test_profile(&profile, &identity, admin.direct)?;
         self.registry.save(&profile)
     }
@@ -869,9 +914,11 @@ impl<'a, R: CommandRunner> RipuhDev<'a, R> {
         profile: &HostProfile,
         identity: &DeployIdentityName,
         admin: &AdminAccess,
-        package: &Path,
+        input: (&Path, Option<Vec<u8>>),
         options: &InitOptions<'_>,
     ) -> Result<()> {
+        let (package, tunnel) = input;
+        let has_tunnel = tunnel.is_some();
         let modules = &options.modules;
         if !package.is_file() {
             return Err(RipuhError::Message(format!(
@@ -906,6 +953,12 @@ impl<'a, R: CommandRunner> RipuhDev<'a, R> {
             self.admin_scp(profile, admin, &public, &format!("{remote_tmp}/deploy.pub"))?;
 
             let mut install_args = vec![format!("--deploy-identity {}", identity.as_str())];
+            if let Some(bytes) = tunnel {
+                let write = format!("umask 077; set -C; cat > {remote_tmp}/tunnel.json");
+                let spec = self.administration_spec(profile, admin, &write, false)?.stdin_bytes(bytes);
+                admin::check_output(self.runner.run(&spec)?)?;
+                install_args.push("--cloudflare-credentials ../tunnel.json".into());
+            }
             if options.skip_system_upgrade {
                 install_args.push("--skip-system-upgrade".to_owned());
             }
@@ -934,10 +987,13 @@ impl<'a, R: CommandRunner> RipuhDev<'a, R> {
             self.admin_command(profile, admin, &command, true)
         })();
 
-        if let Err(error) = self.admin_command(profile, admin, &format!("rm -rf {remote_tmp}"), false) {
+        let cleanup = self.admin_command(profile, admin, &format!("rm -rf {remote_tmp}"), false);
+        if let Err(error) = &cleanup {
             eprintln!("warning: remote bootstrap cleanup failed for {remote_tmp}: {error}");
         }
-        result
+        result?;
+        if has_tunnel { cleanup?; }
+        Ok(())
     }
 
     fn admin_mkdir(&self, profile: &HostProfile, admin: &AdminAccess, path: &str) -> Result<()> {
