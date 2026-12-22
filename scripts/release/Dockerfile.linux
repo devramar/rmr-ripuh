@@ -1,0 +1,7 @@
+FROM ubuntu:22.04
+ARG RUST_VERSION=1.96.0
+ENV DEBIAN_FRONTEND=noninteractive CARGO_HOME=/opt/cargo RUSTUP_HOME=/opt/rustup
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl build-essential pkg-config git python3 && rm -rf /var/lib/apt/lists/*
+RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain "$RUST_VERSION" --component clippy
+ENV PATH=/opt/cargo/bin:$PATH
+WORKDIR /source

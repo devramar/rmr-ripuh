@@ -1,0 +1,17 @@
+[linux-x64]
+triple = "x86_64-unknown-linux-gnu"
+platform = "linux/amd64"
+products = ["ripuh", "ripuhdev"]
+[linux-arm64]
+triple = "aarch64-unknown-linux-gnu"
+platform = "linux/arm64"
+products = ["ripuh", "ripuhdev"]
+[windows-x64]
+triple = "x86_64-pc-windows-msvc"
+products = ["ripuh", "ripuhdev"]
+[macos-x64]
+triple = "x86_64-apple-darwin"
+products = ["ripuhdev"]
+[macos-arm64]
+triple = "aarch64-apple-darwin"
+products = ["ripuhdev"]
